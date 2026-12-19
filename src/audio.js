@@ -1,4 +1,5 @@
 // Everything synthesised with WebAudio. The context is created on the first gesture.
+// renderOffline() plays the same voices into an OfflineAudioContext (film mode's soundtrack).
 
 import { TUNES, stepNotes, stepTime } from './music.js';
 
@@ -15,7 +16,14 @@ export class Sound {
     if (this.ctx) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    const ctx = (this.ctx = new AC());
+    this.wire(new AC());
+    this.startMusic();
+  }
+
+  /** Builds the mix (master, effects and music buses, echo, whistle) on a context. */
+  wire(ctx) {
+    this.ctx = ctx;
+    this.musicLevel ??= MUSIC_LEVEL;
     this.master = ctx.createGain();
     this.master.gain.value = this.muted ? 0 : 0.8;
     const comp = ctx.createDynamicsCompressor();
@@ -26,7 +34,7 @@ export class Sound {
     this.sfx.gain.value = 0.9;
     this.sfx.connect(this.master);
     this.musicBus = ctx.createGain();
-    this.musicBus.gain.value = MUSIC_LEVEL;
+    this.musicBus.gain.value = this.musicLevel;
     this.musicBus.connect(this.master);
 
     // Shared noise buffer.
@@ -48,7 +56,6 @@ export class Sound {
     this.musicBus.connect(this.echo);
 
     this.buildWhistle();
-    this.startMusic();
   }
 
   setMuted(m) {
@@ -57,7 +64,8 @@ export class Sound {
     if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.05);
   }
 
-  get t() { return this.ctx.currentTime; }
+  /** Now, or the time set in `at` (renderOffline schedules every sound at its own time). */
+  get t() { return this.at ?? this.ctx.currentTime; }
 
   noiseSrc() {
     const s = this.ctx.createBufferSource();
@@ -286,62 +294,72 @@ export class Sound {
     this.tune = this.tune || TUNES.title;
     let step = 0;
     let next = ctx.currentTime + 0.1;
-    const pad = (f, t, dur) => {
-      const o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
-      o.type = 'triangle';
-      o.frequency.value = f;
-      lp.type = 'lowpass';
-      lp.frequency.value = 900;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.07, t + 0.4);
-      g.gain.linearRampToValueAtTime(0.0001, t + dur);
-      o.connect(lp).connect(g).connect(this.musicBus);
-      o.start(t);
-      o.stop(t + dur + 0.05);
-    };
-    const bell = (f, t) => {
-      const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
-      o.type = 'sine';
-      o.frequency.value = f;
-      o2.type = 'sine';
-      o2.frequency.value = f * 2.76;
-      const g2 = ctx.createGain();
-      g2.gain.value = 0.25;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.16, t + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
-      o.connect(g);
-      o2.connect(g2).connect(g);
-      g.connect(this.musicBus);
-      o.start(t); o2.start(t);
-      o.stop(t + 1.2); o2.stop(t + 1.2);
-    };
-    const jingle = (t) => {
-      const n = this.noiseSrc(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-      f.type = 'highpass';
-      f.frequency.value = 7000;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.05, t + 0.005);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-      n.connect(f).connect(g).connect(this.musicBus);
-      n.start(t);
-      n.stop(t + 0.12);
-    };
     const tick = () => {
       while (next < ctx.currentTime + 0.25) {
         // A new tune waits for the bar line, then starts its loop from the top.
         if (this.pendingTune && step % 8 === 0) { this.tune = this.pendingTune; this.pendingTune = null; step = 0; }
-        const n = stepNotes(this.tune, step);
-        for (const f of n.pads) pad(f, next, n.dur);
-        if (n.bass) pad(n.bass, next, n.dur);
-        if (n.bell) bell(n.bell, next);
-        if (n.jingle) jingle(next);
+        this.playStep(stepNotes(this.tune, step), next);
         next += stepTime(this.tune);
         step++;
       }
     };
     this.musicTimer = setInterval(tick, 50);
     tick();
+  }
+
+  /** One step of the tune (music.js stepNotes) at time t: pads and bass, a bell, sleigh bells. */
+  playStep(n, t) {
+    for (const f of n.pads) this.pad(f, t, n.dur);
+    if (n.bass) this.pad(n.bass, t, n.dur);
+    if (n.bell) this.bell(n.bell, t);
+    if (n.jingle) this.jingle(t);
+  }
+
+  pad(f, t, dur) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+    o.type = 'triangle';
+    o.frequency.value = f;
+    lp.type = 'lowpass';
+    lp.frequency.value = 900;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.07, t + 0.4);
+    g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp).connect(g).connect(this.musicBus);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  bell(f, t) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.value = f;
+    o2.type = 'sine';
+    o2.frequency.value = f * 2.76;
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.25;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+    o.connect(g);
+    o2.connect(g2).connect(g);
+    g.connect(this.musicBus);
+    o.start(t); o2.start(t);
+    o.stop(t + 1.2); o2.stop(t + 1.2);
+  }
+
+  jingle(t) {
+    const ctx = this.ctx;
+    const n = this.noiseSrc(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    f.type = 'highpass';
+    f.frequency.value = 7000;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.05, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    n.connect(f).connect(g).connect(this.musicBus);
+    n.start(t);
+    n.stop(t + 0.12);
   }
 
   /** Switch the tune (a moon's key and tempo, or the title's) from the next bar line. */
@@ -360,7 +378,61 @@ export class Sound {
     const g = this.musicBus.gain, t = this.t;
     g.cancelScheduledValues(t);
     g.setValueAtTime(g.value, t);
-    g.setTargetAtTime(MUSIC_LEVEL * depth, t, 0.03);
-    g.setTargetAtTime(MUSIC_LEVEL, t + hold, 0.45);
+    g.setTargetAtTime(this.musicLevel * depth, t, 0.03);
+    g.setTargetAtTime(this.musicLevel, t + hold, 0.45);
   }
+}
+
+/**
+ * Renders a soundtrack offline with the game's own voices (film mode, src/film.js).
+ *   seconds     length of the result
+ *   preroll     seconds rendered before 0 and then cut, so notes started just before the
+ *               cut already ring at 0 as they would in one continuous take
+ *   steps       [{ t, notes }]: music steps (music.js stepNotes) at film time t
+ *   cues        [{ t, type, args }]: Sound methods called at film time t (throw, bonk,
+ *               stamp, sting, duck, whistle ...)
+ *   musicLevel  the music bus level (the game plays at 0.22)
+ * Returns { channels: [left, right] Float32Arrays, sampleRate }, exactly
+ * round(seconds * sampleRate) samples long.
+ */
+export async function renderOffline({ seconds, sampleRate = 48000, preroll = 0, steps = [], cues = [], musicLevel = MUSIC_LEVEL }) {
+  const OAC = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
+  if (!OAC) throw new Error('no OfflineAudioContext');
+  const skip = Math.round(preroll * sampleRate), length = Math.round(seconds * sampleRate);
+  const ctx = new OAC(2, skip + length, sampleRate);
+  const s = Object.create(Sound.prototype);   // no stored mute setting, no live music timer
+  s.muted = false;
+  s.musicLevel = musicLevel;
+  s.wire(ctx);
+  const at = (t) => Math.max(0, t + preroll);
+  for (const st of steps) if (st.t + preroll >= 0) s.playStep(st.notes, at(st.t));
+  for (const c of [...cues].sort((a, b) => a.t - b.t)) {
+    s.at = at(c.t);
+    s[c.type](...(c.args || []));
+  }
+  s.at = null;
+  const buf = await ctx.startRendering();
+  const channels = [0, 1].map((i) => buf.getChannelData(Math.min(i, buf.numberOfChannels - 1)).slice(skip, skip + length));
+  return { channels, sampleRate };
+}
+
+/** 16-bit PCM WAV bytes from channels of equal length. */
+export function encodeWav(channels, sampleRate) {
+  const n = channels[0].length, ch = channels.length, bytes = 44 + n * ch * 2;
+  const v = new DataView(new ArrayBuffer(bytes));
+  const str = (o, x) => { for (let i = 0; i < x.length; i++) v.setUint8(o + i, x.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, bytes - 8, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+  v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * ch * 2, true);
+  v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, n * ch * 2, true);
+  let o = 44;
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < ch; c++) {
+      const x = Math.max(-1, Math.min(1, channels[c][i]));
+      v.setInt16(o, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+      o += 2;
+    }
+  }
+  return new Uint8Array(v.buffer);
 }

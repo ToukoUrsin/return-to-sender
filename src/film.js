@@ -1,0 +1,898 @@
+// Film mode for the trailer: ?film=S1 .. ?film=S10 (main.js loads this module only then).
+//
+// Each shot is a scripted take of the real game: a Game on one moon, driven by cues on
+// exact frames, seen through its own director camera, with a clean feed (no HUD, no
+// touch buttons, no hints, tags or chevron; stamps and speech bubbles only where a shot
+// asks for them). The host steps the clock:
+//
+//   window.__film = { ready, shot, fps, frames, shots, frame(i), audio(shot) }
+//   frame(i)     advances the game by exactly 1/30 s and renders frame i (frames go
+//                forward from 0; asking for an earlier frame throws: reload to retake)
+//   audio(shot)  renders that shot's music and effects offline, aligned to frame 0:
+//                resolves to { wav (base64), url (blob), seconds, sampleRate, samples }
+//
+// Every take is seeded, so the same shot gives the same pictures and the same sound on
+// every run. The part above boot() is pure (no DOM): tools/film-check.mjs steps every
+// shot under node and checks that it hits its marks.
+import { Game, KID } from './game.js';
+import { LEVELS } from './levels.js';
+import { TUNES, stepNotes, stepTime } from './music.js';
+import { surfaceR } from './physics.js';
+
+export const FPS = 30;
+/** Film tempo: a bar is 2 s, so every cut (all on whole even seconds) is a downbeat. */
+export const BPM = 120;
+export const MUSIC_LEVEL = 0.42;      // the game's music bus is 0.22: the film's is louder
+const UP = Math.PI / 2;
+const TAU = Math.PI * 2;
+const SR_DEFAULT = 48000;
+const FILM_RING = 40;
+
+/** Where render.js puts the sun sprite (from its key light direction), for the dawn shot. */
+export const SUN_AT = (() => {
+  const x = -0.75, y = 0.45, l = Math.hypot(x, y);
+  return [(x / l) * 140, (y / l) * 140, -700];
+})();
+
+/** Small seeded PRNG (mulberry32): the same take every time. */
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Runs fn with Math.random replaced by r (the renderer and the synth draw from it). */
+export function withRandom(r, fn) {
+  const prev = Math.random;
+  Math.random = r;
+  try { return fn(); } finally { Math.random = prev; }
+}
+
+const clamp01 = (u) => Math.min(1, Math.max(0, u));
+const smooth = (u) => { u = clamp01(u); return u * u * (3 - 2 * u); };
+const lerp = (a, b, u) => a + (b - a) * u;
+/** 0 before a, 1 after b, eased in and out between. */
+const ramp = (t, a, b) => smooth((t - a) / (b - a));
+const angLerp = (a, b, u) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * u;
+
+/**
+ * Keyframes: [[t, { x, y, dist, roll, yaw, pitch, fov, z }], ...]; each value eases in and
+ * out between neighbouring keys (a key may leave a value out: it holds).
+ */
+function keys(list, t) {
+  const out = {};
+  for (const [, k] of list) for (const n of Object.keys(k)) out[n] ??= k[n];
+  for (const n of Object.keys(out)) {
+    let a = null, b = null;
+    for (const key of list) {
+      if (!(n in key[1])) continue;
+      if (key[0] <= t) a = key;
+      else { b = key; break; }
+    }
+    if (!a) out[n] = b[1][n];
+    else if (!b) out[n] = a[1][n];
+    else out[n] = lerp(a[1][n], b[1][n], smooth((t - a[0]) / (b[0] - a[0])));
+  }
+  return out;
+}
+
+/**
+ * A director camera aimed at (x, y, z) from `dist` away. roll: the world angle that is
+ * screen-up (as in the game's camera). yaw swings the camera towards screen-right, pitch
+ * towards screen-up (radians), fov in degrees (vertical).
+ */
+export function shotView({ x, y, z = 0, dist, roll = UP, yaw = 0, pitch = 0, fov = 32 }, shake = 0, t = 0) {
+  const ux = Math.cos(roll), uy = Math.sin(roll), rx = uy, ry = -ux;
+  const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const dx = rx * cp * sy + ux * sp, dy = ry * cp * sy + uy * sp, dz = cp * cy;
+  // A shake made of sines (no random numbers: the take stays the same).
+  const sx = shake * (Math.sin(t * 61) * 0.6 + Math.sin(t * 37 + 1) * 0.4);
+  const sy2 = shake * (Math.sin(t * 53 + 2) * 0.6 + Math.sin(t * 29) * 0.4);
+  const ox = rx * sx + ux * sy2, oy = ry * sx + uy * sy2;
+  return {
+    pos: [x + dx * dist + ox, y + dy * dist + oy, z + dz * dist],
+    look: [x + ox, y + oy, z],
+    roll, fov, dist,
+  };
+}
+
+// ------------------------------------------------------------------ the game, scripted
+
+const LEVEL = Object.fromEntries(LEVELS.map((L, i) => [L.id, i]));
+
+/** A game on a moon with the name card skipped: no demo, kids still, nothing automatic. */
+function stage(levelId, { keep = null, state = 'film' } = {}) {
+  const g = new Game({ level: LEVEL[levelId], up: UP, noDemo: true });
+  g.clearBalls();
+  g.events.length = 0;
+  g.state = state;            // not a state the game knows: no timers, no rounds
+  g.stateT = Infinity;
+  if (keep) {
+    g.kids = g.kids.filter((k, i) => keep(k, i));
+    g.bots = g.kids.filter((k) => !k.isPlayer);
+    g.bot = g.bots[0] || null;
+  }
+  for (const k of g.kids) k.locked = true;
+  // Film rings may be thicker than the game's cap of 12 (the duel and the ending).
+  g.capRing = (max) => Game.prototype.capRing.call(g, Math.max(max ?? 0, FILM_RING));
+  return g;
+}
+
+/** Local circular speed at a kid's hand (the unit the shot scripts use). */
+function vCircAt(g, k) {
+  const b = g.bodyOf(k);
+  return Math.sqrt(b.gm / (surfaceR(b, g.kidAngle(k)) + KID.headY));
+}
+
+/**
+ * Kid k throws: `deg` above their horizon, towards increasing theta (side 1) or
+ * decreasing (side -1), at `v` times the local circular speed (or `abs` units/s).
+ * Goes through Game.throwBall, so the release, the spin and the events are the game's own.
+ */
+function toss(g, k, { deg = 0, side = 1, v = 1, abs = null }) {
+  const f = g.frame(k), a = (deg * Math.PI) / 180;
+  const dx = f.tx * side * Math.cos(a) + f.ux * Math.sin(a), dy = f.ty * side * Math.cos(a) + f.uy * Math.sin(a);
+  const state = g.state, locked = k.locked;
+  g.state = 'play'; k.locked = false; k.cooldown = 0; k.duck = false;
+  const ball = g.throwBall(k, dx, dy, abs ?? v * vCircAt(g, k));
+  g.state = state; k.locked = locked; k.windup = 0;
+  return ball;
+}
+
+/** Kids duck while a ball comes at their head (and stand up once it has gone by). */
+function autoDuck(g, kids, near = 3.4) {
+  for (const k of kids) {
+    if (k.ko) continue;
+    const h = g.kidPoint(k, KID.headY);
+    let duck = false;
+    for (const b of g.balls) {
+      if (b.ghost || b.halo || b.delay > 0 || (b.owner === k && !b.cleared)) continue;
+      const dx = b.x - h.x, dy = b.y - h.y, d = Math.hypot(dx, dy);
+      if (d < 1.6 || (d < near && dx * b.vx + dy * b.vy < 0)) { duck = true; break; }
+    }
+    k.duck = duck;
+  }
+}
+
+/** Head of kid k (standing height, even while ducking). */
+const headOf = (g, k) => g.kidPoint(k, KID.headY);
+
+/** Steps the game exactly n physics steps (time scale 1). */
+function preroll(g, steps) {
+  const ts = g.timeScale, tg = g.targetScale;
+  g.timeScale = g.targetScale = 1;
+  g.acc = 0;
+  for (let i = 0; i < steps; i++) g.update(1 / 240);
+  g.timeScale = ts; g.targetScale = tg;
+  g.acc = 0;
+}
+
+/** Physics steps from now until pred(game, events) is true (on a throwaway copy). */
+function stepsUntil(build, pred, max = 240 * 30) {
+  const g = build();
+  g.timeScale = g.targetScale = 1;
+  for (let n = 1; n <= max; n++) {
+    g.update(1 / 240);
+    if (pred(g, g.events)) return n;
+    g.events.length = 0;
+  }
+  return -1;
+}
+
+/** Balls in the halo all the way up (for a shot that opens on a finished ring). */
+function fillHalo(g, perTier) {
+  const k = g.player;
+  perTier.forEach((n, tier) => {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + tier * 0.37;
+      const ball = toss(g, k, { v: 1 });
+      ball.x = Math.cos(a); ball.y = Math.sin(a);
+      g.liftBall(ball, tier, i);
+      ball.halo.a = a; ball.halo.r0 = ball.halo.r; ball.halo.t = 99;
+      ball.halo.dir = tier % 2 ? -1 : 1;          // tiers turn opposite ways
+      g.stepHalo(ball, 0);
+      ball.cleared = true;
+    }
+  });
+  g.haloTier = perTier.length;
+  g.events.length = 0;
+}
+
+// ------------------------------------------------------------------ the shots
+//
+// A shot: { id, title, dur (s), level, tune, seed, setup(take) -> Game, cue(take, t),
+//   camera(take, t) -> view, marks: { name: frame } (what film-check holds it to),
+//   listener (kid whose ears the whistle uses), stamp / bubble use }.
+// Cues run at the start of a frame, before the game steps.
+
+const at = (take, s) => take.f === Math.round(s * FPS);
+
+export const SHOTS = [
+  {
+    id: 'S1', title: 'Dawn on Pebble', dur: 6, tune: 'title',
+    setup(take) {
+      return stage('pebble', { keep: (k) => k.isPlayer });
+    },
+    // A slow orbit that climbs: the sun starts behind the moon and rises past its rim,
+    // behind the kid on top.
+    // The camera starts on the line from the sun through the moon (sun hidden) and swings
+    // up and across it: seen from there the sun climbs out from behind the rim.
+    camera(take, t) {
+      const u = smooth(t / 6);
+      const l = Math.hypot(...SUN_AT), ax = -SUN_AT[0] / l + lerp(0.12, -0.1, u), ay = -SUN_AT[1] / l + lerp(0.1, 0.34, u), az = -SUN_AT[2] / l;
+      const n = Math.hypot(ax, ay, az), d = lerp(46, 42, u);
+      const pos = [(ax / n) * d, (ay / n) * d, (az / n) * d];
+      const look = [0, lerp(8.5, 10.5, u), 0];
+      return { pos, look, roll: UP, fov: 32, dist: Math.hypot(pos[0], pos[1] - look[1], pos[2]) };
+    },
+    marks: {},
+  },
+  {
+    id: 'S2', title: 'The throw', dur: 8, tune: 'pebble',
+    setup(take) {
+      const g = stage('pebble', { keep: (k) => k.isPlayer });
+      g.player.facing = -1;
+      return g;
+    },
+    cue(take, t) {
+      const g = take.game, p = g.player;
+      if (t < 2.2) p.windup = 0.15 * ramp(t, 0.3, 0.8) + 0.85 * ramp(t, 0.9, 2.1);
+      if (at(take, 2.2)) take.track('ball', toss(g, p, { deg: 3, side: -1, v: 1.15 }));
+    },
+    // Medium close on the kid through the wind-up; then the camera turns with the ball as
+    // it curves away round the moon, the surface always at the bottom of the frame.
+    camera(take, t) {
+      const g = take.game, p = g.player, b = take.ball('ball');
+      const head = headOf(g, p);
+      const close = keys([[0, { dist: 14.5, yaw: 0.32, pitch: -0.04 }], [2.2, { dist: 12, yaw: 0.22, pitch: 0.02 }]], t);
+      let tx = head.x + 0.8, ty = head.y - 0.3, roll = UP, dist = close.dist;
+      if (b) {
+        const ang = Math.atan2(b.y, b.x), r = Math.hypot(b.x, b.y);
+        const mid = (10 + r) / 2 + 1;
+        tx = Math.cos(ang) * mid; ty = Math.sin(ang) * mid;
+        roll = ang;
+        dist = Math.max(16, (r - 10) * 2.1 + 9);
+      }
+      const u = ramp(t, 2.15, 2.9);
+      const c = take.chase('cam', { x: lerp(head.x + 0.8, tx, u), y: lerp(head.y - 0.3, ty, u), dist: lerp(close.dist, dist, u) }, t < 2.2 ? 100 : 7);
+      const r = take.chaseAng('roll', lerp(UP, roll, u), t < 2.2 ? 100 : 2.6);
+      return shotView({ x: c.x, y: c.y, dist: c.dist, roll: r, yaw: close.yaw * (1 - u * 0.6), pitch: close.pitch });
+    },
+    marks: { throw: 66 },
+  },
+  {
+    id: 'S3', title: 'The lap', dur: 8, tune: 'pebble',
+    setup(take) {
+      const g = stage('pebble', { keep: (k) => k.isPlayer });
+      g.player.facing = -1;
+      return g;
+    },
+    cue(take, t) {
+      const g = take.game, p = g.player;
+      if (t < 0.8) p.windup = ramp(t, 0.1, 0.75);
+      if (at(take, 0.8)) take.trace('lap', toss(g, p, { deg: 0, side: -1, v: 1.16 }), 0x8fd8ff);
+      if (at(take, 2.7)) p.facing = 1;      // looks round for it...
+      if (at(take, 5.1)) p.facing = -1;     // ...and turns the other way, back to it
+    },
+    camera(take, t) {
+      const k = keys([[0, { x: 0, y: -4.5, dist: 84, yaw: -0.05 }], [8, { x: 0, y: -5.5, dist: 78, yaw: 0.06 }]], t);
+      return shotView({ ...k, roll: UP, pitch: 0.03 });
+    },
+    marks: { throw: 24 },
+  },
+  {
+    id: 'S4', title: 'Return to Sender', dur: 6, tune: 'pebble', stamps: true,
+    hitAt: 2.5,          // s: the ball meets the back of the head (in slow motion)
+    slow: 0.25,
+    setup(take) {
+      const build = () => {
+        const g = stage('pebble', { keep: (k) => k.isPlayer });
+        g.player.facing = -1;
+        take.ball0 = toss(g, g.player, { deg: 0, side: -1, v: 1.04 });
+        g.player.facing = -1;
+        g.events.length = 0;
+        return g;
+      };
+      // Find when the ball comes back on a dry run, then start the take so the hit lands
+      // on hitAt in slow motion (physics steps are the same however frames group them).
+      const n = stepsUntil(build, (g, ev) => ev.some((e) => e.type === 'hit'));
+      const g = build();
+      take.track('ball', take.ball0);
+      const before = Math.round(this.hitAt * FPS * this.slow * 240 / FPS);
+      preroll(g, n - before - 1);
+      g.timeScale = g.targetScale = this.slow;
+      return g;
+    },
+    onEvent(take, e) {
+      if (e.type !== 'hit') return;
+      take.mark('hit');
+      take.game.targetScale = 1;
+      take.shake = 0.35;
+      take.sound('sting', 'RETURN TO SENDER');
+      take.sound('duck', 0.2, 2.6);
+      take.stampAt('RETURN TO SENDER', 'big', take.f + Math.round(0.35 * FPS), 99, true);
+    },
+    cue(take) {
+      if (take.f === take.marks.hit + Math.round(0.35 * FPS)) take.sound('stamp', true);
+    },
+    // Close on the back of the head from behind and a little below, the ball coming in
+    // round the curve of the moon; after the bonk the camera eases out with the pratfall.
+    camera(take, t) {
+      const g = take.game, p = g.player, feet = g.feetPos(p);
+      const hit = take.marks.hit;
+      const after = hit === undefined ? 0 : ramp(take.f, hit + 3, hit + 40);
+      const k = keys([[0, { dist: 9.5, yaw: -0.38 }], [this.hitAt, { dist: 7.6, yaw: -0.3 }]], t);
+      const head = headOf(g, p);
+      const c = take.chase('cam', {
+        x: lerp(head.x - 1.3, feet.x, after), y: lerp(head.y + 0.1, feet.y + 1.4, after), dist: lerp(k.dist, 15, after),
+      }, after > 0 ? 4 : 100);
+      take.shake *= Math.exp(-6 / FPS);
+      return shotView({ x: c.x, y: c.y, dist: c.dist, roll: take.chaseAng('roll', feet.a, 3), yaw: lerp(k.yaw, -0.12, after), pitch: -0.05 }, take.shake, t);
+    },
+    marks: { hit: 75 },
+  },
+  {
+    id: 'S5', title: 'Big Slow', dur: 6, tune: 'bigslow',
+    setup(take) {
+      const g = stage('bigslow');
+      const mabel = g.bots.find((k) => k.persona === 'mabel');
+      take.mabel = mabel;
+      mabel.facing = -1;
+      return g;
+    },
+    cue(take, t) {
+      const g = take.game, m = take.mabel;
+      if (t < 1.3) m.windup = ramp(t, 0.15, 1.25);
+      if (at(take, 1.3)) take.trace('lob', toss(g, m, { deg: 42, side: -1, v: 0.95 }), 0x7fe0a8);
+      autoDuck(g, g.kids.filter((k) => k !== m));
+    },
+    // Low over the rim with the moon's edge along the bottom of the frame: the lob rises
+    // like a rainbow against the aurora and comes down on the right.
+    camera(take, t) {
+      const k = keys([[0, { x: -14.5, y: -1.5, dist: 42, roll: Math.PI + 0.12, yaw: 0.06 }], [6, { x: -16, y: 1, dist: 38, roll: Math.PI - 0.05, yaw: -0.05 }]], t);
+      return shotView({ ...k, pitch: -0.16, fov: 34 });
+    },
+    marks: { throw: 39 },
+  },
+  {
+    id: 'S6', title: 'Spinner', dur: 6, tune: 'spinner',
+    setup(take) {
+      const g = stage('spinner');
+      g.player.facing = 1;
+      return g;
+    },
+    // The same throw from the same spot, twice: with the spin it orbits, against it it drops.
+    cue(take, t) {
+      const g = take.game, p = g.player;
+      if (t < 0.9) p.windup = ramp(t, 0.2, 0.85);
+      if (at(take, 0.9)) take.trace('with', toss(g, p, { deg: 0, side: 1, v: 0.86 }), 0x8fd8ff);
+      if (at(take, 1.6)) p.facing = -1;
+      if (t > 1.7 && t < 2.6) p.windup = ramp(t, 1.75, 2.55);
+      if (at(take, 2.6)) take.trace('against', toss(g, p, { deg: 0, side: -1, v: 0.86 }), 0xffffff);
+      autoDuck(g, g.bots);
+    },
+    camera(take, t) {
+      const k = keys([[0, { y: 1, dist: 90, yaw: -0.05 }], [6, { y: 0, dist: 86, yaw: 0.05 }]], t);
+      return shotView({ x: 0, ...k, roll: UP, pitch: 0.05 });
+    },
+    marks: { throw: 27, throw2: 78 },
+  },
+  {
+    id: 'S7', title: 'Double Moon', dur: 8, tune: 'double', bubbles: true,
+    setup(take) {
+      const g = stage('double');
+      take.dex = g.bots.find((k) => k.persona === 'dex');
+      take.pip = g.bots.find((k) => k.persona === 'pip');
+      // Pip stands where the eight comes back over the left moon at just above head
+      // height (at the bottom it skims the snow, and would bowl Pip over).
+      take.pip.theta = UP + 1.32;
+      take.pip.facing = -1;
+      g.player.facing = -1;
+      return g;
+    },
+    cue(take, t) {
+      const g = take.game, p = g.player;
+      if (t < 0.8) p.windup = ramp(t, 0.1, 0.75);
+      // Double Moon's own figure-eight (levels.js demo): from the top of the left moon.
+      if (at(take, 0.8)) take.trace('eight', toss(g, p, { deg: -8, side: -1, abs: 16 }), 0x5fd6c4);
+      autoDuck(g, g.kids, 4.2);     // the eight comes all the way back: the thrower ducks too
+      const b = take.ball('eight');
+      if (b && take.dex.duck && take.marks.duck === undefined) {
+        take.mark('duck');
+        take.bubbleAt(take.dex, 'Too slow!', take.f + 12, 40);
+      }
+    },
+    camera(take, t) {
+      const k = keys([[0, { y: 1, dist: 64, yaw: -0.08 }], [8, { y: 0, dist: 58, yaw: 0.08 }]], t);
+      return shotView({ x: 0, ...k, roll: UP, pitch: -0.04 });
+    },
+    marks: { throw: 24 },
+  },
+  {
+    id: 'S8', title: 'The halo', dur: 8, tune: 'pebble',
+    peakAt: 4,           // s: everything still in orbit rises at once, on the music hit
+    setup(take) {
+      const g = stage('pebble', { state: 'play' });
+      g.roundT = 1e6;
+      for (const k of g.kids) k.ghost = true;      // a show duel: nobody is knocked out
+      take.duelUntil = 6.6;
+      // Five seconds of duel before the first frame, so balls are already lapping.
+      for (let s = 0; s < 5 * 240; s++) {
+        if (s % 96 === 0) this.volley(take, g);
+        autoDuck(g, g.kids);
+        g.update(1 / 240);
+      }
+      g.events.length = 0;
+      g.acc = 0;
+      return g;
+    },
+    /** One throw each, alternating directions, every 0.4 s: all near the circular speed. */
+    volley(take, g) {
+      const n = (take.volleys = (take.volleys || 0) + 1);
+      for (const k of g.kids) {
+        // Mostly one way round, so most balls survive to rise; now and then one comes
+        // the other way and two meet head-on in a puff.
+        const side = !k.isPlayer && n % 4 === 0 ? -1 : 1;
+        toss(g, k, { deg: -1.5 + take.rng() * 4, side, v: 0.975 + take.rng() * 0.045 });
+      }
+    },
+    cue(take, t) {
+      const g = take.game;
+      if (t < take.duelUntil && take.f % 12 === 0) this.volley(take, g);
+      autoDuck(g, g.kids);
+      if (at(take, this.peakAt)) {
+        take.mark('peak');
+        take.risen = g.liftRing();
+        g.playTier = null;
+        take.shake = 0.5;
+        take.sound('duck', 0.3, 1.2);
+        take.sound('sting', 'AROUND THE WORLD');
+        take.sound('stamp', true);
+      }
+      if (at(take, 6.8)) { g.liftRing(); g.playTier = null; }
+    },
+    // On the duel, then a pull-back on the hit to the moon wearing its ring.
+    camera(take, t) {
+      const k = keys([[0, { y: 0.5, dist: 60, roll: UP }], [3.7, { y: 0, dist: 56, roll: UP + 0.08 }], [5.2, { y: 0, dist: 80, roll: UP - 0.1 }], [8, { y: 0, dist: 76, roll: UP - 0.22 }]], t);
+      take.shake *= Math.exp(-5 / FPS);
+      return shotView({ x: 0, ...k, pitch: 0.06, yaw: lerp(-0.08, 0.1, t / 8) }, take.shake, t);
+    },
+    marks: { peak: 120 },
+  },
+  {
+    id: 'S9', title: "Newton's Mountain", dur: 6, tune: 'mountain', bubbles: true,
+    setup(take) {
+      const g = stage('mountain', { keep: (k, i) => k.isPlayer || i === 1 });
+      const pip = g.bots[0];
+      pip.persona = 'pip'; pip.name = 'Pip';
+      pip.theta = UP + Math.PI; pip.facing = 1;
+      const p = g.player;
+      p.theta = g.bodies[0].peak.angle;          // on the summit, by the cannon
+      p.facing = -1;
+      take.pip = pip;
+      return g;
+    },
+    // Fast-forward through the far side so the lap fits; back to 1x for the return.
+    scale(t) { return 1 + 1.1 * ramp(t, 1.3, 2.0) * (1 - ramp(t, 4.2, 4.9)); },
+    cue(take, t) {
+      const g = take.game, p = g.player;
+      g.timeScale = g.targetScale = this.scale(t);
+      if (t < 0.9) p.windup = ramp(t, 0.15, 0.85);
+      if (at(take, 0.9)) take.trace('newton', toss(g, p, { deg: 0, side: -1, v: 0.97 }), 0xffc48f);
+      autoDuck(g, [p], 3.0);
+      const b = take.ball('newton');
+      if (b) {
+        const h = headOf(g, take.pip), d = Math.hypot(b.x - h.x, b.y - h.y);
+        if (take.marks.pip === undefined && b.x * h.x + b.y * h.y > 0 && d < 7.5 && (take.prevPip ?? Infinity) < d) {
+          take.mark('pip');
+          take.bubbleAt(take.pip, 'Incoming!!', take.f - 8, 40);
+        }
+        take.prevPip = d;
+        const hp = headOf(g, p), dp = Math.hypot(b.x - hp.x, b.y - hp.y);
+        if (take.marks.pip !== undefined && take.marks.summit === undefined && dp < 1.5) take.mark('summit');
+      }
+    },
+    camera(take, t) {
+      const k = keys([
+        [0, { x: 0, y: 15.5, dist: 24, yaw: -0.25 }], [1.3, { x: 0, y: 12, dist: 34, yaw: -0.15 }],
+        [2.2, { x: 0, y: 0.5, dist: 76, yaw: 0 }], [4.3, { x: 0, y: 1, dist: 72, yaw: 0.05 }],
+        [5.6, { x: 0, y: 13, dist: 38, yaw: 0.2 }],
+      ], t);
+      return shotView({ ...k, roll: UP, pitch: 0 });
+    },
+    marks: { throw: 27 },
+  },
+  {
+    id: 'S10', title: 'End', dur: 7, tune: 'title',
+    titleAt: 2.2,
+    setup(take) {
+      const g = stage('pebble');
+      g.player.facing = -1;
+      fillHalo(g, [9, 8, 7, 6]);
+      return g;
+    },
+    cue(take, t) {
+      const g = take.game;
+      if (at(take, this.titleAt)) {
+        take.mark('title');
+        g.state = 'title';            // the renderer draws the title arc in the sky
+        take.sound('stamp', true);
+      }
+    },
+    camera(take, t) {
+      const k = keys([[0, { y: 10.5, dist: 26, yaw: 0.25, pitch: 0.05 }], [4.6, { y: 4.5, dist: 84, yaw: 0, pitch: 0 }], [7, { y: 4.5, dist: 86 }]], t);
+      return shotView({ x: 0, ...k, roll: UP });
+    },
+    marks: { title: 66 },
+  },
+];
+
+// Seconds from the start of the film to the start of each shot.
+let t0 = 0;
+for (const [i, s] of SHOTS.entries()) { s.start = t0; s.seed = 0x5eed + i * 7919; s.frames = Math.round(s.dur * FPS); t0 += s.dur; }
+export const FILM_SECONDS = t0;
+
+export const shotById = (id) => SHOTS.find((s) => s.id.toLowerCase() === String(id).toLowerCase()) || null;
+
+// ------------------------------------------------------------------ a take
+
+/**
+ * One take of a shot. step() runs the cues of the next frame, advances the game by exactly
+ * 1/FPS and works out the camera; nothing here touches the DOM.
+ *   events   [{ f, ...gameEvent }] every game event, with the frame it happened in
+ *   cues     [{ t, type, args }] sound effects (the soundtrack, see audioPlan)
+ *   marks    { name: frame } when the script's beats happened
+ *   traces   [{ name, ball, color, pts }] paths drawn behind balls
+ *   stamp, bubble   overlays to show ({ text, from, until, ... }) when the shot uses them
+ */
+export class Take {
+  constructor(id) {
+    const shot = shotById(id);
+    if (!shot) throw new Error(`no shot ${id} (shots: ${SHOTS.map((s) => s.id).join(', ')})`);
+    this.shot = shot;
+    this.frames = shot.frames;
+    this.rng = rng(shot.seed);
+    this.simRng = rng(shot.seed ^ 0x9e3779b9);
+    this.f = 0;
+    this.events = [];
+    this.cues = [];
+    this.marks = {};
+    this.traces = [];
+    this.tracked = {};
+    this.smooth = {};
+    this.shake = 0;
+    this.stamp = null;
+    this.bubble = null;
+    this.game = withRandom(this.simRng, () => shot.setup.call(shot, this));
+    this.listener = this.game.player;
+    this.view = shot.camera.call(shot, this, 0);
+  }
+
+  get t() { return this.f / FPS; }
+  get done() { return this.f >= this.frames; }
+
+  /** Remembers a ball under a name (the camera and the cues follow it). */
+  track(name, ball) { this.tracked[name] = ball; return ball; }
+  /** A tracked ball, or null once it has gone. */
+  ball(name) { const b = this.tracked[name]; return b && this.game.balls.includes(b) ? b : null; }
+  /** Tracks a ball and draws its whole path behind it. */
+  trace(name, ball, color) {
+    this.track(name, ball);
+    if (ball) this.traces.push({ name, ball, color, pts: [ball.x, ball.y], open: true });
+    return ball;
+  }
+  mark(name) { if (this.marks[name] === undefined) this.marks[name] = this.f; }
+  sound(type, ...args) { this.cues.push({ t: this.t, type, args }); }
+  stampAt(text, kind, from, frames, big = false) { this.stamp = { text, kind, from, until: from + frames, big, tilt: -6 }; }
+  bubbleAt(kid, text, from, frames) { this.bubble = { kid, text, from, until: from + frames }; }
+
+  /** Exponential follow of named numbers (the director's eased camera moves). */
+  chase(name, target, rate) {
+    const s = this.smooth[name];
+    if (!s) { this.smooth[name] = { ...target }; return this.smooth[name]; }
+    const k = 1 - Math.exp(-rate / FPS);
+    for (const n of Object.keys(target)) s[n] += (target[n] - s[n]) * k;
+    return s;
+  }
+  chaseAng(name, target, rate) {
+    const s = this.smooth[name];
+    if (s === undefined) return (this.smooth[name] = target);
+    return (this.smooth[name] = angLerp(s, target, 1 - Math.exp(-rate / FPS)));
+  }
+
+  /** Advances one frame. Returns false once the shot is over. */
+  step() {
+    if (this.done) return false;
+    const shot = this.shot, g = this.game, t = this.t;
+    withRandom(this.simRng, () => {
+      shot.cue?.call(shot, this, t);
+      g.update(1 / FPS);
+    });
+    for (const e of g.events) {
+      this.events.push({ f: this.f, ...e });
+      this.soundOf(e);
+      shot.onEvent?.call(shot, this, e);
+    }
+    this.fresh = g.events.slice();
+    g.events.length = 0;
+    for (const e of this.fresh) if (e.type === 'throw') this.mark(this.marks.throw === undefined ? 'throw' : 'throw2');
+    for (const tr of this.traces) {
+      if (!tr.open) continue;
+      if (!g.balls.includes(tr.ball)) { tr.open = false; continue; }
+      tr.pts.push(tr.ball.x, tr.ball.y);
+    }
+    this.whistle();
+    this.view = shot.camera.call(shot, this, (this.f + 1) / FPS);
+    this.f++;
+    return true;
+  }
+
+  /** The game's sound for a game event (as main.js plays them), as a cue at this frame. */
+  soundOf(e) {
+    switch (e.type) {
+      case 'throw': this.sound('throw', e.power); break;
+      case 'splat': if (!e.ghost) this.sound('splat', Math.min(1, e.size)); break;
+      case 'puff': if (e.collide) this.sound('puff'); break;
+      case 'hit': this.sound('bonk'); break;
+      case 'jump': if (e.kid.isPlayer) this.sound('jump'); break;
+      case 'land': if (e.kid.isPlayer) this.sound('land'); break;
+    }
+  }
+
+  /** The flying-ball whistle at the listener's head (as main.js does it), once a frame. */
+  whistle() {
+    const g = this.game, p = this.listener;
+    if (!p) return;
+    const h = g.headPos(p);
+    let best = null, bd = Infinity;
+    for (const b of g.balls) {
+      if ((b.owner === p && !b.cleared) || b.ghost || b.halo) continue;
+      const d = Math.hypot(b.x - h.x, b.y - h.y);
+      if (d < bd) { bd = d; best = b; }
+    }
+    const vr = best ? ((best.x - h.x) * best.vx + (best.y - h.y) * best.vy) / Math.max(bd, 0.01) * g.timeScale : 0;
+    const last = this.lastWhistle;
+    if (!best && last === 99) return;
+    this.lastWhistle = best ? bd : 99;
+    this.sound('whistle', best ? bd : 99, vr);
+  }
+
+  /** Steps to the end (headless). */
+  run() { while (this.step()); return this; }
+}
+
+// ------------------------------------------------------------------ the soundtrack
+
+const filmTune = (name) => ({ ...TUNES[name], bpm: BPM });
+
+/** Film time of every music step between a and b (s): the tune of the shot playing then. */
+export function musicSteps(a, b) {
+  const dt = stepTime({ bpm: BPM });
+  const out = [];
+  for (let i = Math.ceil(a / dt - 1e-9); i * dt < b - 1e-9; i++) {
+    const t = i * dt;
+    const shot = SHOTS.find((s) => t >= s.start - 1e-9 && t < s.start + s.dur - 1e-9) || SHOTS[t < 0 ? 0 : SHOTS.length - 1];
+    out.push({ t, step: i, tune: shot.tune, notes: stepNotes(filmTune(shot.tune), i) });
+  }
+  return out;
+}
+
+/**
+ * Everything audio(shot) plays: the music from one bar before the cut (cut off again),
+ * and the shot's effects, all relative to its frame 0. Pure: film-check reads it too.
+ */
+export function audioPlan(id) {
+  const take = new Take(id).run();
+  const s = take.shot;
+  const preroll = s.start > 0 ? 2 : 0;
+  const steps = musicSteps(s.start - preroll, s.start + s.dur).map((m) => ({ ...m, t: m.t - s.start }));
+  return { seconds: s.dur, preroll, steps, cues: take.cues, musicLevel: MUSIC_LEVEL, take };
+}
+
+// ------------------------------------------------------------------ the browser side
+
+const FILM_CSS = `
+body.film #touch, body.film #motion, body.film #mute, body.film #title-ui, body.film #card,
+body.film #splash, body.film #score, body.film #timer, body.film #hint, body.film #meter,
+body.film #namecard { display: none !important; }
+body.film #stamp, body.film #bubble { animation: none !important; }
+body.film { cursor: none; }
+`;
+
+function toBase64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/**
+ * Starts film mode for shot `id` (main.js calls this for ?film=ID). opts.gl: a stand-in
+ * for THREE.WebGLRenderer (tools/film-check.mjs drives frame() and audio() under node).
+ */
+export async function boot(id, opts = {}) {
+  const THREE = await import('../vendor/three/three.module.js');
+  const { Renderer } = await import('./render.js');
+  const { renderOffline, encodeWav } = await import('./audio.js');
+  const { CREW } = await import('./crew.js');
+
+  document.body.classList.add('film');
+  const css = document.createElement('style');
+  css.textContent = FILM_CSS;
+  document.head.appendChild(css);
+
+  const shots = SHOTS.map((s) => ({ id: s.id, title: s.title, seconds: s.dur, frames: s.frames, start: s.start }));
+  const audio = async (shotId = id) => {
+    const plan = audioPlan(shotId);
+    const { channels, sampleRate } = await withRandom(rng(shotById(shotId).seed ^ 0xa0d10), () =>
+      renderOffline({ seconds: plan.seconds, preroll: plan.preroll, steps: plan.steps, cues: plan.cues, musicLevel: plan.musicLevel, sampleRate: SR_DEFAULT }));
+    const bytes = encodeWav(channels, sampleRate);
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+    return { wav: toBase64(bytes), url, seconds: plan.seconds, sampleRate, samples: channels[0].length };
+  };
+
+  const shot = shotById(id);
+  if (!shot) {
+    console.error(`[rts] film: no shot "${id}" (shots: ${SHOTS.map((s) => s.id).join(', ')})`);
+    window.__film = { ready: false, error: `no shot ${id}`, shots, audio };
+    return;
+  }
+  const take = new Take(shot.id);
+  const viewRng = rng(shot.seed ^ 0x51de);
+  const canvas = document.getElementById('view');
+  const gl = opts.gl || new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  const renderer = withRandom(viewRng, () => new Renderer(canvas, { gl }));
+  window.addEventListener('resize', () => renderer.resize());
+  const game = take.game;
+  withRandom(viewRng, () => renderer.setLevel(game.level, game));
+  renderer.hidePreview();
+  // Clean feed: the director's camera, no chevron, no name tags, no edge arrows.
+  renderer.updateCamera = () => {
+    const v = take.view, c = renderer.camera;
+    if (c.fov !== v.fov) { c.fov = v.fov; c.updateProjectionMatrix(); }
+    c.position.set(v.pos[0], v.pos[1], v.pos[2]);
+    c.up.set(Math.cos(v.roll), Math.sin(v.roll), 0);
+    c.lookAt(v.look[0], v.look[1], v.look[2]);
+    renderer.roll = v.roll;
+    renderer.dist = Math.hypot(v.pos[0] - v.look[0], v.pos[1] - v.look[1], v.pos[2] - v.look[2]);
+  };
+  renderer.syncMarker = () => { renderer.marker.visible = false; };
+  renderer.syncTags = () => {};
+  renderer.syncEdgeMarkers = () => {};
+
+  const traces = new Traces(THREE, renderer.scene);
+  const stampEl = document.getElementById('stamp'), bubbleEl = document.getElementById('bubble');
+  stampEl.removeAttribute('class');
+  bubbleEl.removeAttribute('class');
+
+  const show = (f) => {
+    const t = (f + 1) / FPS;
+    for (const e of take.fresh || []) {
+      switch (e.type) {
+        case 'splat': renderer.splat(e, game); break;
+        case 'knockDown': renderer.puff(e.x, e.y, 6, 1.2); break;
+        case 'puff': renderer.puff(e.x, e.y, e.collide ? 22 : 8, e.collide ? 4 : 1.5); break;
+        case 'hit': renderer.puff(e.x, e.y, 34, 5); renderer.flash(e.kid); break;
+      }
+    }
+    traces.sync(take.traces);
+    renderer.frame(game, 1 / FPS, t);
+    overlays(f);
+  };
+
+  const overlays = (f) => {
+    const s = shot.stamps ? take.stamp : null;
+    if (s && f >= s.from) {
+      if (stampEl.dataset.text !== s.text) {
+        stampEl.dataset.text = s.text;
+        stampEl.className = s.kind;
+        stampEl.innerHTML = '';
+        const main = document.createElement('div');
+        main.className = 'stamp-main';
+        main.textContent = s.text;
+        stampEl.appendChild(main);
+      }
+      // The game's slam (scale 2.2 -> 1 with a little overshoot), then a fade at the end.
+      const u = clamp01((f - s.from) / (0.28 * FPS));
+      const back = 1 + 2.2 * (u - 1) ** 3 + 1.2 * (u - 1) ** 2;      // ease-out-back
+      const scale = lerp(2.2, 1, back);
+      const out = clamp01((f - s.until) / (0.5 * FPS));
+      stampEl.style.opacity = String(0.95 * Math.min(1, u * 1.6) * (1 - out));
+      stampEl.style.transform = `translate(-50%, -50%) rotate(${s.tilt}deg) scale(${(scale * (1 - 0.08 * out)).toFixed(4)})`;
+    } else stampEl.style.opacity = '0';
+
+    const b = shot.bubbles ? take.bubble : null;
+    if (b && f >= b.from && f < b.until + 6) {
+      if (bubbleEl.dataset.text !== b.text) {
+        bubbleEl.dataset.text = b.text;
+        bubbleEl.textContent = b.text;
+        bubbleEl.style.setProperty('--edge', `#${(CREW[b.kid.persona]?.style.parka ?? 0x2a9df4).toString(16).padStart(6, '0')}`);
+      }
+      const p = renderer.kidTopScreen(game, b.kid);
+      const w = bubbleEl.offsetWidth || 120, vw = window.innerWidth;
+      const left = Math.max(8 + w / 2, Math.min(vw - 8 - w / 2, p.x));
+      bubbleEl.style.left = `${left}px`;
+      bubbleEl.style.top = `${Math.max(24, p.y)}px`;
+      bubbleEl.style.setProperty('--tail', `${Math.max(-w / 2 + 14, Math.min(w / 2 - 14, p.x - left))}px`);
+      const u = clamp01((f - b.from) / (0.22 * FPS)), out = clamp01((f - b.until) / 6);
+      const pop = lerp(0.6, 1, 1 + 2.7 * (u - 1) ** 3 + 1.7 * (u - 1) ** 2);
+      bubbleEl.style.opacity = String(Math.min(1, u * 2) * (1 - out));
+      bubbleEl.style.transform = `translate(-50%, calc(-100% - 12px)) scale(${pop.toFixed(4)})`;
+    } else bubbleEl.style.opacity = '0';
+  };
+
+  let shown = -1;
+  const frame = (i) => {
+    i = Math.floor(Number(i));
+    if (!(i >= 0 && i < take.frames)) throw new Error(`frame ${i} is outside ${shot.id} (0..${take.frames - 1})`);
+    if (i === shown) { withRandom(viewRng, () => renderer.renderer.render(renderer.scene, renderer.camera)); return i; }
+    if (i < shown) throw new Error(`frame ${i} is before frame ${shown}: frames only go forward (reload the page to start the take again)`);
+    while (shown < i) {
+      take.step();
+      shown++;
+      withRandom(viewRng, () => show(shown));
+    }
+    return i;
+  };
+
+  window.__film = { ready: true, shot: shot.id, title: shot.title, fps: FPS, frames: take.frames, seconds: shot.dur, shots, frame, audio, take };
+  console.info(`[rts] film ready: ${shot.id} "${shot.title}" ${take.frames} frames at ${FPS} fps`);
+}
+
+/** Paths drawn behind traced balls: a thin bright core in a soft glow, growing as they fly. */
+class Traces {
+  constructor(THREE, scene) {
+    this.THREE = THREE;
+    this.scene = scene;
+    this.list = new Map();
+  }
+
+  sync(traces) {
+    const THREE = this.THREE;
+    for (const tr of traces) {
+      let m = this.list.get(tr);
+      if (!m) {
+        const cap = 1800;
+        const make = (width, opacity) => {
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cap * 2 * 3), 3));
+          const idx = [];
+          for (let i = 0; i < cap - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+          g.setIndex(idx);
+          g.setDrawRange(0, 0);
+          const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+            color: tr.color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+          }));
+          mesh.frustumCulled = false;
+          mesh.renderOrder = 2;
+          mesh.userData.width = width;
+          this.scene.add(mesh);
+          return mesh;
+        };
+        m = { core: make(0.07, 0.9), glow: make(0.3, 0.28), n: 0, cap };
+        this.list.set(tr, m);
+      }
+      const n = Math.min(tr.pts.length / 2, m.cap);
+      if (n === m.n || n < 2) continue;
+      for (const mesh of [m.core, m.glow]) {
+        const P = mesh.geometry.attributes.position.array, w = mesh.userData.width;
+        for (let i = Math.max(0, m.n - 1); i < n; i++) {
+          const i0 = Math.max(0, i - 1) * 2, i1 = Math.min(n - 1, i + 1) * 2;
+          let tx = tr.pts[i1] - tr.pts[i0], ty = tr.pts[i1 + 1] - tr.pts[i0 + 1];
+          const l = Math.hypot(tx, ty) || 1;
+          tx /= l; ty /= l;
+          const x = tr.pts[i * 2], y = tr.pts[i * 2 + 1], j = i * 6;
+          P[j] = x - ty * w; P[j + 1] = y + tx * w; P[j + 2] = 0.05;
+          P[j + 3] = x + ty * w; P[j + 4] = y - tx * w; P[j + 5] = 0.05;
+        }
+        mesh.geometry.attributes.position.needsUpdate = true;
+        mesh.geometry.setDrawRange(0, (n - 1) * 6);
+      }
+      m.n = n;
+    }
+  }
+}
