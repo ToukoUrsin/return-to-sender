@@ -34,6 +34,7 @@ node tools/intro-check.mjs   # plays the scripted opening headlessly
 node tools/bot-check.mjs 3   # duels on every moon: length, first hit, tricks, aim cost
 node tools/levels-check.mjs  # spawns, demo throws, spin and mountain physics
 node tools/run-check.mjs     # the five-moon run, cards, saved best and opening flag
+node tools/trick-check.mjs   # trick shots: names, counts, a real Around the World
 node tools/static-check.mjs  # imports, three.js names, builds the models
 node tools/camera-check.mjs  # camera never NaN, every kid in view, all moons, both orientations
 ```
