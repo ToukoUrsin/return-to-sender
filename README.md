@@ -1,37 +1,54 @@
 # Return to Sender
 
-A snowball fight on an ice moon so small that every throw goes into orbit.
-Miss, and your own snowball comes all the way round and hits you in the back
-of the head. Made for Winter GenJam 2026 (theme: "snowball").
+A snowball fight on an ice moon so small that every throw goes into orbit: miss, and your own snowball comes round and hits you in the back of the head. Winter GenJam 2026 (theme: "snowball").
 
-## Play
+**Play:** https://toukoursin.itch.io/return-to-sender · https://hk-wintergenjam2026.fly.dev/
 
-It's a static site with no build step. Serve the folder with any static server:
+## How to play
 
-```sh
-python3 -m http.server 8000
-# open http://localhost:8000
-```
+1. Drag back and let go to throw (slingshot). Keyboard: hold F, aim with the arrows, let go.
+2. The dots show the throw: white lands, blue orbits, red flies off. A ring marks who it will hit; a warning shows if it will hit you.
+3. A/D or arrows walk, W/Space jump, S duck. A flat orbit comes back at head height.
+4. Five moons (Pebble, Big Slow, Spinner, Double Moon, Newton's Mountain), a best-of-3 duel on each, against Mabel, Dex and Pip.
+5. Lose a duel, lose a mitten; three mittens and the run is over.
 
-(Opening `index.html` from `file://` won't work: browsers block ES modules there.)
+## The physics
 
-Controls: drag anywhere and release to throw (slingshot). A/D or arrows to
-walk, W/Space/↑ to jump, S/↓ to duck. Keyboard only: hold F (or J) to aim,
-←/→ swing the aim, ↑/↓ set the power (Shift for fine), let go to throw, Esc
-cancels. On touch screens: drag to throw, on-screen
-buttons to walk and jump. The wave button next to mute turns on reduced motion
-(it follows your system setting until you pick).
+Each moon is a point mass with a solid surface. Snowballs feel the gravity of every moon and are stepped with velocity Verlet at a fixed 240 Hz, so an orbit stays closed lap after lap: in `tools/orbit-check.mjs` a circular orbit round Pebble keeps a 4.000 s lap over 50 laps with a relative energy drift of 2.1e-14. Every throw is also classified analytically (lands, orbits, escapes) for the aiming dots, and that agrees with the simulation in 300 of 300 test throws. Spinner turns under you (throw with the spin and it orbits, against it and it lands), Double Moon passes balls between two moons in figure-eights, and Newton's Mountain blocks low orbits except from the summit. Balls that get round once without hitting anyone rise into a halo above the moon.
 
-Five moons, a best-of-3 duel on each. The scripted opening plays on the first
-run only (stored in localStorage, with your best result).
+## How it was built
 
-URL flags: `?moon=N` starts at moon N (1–5) with no title; `?moon=1` alone
-still plays the opening on a first visit. `?skip` skips the title and never
-plays the opening, with or without `?moon=N` (`?moon=1&skip` starts straight
-on Pebble's duel). `?intro` forces the opening and wins over `?skip`. `?perf` logs frame time, draw calls and triangles every 5 s
-(`[rts] perf: frame 16.7 ms (60 fps) · p95 … · js … · draw calls … · tris … ·
-hitches … · pr …`). `?selftest` logs `[rts] selftest ok` or `[rts] selftest FAIL: ...`
-after 2 s (camera finite, every moon in view).
+Built by AI agents (Claude) run by Touko Ursin, recorded with pylon: the agent sessions, prompts, issues, plans and pull requests are on hypolayer (https://git.hypolayer.com/ToukoUrsin/return-to-sender). Work is planned in release plans per milestone and split into issues; each issue gets its own agent session on its own branch and lands as a pull request, and pylon links each commit to the session and prompt that made it. A pull request merges only when `sh tools/check-all.sh` passes. The forge runs no CI, so these node checks (no browser) are the test suite:
+
+| Check | What it proves |
+|---|---|
+| `static-check` | imports resolve, three.js names exist, the models build |
+| `orbit-check` | lap times, energy conservation, orbit bands, classifier agrees with the simulation |
+| `levels-check` | spawns, each moon's demo throw (spin, figure-eight, summit) really does what it shows |
+| `intro-check` | the scripted opening plays through to round 1 |
+| `run-check` | the five-moon run, mittens, cards, saved best |
+| `trick-check` | trick shots are named and counted; a real Around the World |
+| `bot-check` | every duel finishes; a novice can win; the three bots play differently |
+| `aim-check` | keyboard aiming reaches every throw; with the ring, a simulated novice hits in at least 11 of 12 duels per moon |
+| `drag-check` | the drag-to-throw curve gives a usable orbit window on phone and desktop |
+| `ring-check` | the halo builds, never passes 12 balls; no hits during a round banner or from a leftover ball in the first 1.5 s |
+| `crew-check`, `music-check`, `motion-check`, `ui-check` | bot looks and lines, music per moon, reduced motion, title and banners |
+| `camera-check` | the camera is never NaN and keeps every kid in view, both orientations |
+| `perf-check` | frame budget on every moon: CPU avg ≤ 2.5 ms, p95 ≤ 5 ms, ≤ 100 draw calls |
+| `film-check` | the trailer shots (`?film=S0`…`S12`) hit their marks and lengths |
+
+Last run on this branch: all pass. In `aim-check`, a simulated novice aiming with the ring hits 3.1–4.7 times per 10 throws, against 1.1–1.6 without it. In `bot-check` (2 duels per moon per bot) a strong bot player won 32 of 100 duels, and a simulated novice lost 0:2 in 86 of 300.
+
+To run it locally: `python3 -m http.server 8000` in this folder and open http://localhost:8000 (no build step). Design and numbers: [DESIGN.md](DESIGN.md).
+
+## Limits
+
+- Single player against bots only; no local or online multiplayer.
+- The game is 2D physics in a plane, drawn in 3D.
+- On phones (touch screens) there is no duck button.
+- The halo holds at most 12 balls; the oldest puffs away.
+- The checks run in node, not in a real browser; visuals were checked by projecting the scene, not by screenshots.
+- A beginner still loses some duels outright (the simulated novice above loses 0:2 in 86 of 300).
 
 ## Film mode (the trailer)
 
@@ -76,47 +93,9 @@ lists the shots in that order with their lengths and start times.
 | S9 | 6 | Newton's Mountain: from the summit by the cannon, round past Pip and back |
 | S10 | 5 | End: pull back from the haloed moon, the title arc appears |
 
-## Checks (node, no browser)
-
-`sh tools/check-all.sh` runs all of them (what a pull request must pass).
-
-```sh
-node tools/orbit-check.mjs   # orbit period, energy drift, orbit bands
-node tools/intro-check.mjs   # plays the scripted opening headlessly
-node tools/bot-check.mjs 3   # duels on every moon vs an idle player, a strong bot and a novice; personalities
-node tools/bot-check.mjs 30 novice --at 1ac6acd   # the novice on the first playtest's build (calibration)
-node tools/levels-check.mjs  # spawns, demo throws, spin and mountain physics
-node tools/run-check.mjs     # the five-moon run, cards, saved best and opening flag
-node tools/trick-check.mjs   # trick shots: names, counts, a real Around the World
-node tools/crew-check.mjs    # bot casting, colours, short lines, bubbles stay rare
-node tools/music-check.mjs   # keys and tempos per moon, bar-line switches, ducking, mute
-node tools/aim-check.mjs     # keyboard aiming: opening with keys only, every throw reachable
-node tools/drag-check.mjs    # throw curve: orbit window in px (phone, desktop), no silent releases
-node tools/motion-check.mjs  # reduced motion: setting, what it changes, gameplay untouched
-node tools/ring-check.mjs    # the ring: survivors rise into the halo, harmless, round-start grace
-node tools/perf-check.mjs    # frame budget: CPU, draw calls, allocations, every moon, both sizes
-node tools/static-check.mjs  # imports, three.js names, builds the models
-node tools/camera-check.mjs  # camera never NaN, every kid in view, all moons, both orientations
-node tools/film-check.mjs    # film mode: frame counts, marks within 2 frames, framing, WAV lengths
-node tools/ui-check.mjs      # title UI gone within 0.3 s of start, outlined round banners, Newton line
-```
-
-## Layout
-
-- `src/physics.js`: gravity, Verlet integrator, analytic orbit classification (pure)
-- `src/levels.js`: the five moons (pure)
-- `src/run.js`: the run of moons, results, saved best (pure)
-- `src/game.js`: rules, kids, balls, the scripted opening (pure)
-- `src/bots.js`: bot aiming and dodging (pure)
-- `src/crew.js`: Mabel, Dex and Pip: colours, play styles, speech bubbles (pure)
-- `src/render.js`: three.js scene and camera
-- `src/models.js`: kid rig, props, planet
-- `src/input.js`, `src/audio.js`, `src/ui.js`, `src/main.js`: browser glue
-- `src/film.js`: film mode (`?film=S0..S12`): shot scripts, director camera, offline soundtrack
-
-See [DESIGN.md](DESIGN.md) for the design and the numbers.
-
 ## Credits
 
 - [three.js](https://threejs.org) r187, MIT License (`vendor/three/LICENSE`).
-- Everything else, including all sound, is made in code.
+- Everything else, including the models, music and sound, is made in code.
+
+Built by Touko Ursin with AI agents (Claude)
