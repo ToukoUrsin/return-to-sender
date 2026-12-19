@@ -1,7 +1,7 @@
 // Moon definitions. Pure data + derived constants; runs under node.
 import { gmForLap } from './physics.js';
 
-export const HAND = 1.25;   // release height above the surface (= kid head centre)
+export const HAND = 2.1;    // release height above the surface (= kid head centre; cartoon-sized kids)
 
 function moon(def) {
   const gm = gmForLap(def.R + HAND, def.lap);

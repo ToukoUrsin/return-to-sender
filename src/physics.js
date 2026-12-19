@@ -4,7 +4,7 @@
 // A body is { x, y, gm, r }: a point mass with a solid surface of radius r.
 
 export const DT = 1 / 240;          // fixed physics step (s)
-export const BALL_R = 0.22;         // snowball radius
+export const BALL_R = 0.3;          // snowball radius
 export const ESCAPE_R = 60;         // past this distance from the primary a ball is gone
 
 /** GM that gives a circular orbit of period `lap` seconds at radius `r`. */
@@ -90,6 +90,18 @@ export function classifyKepler(x, y, vx, vy, body, ballR = BALL_R, escapeR = ESC
   if (ra > escapeR) return 'escape';
   if (rp < body.r + ballR) return 'land';
   return 'orbit';
+}
+
+/** Periapsis and apoapsis radii around one body ({ rp, ra }; ra = Infinity if unbound). */
+export function keplerApsides(x, y, vx, vy, body) {
+  const rx = x - body.x, ry = y - body.y;
+  const r = Math.hypot(rx, ry);
+  const E = (vx * vx + vy * vy) / 2 - body.gm / r;
+  const h = rx * vy - ry * vx;
+  const e = Math.sqrt(Math.max(0, 1 + (2 * E * h * h) / (body.gm * body.gm)));
+  if (E >= 0) return { rp: (h * h) / (body.gm * (1 + e)), ra: Infinity };
+  const a = -body.gm / (2 * E);
+  return { rp: a * (1 - e), ra: a * (1 + e) };
 }
 
 /** Orbital period of a bound state around one body (Kepler's third law), or Infinity. */

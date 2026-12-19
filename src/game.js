@@ -2,18 +2,19 @@
 // The renderer, audio and UI read state from here and consume `events`.
 import {
   DT, BALL_R, ESCAPE_R, makeParticle, verlet, touchingBody, angleDelta,
-  classifyKepler, orbitBand, simulate, keplerPeriod,
+  classifyKepler, orbitBand, simulate, keplerPeriod, keplerApsides,
 } from './physics.js';
 import { LEVELS, HAND } from './levels.js';
 
 const TAU = Math.PI * 2;
 
 export const KID = {
-  bodyY: 0.5, bodyR: 0.5,       // body circle centre height / radius
-  headY: HAND, headR: 0.42,     // head circle (release point is the head centre)
-  duckY: 0.45, duckR: 0.45,     // single circle while ducking
-  walk: 5.5,                    // surface speed (units/s)
-  jumpV: 10.5,                  // radial jump impulse (apex ~1.5 units, ~0.55 s airtime)
+  // Hitboxes match the cartoon model in render/models.js (kid ~3 units tall on an R=10 moon).
+  bodyY: 0.8, bodyR: 0.7,       // body circle centre height / radius (boots to shoulders)
+  headY: HAND, headR: 0.7,      // head circle (release point is the head centre)
+  duckY: 0.75, duckR: 0.8,      // single circle while ducking: clears head-height orbits
+  walk: 6.5,                    // surface speed (units/s)
+  jumpV: 13.5,                  // radial jump impulse (apex ~2.1 units, ~0.55 s airtime)
   fallMul: 1.7,                 // extra gravity on the way down: snappy, not floaty
   throwCd: 0.35,
 };
@@ -22,8 +23,8 @@ export const ROUND_TIME = 60;
 const MAX_BALLS = 32;
 const SHRINK_AFTER_LAPS = 2;
 const SHRINK_RATE = 0.03;       // radius units per second once old
-const MIN_BALL_R = 0.07;
-const CLEAR_DIST = 1.6;         // a ball can't hit its thrower until it has been this far away
+const MIN_BALL_R = 0.1;
+const CLEAR_DIST = 2.2;         // a ball can't hit its thrower until it has been this far away
 
 let nextId = 1;
 
@@ -218,6 +219,7 @@ export class Game {
       id: nextId++, ...p, r: BALL_R, owner: k, age: 0, cleared: false,
       swept: 0, prevAng: Math.atan2(rel.y, rel.x), sx: rel.x, sy: rel.y,
       outcome: classifyKepler(rel.x, rel.y, vx, vy, this.bodies[0]),
+      apo: keplerApsides(rel.x, rel.y, vx, vy, this.bodies[0]).ra,   // for camera framing
     };
     this.balls.push(ball);
     if (this.balls.length > MAX_BALLS) this.removeBall(this.balls[0], 'cap');
