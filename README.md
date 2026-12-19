@@ -37,6 +37,7 @@ node tools/bot-check.mjs 3   # duels on every moon: length, first hit, tricks, a
 node tools/levels-check.mjs  # spawns, demo throws, spin and mountain physics
 node tools/run-check.mjs     # the five-moon run, cards, saved best and opening flag
 node tools/trick-check.mjs   # trick shots: names, counts, a real Around the World
+node tools/crew-check.mjs    # bot casting, colours, short lines, bubbles stay rare
 node tools/static-check.mjs  # imports, three.js names, builds the models
 node tools/camera-check.mjs  # camera never NaN, every kid in view, all moons, both orientations
 ```
@@ -48,6 +49,7 @@ node tools/camera-check.mjs  # camera never NaN, every kid in view, all moons, b
 - `src/run.js`: the run of moons, results, saved best (pure)
 - `src/game.js`: rules, kids, balls, the scripted opening (pure)
 - `src/bots.js`: bot aiming and dodging (pure)
+- `src/crew.js`: Mabel, Dex and Pip: colours, play styles, speech bubbles (pure)
 - `src/render.js`: three.js scene and camera
 - `src/models.js`: kid rig, props, planet
 - `src/input.js`, `src/audio.js`, `src/ui.js`, `src/main.js`: browser glue

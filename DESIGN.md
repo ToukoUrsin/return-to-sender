@@ -170,6 +170,30 @@ show it a second time after the surprise is spent. The glowing ring gives the
   notice their own returning balls less often (they come from behind). In
   headless bot-vs-bot rounds about one in four rounds ends in a bot
   returning to sender. Funny, and it teaches the rule.
+- **Warm-up:** each bot's first two throws in round 1 have 2.2× the aim
+  noise. With the lobs, round 1 against a player who stands still lasts
+  ~9–20 s (Pebble and Big Slow are the slow end: Mabel only lobs).
+
+### The crew (`src/crew.js`)
+
+Three schoolyard kids. The personality is in what they do; `bot-check`
+measures it and fails if it stops showing.
+
+| | Colour | Plays | Measured (bot-check) |
+|---|---|---|---|
+| **Mabel** | green parka | the lobber: only arcs 32–76°, patient, walks out of the way | mean throw 33–36° |
+| **Dex** | purple parka | flat and fast: −4–18°, ≥ 0.9 of orbit speed, throws often, goes for Around the World (more from the summit), ducks; never lobs, so his breather is a longer wait | mean throw 2–3°, ~1.05× orbit speed |
+| **Pip** | yellow parka | the panicker: notices everything and always jumps (half the time too early, even at high balls), nervous hops when a ball is near, sloppy aim, misses their own returns | 5–10 jumps/min vs ~0 |
+
+Casting: Pebble Mabel · Big Slow Mabel & Dex · Spinner Pip · Double Moon
+Pip (your moon) & Dex · Newton's Mountain Dex & Mabel. Names and colour dots
+appear on the name card and the results card; trails are in each kid's colour.
+
+**Speech bubbles** (`Banter`): a bot hit by its own ball always speaks
+("Wait, that's MINE", "WHY IS IT BACK"); otherwise sometimes when hit or
+when hitting you, almost always when you got them Around the World, and Pip
+yelps now and then. At most one on screen, 7 s between bubbles (own returns
+excepted), lines ≤ 24 characters. In headless duels: ~2 per minute.
 
 ## Trick shots
 
