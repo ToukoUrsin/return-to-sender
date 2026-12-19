@@ -62,6 +62,15 @@ ok(!!mem.get('rts-best') && !!mem.get('rts-intro-done'), 'best result and intro 
 run.start();
 const b = play(run, 'play again');
 ok(!b.sawIntro, 'play again skips the opening');
+// ?moon=4, as main.js does it: the new game is announced before the first frame.
+{
+  const r = new Run({ storage: null });
+  r.events.length = 0;
+  r.results = []; r.moonIndex = 3; r.startMoon();
+  const ge = r.events.find((e) => e.type === 'game');
+  ok(ge && ge.game === r.game && ge.game.level.name === 'Double Moon' && r.game.state !== 'intro',
+    `?moon=4 announces Double Moon (no opening) before any update (${ge?.game.level.name})`);
+}
 const run2 = new Run({ storage });
 ok(run2.introDone && run2.best, 'a new session remembers the opening and the best result');
 console.log(bad ? `FAIL: ${bad}` : 'run checks ok');

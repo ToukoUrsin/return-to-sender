@@ -58,6 +58,17 @@ if (moonParam >= 1 && moonParam <= LEVELS.length) {
 } else if (params.has('skip')) {
   run.start();
 }
+// The run swapped in a new game: take it now, not on the first frame, so the
+// ready line (and anything else at boot) sees the moon we actually start on.
+for (const e of run.events) if (e.type === 'game') onGame(e.game);
+run.events.length = 0;
+
+/** "state=moon moon=Double Moon (4/5) intro=no best=2/5", or "state=title" on the title. */
+function readyLine() {
+  const best = `best=${run.best ? `${run.best.moons}/${LEVELS.length}` : 'none'}`;
+  if (run.state === 'title') return `state=title ${best}`;
+  return `state=${run.state} moon=${game.level.name} (${run.moonIndex + 1}/${LEVELS.length}) intro=${game.state === 'intro' ? 'yes' : 'no'} ${best}`;
+}
 
 const input = new Input(renderer.canvas, ui);
 input.onFirstGesture = () => sound.start();
@@ -259,7 +270,7 @@ function frame(now) {
 
 renderer.frame(game, 0, 0);
 ui.ready();
-console.info(`[rts] ready: state=${run.state} moon=${game.level.name} best=${run.best ? `${run.best.moons}/${LEVELS.length}` : 'none'}`);
+console.info(`[rts] ready: ${readyLine()}`);
 window.__rts = { get game() { return game; }, run, renderer, sound, ui, selftest: null };
 
 // ?selftest: after 2 s, check the camera is finite and the moons are in view.
