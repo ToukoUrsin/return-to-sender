@@ -1,15 +1,19 @@
 // three.js view of the game. Reads Game state, never writes it.
 import * as THREE from '../vendor/three/three.module.js';
 import { KID } from './game.js';
+import { addRim, mat, buildKid, KID_STYLES, buildSnowman, buildPine, buildFlag, buildIgloo, buildPlanet } from './models.js';
 
 const ICE = new THREE.Color(0x8fd8ff);
 const WHITE = new THREE.Color(0xffffff);
 const RED = new THREE.Color(0xff5a5a);
 const OUTCOME_COLOR = { land: WHITE, orbit: ICE, escape: RED };
-const TRAIL_N = 22;
-const MAX_PUFF = 400;
-const MAX_SPLATS = 70;
-const FRAME = 15.5;           // world half-extent that must fit the smaller screen dimension
+const TRAIL_COLOR = { player: new THREE.Color(0xff7a6b), bot: new THREE.Color(0x5cc2ff) };
+const TRAIL_N = 30;
+const MAX_PUFF = 500;
+const MAX_SPLATS = 40;
+const MAX_PRINTS = 50;
+const KEY_DIR = new THREE.Vector3(-0.75, 0.45, 0.5).normalize();   // low warm sun, from the sun sprite's side
+const MAX_WIDE_R = 24;          // never frame more than this radius
 
 function discTexture(soft = false) {
   const c = document.createElement('canvas');
@@ -26,94 +30,60 @@ function discTexture(soft = false) {
   return t;
 }
 
-function lowpoly(geo, jitter, seed = 1) {
-  // Deterministic radial jitter for a hand-made look; merged vertices move together.
-  const pos = geo.attributes.position;
-  const v = new THREE.Vector3();
-  const rnd = (x, y, z) => {
-    const s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719 + seed) * 43758.5453;
-    return s - Math.floor(s);
+function sparkleTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 10);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  g.globalCompositeOperation = 'lighter';
+  for (const [w, h] of [[64, 3], [3, 64]]) {
+    const l = g.createLinearGradient(32 - w / 2, 32 - h / 2, 32 + w / 2, 32 + h / 2);
+    l.addColorStop(0, 'rgba(255,255,255,0)');
+    l.addColorStop(0.5, 'rgba(255,255,255,0.9)');
+    l.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = l;
+    g.fillRect(32 - w / 2, 32 - h / 2, w, h);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Smooth noise on the unit sphere: a handful of random plane waves. */
+function makeNoise(seed = 1) {
+  let s = seed;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const waves = [];
+  for (let i = 0; i < 9; i++) {
+    const k = new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize().multiplyScalar(1.5 + i * 0.9);
+    waves.push({ k, ph: rnd() * 6.28, a: 1 / (1 + i * 0.7) });
+  }
+  return (x, y, z) => {
+    let v = 0;
+    for (const w of waves) v += Math.sin(x * w.k.x + y * w.k.y + z * w.k.z + w.ph) * w.a;
+    return v / 3.2;
   };
+}
+
+/** Merge duplicate vertices of a non-indexed geometry so normals come out smooth. */
+function mergeVertices(geo) {
+  const pos = geo.attributes.position;
+  const map = new Map(), verts = [], index = [];
   for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const k = 1 + (rnd(+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)) - 0.5) * jitter;
-    v.multiplyScalar(k);
-    pos.setXYZ(i, v.x, v.y, v.z);
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const key = `${x.toFixed(4)},${y.toFixed(4)},${z.toFixed(4)}`;
+    let j = map.get(key);
+    if (j === undefined) { j = verts.length / 3; map.set(key, j); verts.push(x, y, z); }
+    index.push(j);
   }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function mat(color, opts = {}) {
-  return new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.85, metalness: 0, ...opts });
-}
-
-/** A kid in a parka, built in a local frame: +y up (radial), +x forward. */
-function buildKid(color) {
-  const root = new THREE.Group();     // positioned on the moon
-  const pose = new THREE.Group();     // squash / tumble
-  const model = new THREE.Group();    // turned 3/4 towards the camera
-  root.add(pose);
-  pose.add(model);
-  model.rotation.y = -0.55;
-
-  const parka = mat(color);
-  const dark = mat(new THREE.Color(color).multiplyScalar(0.55));
-  const skin = mat(0xffd2b0);
-  const fur = mat(0xfff6ea);
-
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.5, 0.95, 7), parka);
-  body.position.y = 0.55;
-  model.add(body);
-  const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.28, 0.22, 7), dark);
-  legs.position.y = 0.1;
-  model.add(legs);
-  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.33, 1), skin);
-  head.position.y = KID.headY;
-  model.add(head);
-  const hood = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.1, 5, 9), fur);
-  hood.position.set(0.02, KID.headY, 0);
-  hood.rotation.y = Math.PI / 2;
-  model.add(hood);
-  const hat = new THREE.Mesh(new THREE.ConeGeometry(0.33, 0.42, 7), parka);
-  hat.position.y = KID.headY + 0.32;
-  model.add(hat);
-  const pom = new THREE.Mesh(new THREE.IcosahedronGeometry(0.11, 0), fur);
-  pom.position.y = KID.headY + 0.56;
-  model.add(pom);
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1b1f3b });
-  for (const z of [-0.12, 0.12]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 4), eyeMat);
-    eye.position.set(0.3, KID.headY + 0.04, z);
-    model.add(eye);
-  }
-  const armGeo = new THREE.CylinderGeometry(0.09, 0.11, 0.55, 5);
-  armGeo.translate(0, -0.25, 0);
-  const armF = new THREE.Mesh(armGeo, parka);
-  armF.position.set(0.05, 0.92, 0.38);
-  model.add(armF);
-  const armB = new THREE.Mesh(armGeo, parka);
-  armB.position.set(0.05, 0.92, -0.38);
-  model.add(armB);
-  const mitt = new THREE.Mesh(new THREE.IcosahedronGeometry(0.1, 0), dark);
-  mitt.position.y = -0.55;
-  armF.add(mitt);
-  armB.add(mitt.clone());
-
-  // KO stars.
-  const stars = new THREE.Group();
-  const starMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
-  for (let i = 0; i < 3; i++) {
-    const s = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), starMat);
-    s.userData.phase = (i / 3) * Math.PI * 2;
-    stars.add(s);
-  }
-  stars.position.y = KID.headY + 0.55;
-  stars.visible = false;
-  pose.add(stars);
-
-  root.userData = { pose, model, armF, armB, stars, body, head };
-  return root;
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  out.setIndex(index);
+  return out;
 }
 
 export class Renderer {
@@ -122,20 +92,28 @@ export class Renderer {
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.05;
+    r.toneMappingExposure = 1.0;
     this.renderer = r;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0a1230);
+    scene.background = new THREE.Color(0x0b1433);
     this.scene = scene;
 
-    this.camera = new THREE.PerspectiveCamera(32, 1, 1, 2000);
+    this.camera = new THREE.PerspectiveCamera(32, 1, 1, 3000);
     this.roll = Math.PI / 2;
-    this.zoom = 0;            // 0 = whole moon, 1 = close on the player
     this.focus = new THREE.Vector3();
+    this.dist = 60;
+    this.wideHold = 0;
+    this.aimPoints = null;     // set by main while the player drags
+    this.kickOff = new THREE.Vector2();
+    this.kickVel = new THREE.Vector2();
+    this.shake = 0;
+    this.padTop = 0.07;
+    this.padBottom = 0.04;
 
     this.dot = discTexture();
     this.soft = discTexture(true);
+    this.sparkTex = sparkleTexture();
 
     this.buildLights();
     this.buildSky();
@@ -143,53 +121,59 @@ export class Renderer {
 
     this.kidMeshes = new Map();
     this.ballMeshes = new Map();
-    this.shake = 0;
     this.resize();
   }
 
   buildLights() {
     const s = this.scene;
-    s.add(new THREE.HemisphereLight(0xbfe3ff, 0x3a2f5c, 1.1));
-    const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
-    sun.position.set(-60, 45, 70);
-    s.add(sun);
-    // Rim light from behind so the moon's edge and the kids' outlines glow.
-    const rim = new THREE.DirectionalLight(0x9fd4ff, 2.2);
-    rim.position.set(30, -10, -80);
+    s.add(new THREE.HemisphereLight(0xbcd8ff, 0x5b4f86, 1.0));
+    const key = new THREE.DirectionalLight(0xffd6a3, 2.9);
+    key.position.copy(KEY_DIR).multiplyScalar(100);
+    s.add(key);
+    // Cold rim lights from behind so the rim and the kids' outlines glow blue.
+    const rim = new THREE.DirectionalLight(0x86c5ff, 2.6);
+    rim.position.set(35, -15, -80);
     s.add(rim);
-    const rim2 = new THREE.DirectionalLight(0xffc9e8, 0.9);
+    const rim2 = new THREE.DirectionalLight(0x9a8cff, 1.0);
     rim2.position.set(-40, -50, -40);
     s.add(rim2);
   }
 
   buildSky() {
-    const n = 1400;
+    const n = 1600;
     const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2;
       const rr = Math.sqrt(1 - u * u);
-      const v = new THREE.Vector3(rr * Math.cos(a), rr * Math.sin(a), -Math.abs(u) - 0.25).normalize().multiplyScalar(600);
+      const v = new THREE.Vector3(rr * Math.cos(a), rr * Math.sin(a), -Math.abs(u) - 0.25).normalize().multiplyScalar(900);
       pos.set([v.x, v.y, v.z], i * 3);
-      const b = 0.35 + Math.random() * 0.65, warm = Math.random();
+      const b = 0.3 + Math.random() ** 2 * 0.8, warm = Math.random();
       col.set([b * (0.85 + 0.15 * warm), b * 0.92, b * (1.05 - 0.15 * warm)], i * 3);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     this.stars = new THREE.Points(g, new THREE.PointsMaterial({
-      size: 2.4, sizeAttenuation: true, map: this.dot, vertexColors: true, transparent: true, depthWrite: false,
+      size: 3.2, sizeAttenuation: true, map: this.dot, vertexColors: true, transparent: true, depthWrite: false,
     }));
     this.scene.add(this.stars);
 
-    const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.soft, color: 0xfff0c8, blending: THREE.AdditiveBlending, depthWrite: false }));
-    sun.position.set(-260, 190, -500);
-    sun.scale.set(70, 70, 1);
-    this.scene.add(sun);
-    const core = sun.clone();
-    core.material = core.material.clone();
-    core.material.color = new THREE.Color(0xffffff);
-    core.scale.set(18, 18, 1);
-    this.scene.add(core);
+    // The distant sun, on the same side the key light comes from.
+    const sunDir = new THREE.Vector2(KEY_DIR.x, KEY_DIR.y).normalize();
+    const sunAt = new THREE.Vector3(sunDir.x * 140, sunDir.y * 140, -700);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.soft, color: 0xffc98a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.8 }));
+    glow.position.copy(sunAt);
+    glow.scale.set(150, 150, 1);
+    const core = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.soft, color: 0xfff6e0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    core.position.copy(sunAt);
+    core.scale.set(34, 34, 1);
+    this.scene.add(glow, core);
+
+    // A big ringed planet peeking out on the other side.
+    this.planet = buildPlanet();
+    this.planet.position.set(-sunDir.x * 70 + 20, -sunDir.y * 70, -430);
+    this.planet.scale.setScalar(38);
+    this.scene.add(this.planet);
   }
 
   buildPools() {
@@ -200,9 +184,10 @@ export class Renderer {
     pg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pn * 3), 3));
     pg.setDrawRange(0, 0);
     this.preview = new THREE.Points(pg, new THREE.PointsMaterial({
-      size: 0.24, map: this.dot, vertexColors: true, transparent: true, depthWrite: false, depthTest: false,
+      size: 0.34, map: this.dot, vertexColors: true, transparent: true, depthWrite: false, depthTest: false,
     }));
     this.preview.renderOrder = 5;
+    this.preview.frustumCulled = false;
     this.scene.add(this.preview);
 
     // Snow puffs.
@@ -210,42 +195,127 @@ export class Renderer {
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_PUFF * 3), 3));
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_PUFF * 3), 3));
     this.puffs = new THREE.Points(g, new THREE.PointsMaterial({
-      size: 0.45, map: this.soft, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      size: 0.6, map: this.soft, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     this.puffs.frustumCulled = false;
+    this.puffs.renderOrder = 4;
     this.puffData = [];
-    for (let i = 0; i < MAX_PUFF; i++) this.puffData.push({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 });
+    for (let i = 0; i < MAX_PUFF; i++) this.puffData.push({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, c: 1 });
     this.puffNext = 0;
     this.scene.add(this.puffs);
 
     this.splats = [];
-    this.splatGeo = lowpoly(new THREE.IcosahedronGeometry(1, 1), 0.25, 3);
-    this.splatMat = mat(0xffffff, { roughness: 1 });
+    this.lumpGeo = new THREE.IcosahedronGeometry(1, 1);
+    this.lumpMat = addRim(mat(0xffffff, { roughness: 1 }), 0x9fd4ff, 0.4);
+    // Jagged splat decal: a triangle fan with a ragged edge.
+    const seg = 18, dpos = [0, 0, 0], didx = [];
+    for (let i = 0; i < seg; i++) {
+      const a = (i / seg) * Math.PI * 2, rr = i % 3 === 0 ? 1.05 + Math.random() * 0.25 : 0.65 + Math.random() * 0.25;
+      dpos.push(Math.cos(a) * rr, Math.sin(a) * rr, 0);
+      didx.push(0, i + 1, ((i + 1) % seg) + 1);
+    }
+    this.decalGeo = new THREE.BufferGeometry();
+    this.decalGeo.setAttribute('position', new THREE.Float32BufferAttribute(dpos, 3));
+    this.decalGeo.setIndex(didx);
+    this.decalGeo.computeVertexNormals();
 
-    this.ballGeo = lowpoly(new THREE.IcosahedronGeometry(1, 1), 0.12, 7);
-    this.ballMat = mat(0xffffff, { emissive: 0x6a8aa8, emissiveIntensity: 0.35, roughness: 0.6 });
+    this.prints = [];
+    this.printGeo = new THREE.CircleGeometry(1, 10);
+
+    this.ballGeo = new THREE.IcosahedronGeometry(1, 2);
+    this.ballMats = {
+      player: addRim(mat(0xffffff, { emissive: 0x6b3a3a, emissiveIntensity: 0.35, roughness: 0.6, flatShading: true }), 0xffb3a8, 0.7),
+      bot: addRim(mat(0xffffff, { emissive: 0x2f5578, emissiveIntensity: 0.35, roughness: 0.6, flatShading: true }), 0xa8dcff, 0.7),
+    };
+    const n = TRAIL_N;
+    const idx = [];
+    for (let i = 0; i < n - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    this.trailIndex = new THREE.Uint16BufferAttribute(idx, 1);
   }
 
   setLevel(level) {
-    if (this.moon) this.scene.remove(this.moon);
-    const geo = lowpoly(new THREE.IcosahedronGeometry(level.R, 4), 0.012, 11);
-    // Vertex colours: icy whites and blues in patches.
-    const pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
-    const base = new THREE.Color(level.color), blue = new THREE.Color(0xa9c8ea), c = new THREE.Color();
-    for (let i = 0; i < pos.count; i += 3) {
+    if (this.moonGroup) this.scene.remove(this.moonGroup);
+    const R = level.R;
+    this.R = R;
+    const group = new THREE.Group();
+    this.moonGroup = group;
+
+    // Packed snow: smooth sphere, soft drifts on the visible face, zero displacement on
+    // the rim (z = 0) so the silhouette matches the physics radius exactly.
+    const noise = makeNoise(7);
+    const disp = (nx, ny, nz) => {
+      const zf = Math.abs(nz);
+      const w = Math.min(1, Math.max(0, (zf - 0.12) / 0.4));
+      return noise(nx * 2.2, ny * 2.2, nz * 2.2) * 0.45 * w * w * (3 - 2 * w);
+    };
+    this.moonDisp = disp;
+    const geo = mergeVertices(new THREE.IcosahedronGeometry(1, 28));
+    const pos = geo.attributes.position;
+    const col = new Float32Array(pos.count * 3);
+    const snow = new THREE.Color(0xf4f8ff), shade = new THREE.Color(0xbfd3f0), warm = new THREE.Color(0xfff3e6), c = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      const n = Math.sin(x * 0.7) * Math.sin(y * 0.9 + 1.3) * Math.sin(z * 0.6 + 2.1);
-      c.copy(base).lerp(blue, Math.max(0, n) * 0.9 + 0.06 * Math.sin(i));
-      for (let j = 0; j < 3; j++) col.set([c.r, c.g, c.b], (i + j) * 3);
+      const d = disp(x, y, z);
+      pos.setXYZ(i, x * (R + d), y * (R + d), z * (R + d));
+      const n2 = noise(x * 5 + 3, y * 5, z * 5);
+      c.copy(snow).lerp(shade, Math.max(0, -d * 2.2 + 0.15 + n2 * 0.25)).lerp(warm, Math.max(0, n2) * 0.25);
+      col.set([c.r, c.g, c.b], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    this.moon = new THREE.Mesh(geo, mat(0xffffff, { vertexColors: true, roughness: 0.75 }));
-    this.scene.add(this.moon);
-    // A faint atmosphere-ish halo of glitter behind the rim.
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.soft, color: 0x5d8fd6, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
-    halo.scale.set(level.R * 3.2, level.R * 3.2, 1);
-    halo.position.z = -level.R * 1.2;
-    this.moon.add(halo);
+    geo.computeVertexNormals();
+    const moonMat = addRim(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }), 0x6fb2ff, 1.0, 3.0);
+    this.moon = new THREE.Mesh(geo, moonMat);
+    group.add(this.moon);
+
+    // Glow behind the rim.
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.soft, color: 0x4f86d9, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+    halo.scale.set(R * 3.4, R * 3.4, 1);
+    halo.position.z = -R * 1.2;
+    group.add(halo);
+
+    // Sparkles on the visible face; brightness follows the key light.
+    const sn = 520;
+    const spos = new Float32Array(sn * 3), scol = new Float32Array(sn * 3);
+    this.sparkData = [];
+    for (let i = 0; i < sn; i++) {
+      let x, y, z;
+      do {
+        x = Math.random() * 2 - 1; y = Math.random() * 2 - 1; z = Math.random();
+      } while (x * x + y * y + z * z > 1 || x * x + y * y + z * z < 0.05);
+      const l = Math.hypot(x, y, z);
+      x /= l; y /= l; z /= l;
+      if (z < 0.1) { i--; continue; }
+      const rr = R + disp(x, y, z) + 0.05;
+      spos.set([x * rr, y * rr, z * rr], i * 3);
+      const lit = Math.max(0, x * KEY_DIR.x + y * KEY_DIR.y + z * KEY_DIR.z);
+      this.sparkData.push({ ph: Math.random() * 100, rate: 0.6 + Math.random() * 1.6, lit: 0.25 + lit });
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(spos, 3));
+    sg.setAttribute('color', new THREE.BufferAttribute(scol, 3));
+    this.sparkles = new THREE.Points(sg, new THREE.PointsMaterial({
+      size: 0.42, map: this.sparkTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    group.add(this.sparkles);
+
+    // Props on the rim: they show where you are on the curve.
+    const place = (obj, ang, z = -1.1, scale = 1) => {
+      const rr = Math.sqrt(R * R - z * z) - 0.15;
+      obj.position.set(Math.cos(ang) * rr, Math.sin(ang) * rr, z);
+      obj.rotation.z = ang - Math.PI / 2;
+      obj.scale.setScalar(scale);
+      group.add(obj);
+      return obj;
+    };
+    const up = Math.PI / 2;
+    place(buildSnowman(), up + 0.75, -1.2);
+    place(buildPine(4.4), up - 0.95, -1.3);
+    place(buildPine(3.4), up - 1.3, -2.2, 0.8);
+    place(buildIgloo(), up + 2.2, -1.4);
+    this.flag = place(buildFlag(0xffc93c), up + Math.PI - 0.6, -1.0);
+    place(buildPine(3.8), up + Math.PI + 0.9, -1.5, 0.9);
+    place(buildSnowman(), up - 2.3, -1.6, 0.8);
+    this.scene.add(group);
     this.level = level;
   }
 
@@ -255,6 +325,10 @@ export class Renderer {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.w = w; this.h = h;
+    const touch = document.body.classList.contains('touch');
+    // Keep the action clear of the score at the top and the touch buttons at the bottom.
+    this.padTop = Math.min(0.12, 60 / h);
+    this.padBottom = touch ? Math.min(0.2, 110 / h) : Math.min(0.08, 30 / h);
   }
 
   /** Screen-space (right, down) pixels -> world-space vector in the game plane. */
@@ -266,7 +340,7 @@ export class Renderer {
 
   // ------------------------------------------------------------------ effects
 
-  puff(x, y, n = 14, speed = 3, z = 0, color = 1) {
+  puff(x, y, n = 14, speed = 3, z = 0.4, color = 1) {
     for (let i = 0; i < n; i++) {
       const p = this.puffData[this.puffNext];
       this.puffNext = (this.puffNext + 1) % MAX_PUFF;
@@ -275,37 +349,94 @@ export class Renderer {
       p.vx = Math.cos(a) * s * Math.sqrt(1 - b * b);
       p.vy = Math.sin(a) * s * Math.sqrt(1 - b * b);
       p.vz = b * s;
-      p.life = 0.5 + Math.random() * 0.5;
-      p.max = p.life;
+      p.life = p.max = 0.45 + Math.random() * 0.55;
       p.c = color;
     }
   }
 
+  /** Screen kick: shove the camera a little in world direction (dx, dy). */
+  kick(dx, dy, amount = 0.35) {
+    const l = Math.hypot(dx, dy) || 1;
+    this.kickVel.x += (dx / l) * amount * 12;
+    this.kickVel.y += (dy / l) * amount * 12;
+  }
+
+  flash(kid) {
+    const m = this.kidMeshes.get(kid.id);
+    if (m) m.userData.flash = 1;
+  }
+
+  /** Orients a flat (xy-plane) mesh onto the surface: +z along the normal, +x along the rim tangent. */
+  orientOnSurface(m, n, a) {
+    const t = new THREE.Vector3(-Math.sin(a), Math.cos(a), 0);
+    t.addScaledVector(n, -t.dot(n)).normalize();
+    const b = new THREE.Vector3().crossVectors(n, t);
+    m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(t, b, n));
+  }
+
+  /** Surface point on the visible face at rim angle `a`, tilted `phi` towards the camera. */
+  surfacePoint(a, phi, lift = 0.04) {
+    const nx = Math.cos(a) * Math.cos(phi), ny = Math.sin(a) * Math.cos(phi), nz = Math.sin(phi);
+    const rr = this.R + this.moonDisp(nx, ny, nz) + lift;
+    return { p: new THREE.Vector3(nx * rr, ny * rr, nz * rr), n: new THREE.Vector3(nx, ny, nz) };
+  }
+
   splat(x, y, nx, ny, size = 1) {
-    const m = new THREE.Mesh(this.splatGeo, this.splatMat);
-    const s = 0.32 * size;
-    m.position.set(x - nx * 0.05, y - ny * 0.05, (Math.random() - 0.5) * 0.3);
-    m.rotation.z = Math.atan2(ny, nx);
-    m.scale.set(s * 0.45, s * 1.3, s * 1.2);
-    m.userData.t = 0;
-    this.scene.add(m);
-    this.splats.push(m);
+    const a = Math.atan2(ny, nx);
+    // A lump on the rim (visible in silhouette) ...
+    const lump = new THREE.Mesh(this.lumpGeo, this.lumpMat);
+    const s = 0.42 * size;
+    lump.position.set(x - nx * 0.06, y - ny * 0.06, 0.2 + Math.random() * 0.3);
+    lump.rotation.z = a;
+    lump.scale.set(s * 0.5, s * 1.5, s * 1.3);
+    // ... and a splat decal on the visible face just inside the rim.
+    const { p, n } = this.surfacePoint(a, 0.22 + Math.random() * 0.12, 0.05);
+    const decal = new THREE.Mesh(this.decalGeo, new THREE.MeshStandardMaterial({
+      color: 0xffffff, emissive: 0x9fb8d6, emissiveIntensity: 0.35, roughness: 0.5, transparent: true,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4,
+    }));
+    decal.position.copy(p);
+    this.orientOnSurface(decal, n, a);
+    decal.rotateZ(Math.random() * 6.28);
+    decal.scale.setScalar(0.75 * size);
+    this.scene.add(lump, decal);
+    this.splats.push({ lump, decal, t: 0, ly: lump.scale.y, ds: decal.scale.x });
     if (this.splats.length > MAX_SPLATS) {
       const old = this.splats.shift();
-      this.scene.remove(old);
+      this.scene.remove(old.lump, old.decal);
+      old.decal.material.dispose();
     }
-    // Puff outward-biased along the surface normal.
-    this.puff(x + nx * 0.2, y + ny * 0.2, 12, 2.6);
+    this.puff(x + nx * 0.3, y + ny * 0.3, 16, 3.2);
+  }
+
+  footprint(kid, game, side) {
+    const a = game.kidAngle(kid);
+    const { p, n } = this.surfacePoint(a, 0.2 + side * 0.05, 0.03);
+    const m = new THREE.Mesh(this.printGeo, new THREE.MeshBasicMaterial({
+      color: 0x9fb6d9, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+    }));
+    m.position.copy(p);
+    this.orientOnSurface(m, n, a);     // long axis along the walking direction
+    m.scale.set(0.24, 0.15, 1);
+    m.userData.t = 0;
+    this.scene.add(m);
+    this.prints.push(m);
+    if (this.prints.length > MAX_PRINTS) {
+      const old = this.prints.shift();
+      this.scene.remove(old);
+      old.material.dispose();
+    }
   }
 
   showRing(path) {
     this.clearRing();
     if (path.length < 8) return;
     const pts = [];
-    for (let i = 0; i < path.length; i += 2) pts.push(new THREE.Vector3(path[i], path[i + 1], 0));
+    for (let i = 0; i < path.length; i += 2) pts.push(new THREE.Vector3(path[i], path[i + 1], 0.2));
     const curve = new THREE.CatmullRomCurve3(pts);
-    const geo = new THREE.TubeGeometry(curve, Math.min(600, pts.length * 2), 0.07, 6, false);
-    const glowGeo = new THREE.TubeGeometry(curve, Math.min(600, pts.length * 2), 0.28, 6, false);
+    const segs = Math.min(600, pts.length * 2);
+    const geo = new THREE.TubeGeometry(curve, segs, 0.09, 6, false);
+    const glowGeo = new THREE.TubeGeometry(curve, segs, 0.34, 6, false);
     const m1 = new THREE.MeshBasicMaterial({ color: 0xbfeaff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
     const m2 = new THREE.MeshBasicMaterial({ color: 0x3c9cff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false });
     this.ring = new THREE.Group();
@@ -328,7 +459,7 @@ export class Renderer {
     const n = Math.min(points.length / 2, pos.count);
     const c = OUTCOME_COLOR[outcome] || WHITE;
     for (let i = 0; i < n; i++) {
-      pos.setXYZ(i, points[i * 2], points[i * 2 + 1], 0.3);
+      pos.setXYZ(i, points[i * 2], points[i * 2 + 1], 0.6);
       const f = fadeTail ? Math.max(0.15, 1 - i / n) : 1;
       col.setXYZ(i, c.r * f, c.g * f, c.b * f);
     }
@@ -338,85 +469,181 @@ export class Renderer {
 
   hidePreview() { this.preview.geometry.setDrawRange(0, 0); }
 
-  // ------------------------------------------------------------------ per-frame
+  // ------------------------------------------------------------------ kids
 
   syncKids(game, dt, t) {
     for (const k of game.kids) {
       let m = this.kidMeshes.get(k.id);
       if (!m) {
-        m = buildKid(k.color);
+        m = buildKid(k.isPlayer ? KID_STYLES.player : KID_STYLES.bot);
+        m.userData.lastAngle = game.kidAngle(k);
+        m.userData.stepDist = 0;
+        m.userData.stepSide = 1;
         this.kidMeshes.set(k.id, m);
         this.scene.add(m);
       }
-      const { pose, model, armF, armB, stars } = m.userData;
+      const u = m.userData;
+      const { pose, lean, mirror, hips, armF, armB, tailPivot, eyes, held, stars } = u;
       const a = game.kidAngle(k);
-      const r = game.R + k.alt;
-      m.position.set(Math.cos(a) * r, Math.sin(a) * r, 0);
+      m.position.set(Math.cos(a) * (game.R + k.alt), Math.sin(a) * (game.R + k.alt), 0);
       m.rotation.z = a - Math.PI / 2;
-      // Local +x is clockwise (decreasing theta); facing +1 means increasing theta.
-      model.scale.x = 1;
-      model.rotation.y = k.facing > 0 ? Math.PI + 0.55 : -0.55;
-      // Squash, duck, jump stretch.
-      const duck = k.duck ? 0.55 : 1;
-      const stretch = k.alt > 0 ? 1 + Math.min(0.15, Math.abs(k.vAlt) * 0.012) : 1;
-      const sy = duck * stretch;
-      pose.scale.lerp(new THREE.Vector3(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy)), 1 - Math.exp(-dt * 25));
-      // Walk wobble.
-      const walking = Math.abs(k.vTheta) > 0.05 && k.alt <= 0 && !k.ko;
-      const wob = walking ? Math.sin(t * 16) * 0.08 : 0;
-      model.rotation.z = wob * 0.5;
-      // Arms: wind-up while dragging, swing on throw.
-      const swing = k.throwAnim;
-      armF.rotation.z = (m.userData.aim || 0) * 2.2 - swing * 2.6 + (walking ? Math.sin(t * 16) * 0.5 : 0);
-      armB.rotation.z = walking ? -Math.sin(t * 16) * 0.5 : 0.1;
-      // KO: tumble and lie down, stars circle.
+      const ease = (rate) => 1 - Math.exp(-dt * rate);
+
+      // Facing: flip like a paper cut-out.
+      const face = k.facing > 0 ? -1 : 1;
+      mirror.scale.x += (face - mirror.scale.x) * ease(20);
+      const back = face;   // sign of rotation.z that leans backwards
+
+      const grounded = k.alt <= 0.001;
+      const speed = Math.abs(k.vTheta) * game.R;
+      const walking = grounded && speed > 0.6 && !k.ko && !k.duck;
+
+      // Footprints.
+      let da = a - u.lastAngle;
+      da = Math.atan2(Math.sin(da), Math.cos(da));
+      u.lastAngle = a;
+      if (grounded && !k.ko) {
+        u.stepDist += Math.abs(da - game.level.spin * dt) * game.R;
+        if (u.stepDist > 0.9) { u.stepDist = 0; u.stepSide *= -1; this.footprint(k, game, u.stepSide); }
+      }
+
+      u.walkPhase += walking ? speed * dt * 2.1 : 0;
+      const sw = walking ? Math.sin(u.walkPhase) : 0;
+
+      // Defaults: idle.
+      let armFa = 0.12 + sw * -0.7, armBa = -0.08 + sw * 0.7;
+      let hipA = sw * 0.75, hipB = -sw * 0.75;
+      let leanA = walking ? -0.08 * -back : 0;           // slight forward lean when walking
+      let bob = walking ? Math.abs(Math.sin(u.walkPhase)) * 0.14 : Math.sin(t * 2.6 + k.id) * 0.035;
+      let sx = 1, sy = 1 + (walking ? 0 : Math.sin(t * 2.6 + k.id) * 0.015);
+
+      // Air: arms up, knees tucked, stretch on the way up.
+      if (!grounded && !k.ko) {
+        armFa = -1.0; armBa = -0.7; hipA = 0.7; hipB = -0.3;
+        const st = Math.min(0.14, Math.abs(k.vAlt) * 0.01);
+        sy = 1 + st; sx = 1 - st * 0.5;
+      }
+      // Wind-up while aiming: throwing arm back over the head, lean back, ball in mitt.
+      const w = k.windup || 0;
+      if (w > 0.02 && !k.ko) {
+        armFa = armFa + (-2.6 - armFa) * Math.min(1, w * 1.6);
+        leanA += 0.24 * w * back;
+        armBa = 0.5 * w;
+      }
+      held.visible = w > 0.05 && !k.ko;
+      // Throw: whip forward, then settle.
+      if (k.throwAnim > 0 && !k.ko) {
+        const p = 1 - k.throwAnim;
+        const fwd = p < 0.35 ? -2.6 + 4.6 * (p / 0.35) : 2.0 + (armFa - 2.0) * ((p - 0.35) / 0.65);
+        armFa = fwd;
+        armBa = -0.6 * Math.sin(p * Math.PI);
+        leanA += -0.3 * Math.sin(p * Math.PI) * back;
+      }
+      // Duck: squash, mitts over the head.
+      if (k.duck && !k.ko) {
+        sx = 1.18; sy = 0.6; armFa = -2.9; armBa = -2.9; hipA = 0.5; hipB = -0.5; bob = 0;
+      }
+      // Land squash.
+      if (grounded && u.wasAir && !k.ko) u.landT = 0.15;
+      u.wasAir = !grounded;
+      if (u.landT > 0) { u.landT -= dt; const q = u.landT / 0.15; sy *= 1 - 0.18 * q; sx *= 1 + 0.12 * q; }
+
+      // KO: knocked flat with legs kicking and stars.
       if (k.ko) {
-        // Positive z-rotation tips +y towards -x, i.e. towards increasing theta.
-        pose.rotation.z += (k.koDir * 1.35 - pose.rotation.z) * (1 - Math.exp(-dt * 10));
+        const kt = k.koT;
+        pose.rotation.z += (k.koDir * 1.5 - pose.rotation.z) * ease(14);
+        pose.position.y += (0.55 - pose.position.y) * ease(10);
+        armFa = -2.2 + Math.sin(t * 22) * (kt < 0.8 ? 0.6 : 0.1);
+        armBa = -2.0 + Math.cos(t * 19) * (kt < 0.8 ? 0.6 : 0.1);
+        hipA = 0.6 + Math.sin(t * 24) * (kt < 1 ? 0.5 : 0.05);
+        hipB = -0.2 + Math.cos(t * 21) * (kt < 1 ? 0.5 : 0.05);
         stars.visible = true;
         stars.children.forEach((s) => {
-          const ph = s.userData.phase + t * 5;
-          s.position.set(Math.cos(ph) * 0.4, Math.sin(ph * 2) * 0.05, Math.sin(ph) * 0.4);
+          const ph = s.userData.phase + t * 4.5;
+          s.position.set(Math.cos(ph) * 0.75, Math.sin(ph * 2) * 0.1, Math.sin(ph) * 0.75);
           s.rotation.y = t * 6;
         });
       } else {
         pose.rotation.z *= Math.exp(-dt * 12);
+        pose.position.y *= Math.exp(-dt * 12);
         stars.visible = false;
+      }
+
+      pose.scale.x += (sx - pose.scale.x) * ease(22);
+      pose.scale.y += (sy - pose.scale.y) * ease(22);
+      pose.scale.z = pose.scale.x;
+      lean.rotation.z += (leanA - lean.rotation.z) * ease(16);
+      lean.position.y = bob;
+      const armRate = k.throwAnim > 0 ? 60 : 18;
+      armF.rotation.z += (armFa - armF.rotation.z) * ease(armRate);
+      armB.rotation.z += (armBa - armB.rotation.z) * ease(18);
+      hips[0].rotation.z += (hipA - hips[0].rotation.z) * ease(20);
+      hips[1].rotation.z += (hipB - hips[1].rotation.z) * ease(20);
+      tailPivot.rotation.z = -(0.25 + Math.sin(t * 7 + k.id) * 0.12 + (walking ? 0.45 : 0) + (grounded ? 0 : 0.7));
+
+      // Blink.
+      u.blinkT -= dt;
+      const blink = u.blinkT < 0.1 && u.blinkT > 0;
+      if (u.blinkT < 0) u.blinkT = 2 + Math.random() * 3;
+      for (const e of eyes) e.scale.y = k.ko ? 0.25 : blink ? 0.2 : 1.35;
+
+      // Hit flash.
+      if (u.flash > 0) {
+        u.flash = Math.max(0, u.flash - dt / 0.14);
+        for (const mm of u.mats) mm.emissive.setScalar(u.flash * 1.4);
       }
     }
   }
+
+  // ------------------------------------------------------------------ balls
 
   syncBalls(game) {
     const alive = new Set();
     for (const b of game.balls) {
       alive.add(b.id);
       let m = this.ballMeshes.get(b.id);
+      const who = b.owner.isPlayer ? 'player' : 'bot';
       if (!m) {
-        const mesh = new THREE.Mesh(this.ballGeo, this.ballMat);
+        const mesh = new THREE.Mesh(this.ballGeo, this.ballMats[who]);
         const tg = new THREE.BufferGeometry();
-        const tp = new Float32Array(TRAIL_N * 3), tc = new Float32Array(TRAIL_N * 3);
-        for (let i = 0; i < TRAIL_N; i++) tp.set([b.x, b.y, 0], i * 3);
-        tg.setAttribute('position', new THREE.BufferAttribute(tp, 3));
-        tg.setAttribute('color', new THREE.BufferAttribute(tc, 3));
-        const trail = new THREE.Line(tg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+        tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 2 * 3), 3));
+        tg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 2 * 3), 3));
+        tg.setIndex(this.trailIndex);
+        const trail = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({
+          vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+        }));
         trail.frustumCulled = false;
-        m = { mesh, trail, tick: 0 };
+        trail.renderOrder = 3;
+        const hist = [];
+        for (let i = 0; i < TRAIL_N; i++) hist.push(b.x, b.y);
+        m = { mesh, trail, hist };
         this.ballMeshes.set(b.id, m);
         this.scene.add(mesh, trail);
       }
-      m.mesh.position.set(b.x, b.y, 0);
+      m.mesh.position.set(b.x, b.y, 0.15);
       m.mesh.scale.setScalar(b.r);
-      m.mesh.rotation.z += 0.2;
-      // Trail: shift and write the head.
+      m.mesh.rotation.z += 0.25;
+      m.mesh.rotation.x += 0.13;
+      // Ribbon trail: shift history, then build a strip that tapers to nothing.
+      const h = m.hist;
+      h.copyWithin(2, 0, h.length - 2);
+      h[0] = b.x; h[1] = b.y;
       const tp = m.trail.geometry.attributes.position, tc = m.trail.geometry.attributes.color;
-      tp.array.copyWithin(3, 0, (TRAIL_N - 1) * 3);
-      tp.setXYZ(0, b.x, b.y, 0);
-      const orbiting = b.outcome === 'orbit';
-      const c = orbiting ? ICE : WHITE;
-      const tint = b.owner.isPlayer ? 0.55 : 0.4;
+      const c = TRAIL_COLOR[who];
+      const glow = b.outcome === 'orbit' ? 0.8 : 0.6;
       for (let i = 0; i < TRAIL_N; i++) {
-        const f = (1 - i / TRAIL_N) ** 1.6 * tint * Math.min(1, b.r / 0.22);
-        tc.setXYZ(i, c.r * f, c.g * f, c.b * f);
+        const i0 = Math.max(0, i - 1) * 2, i1 = Math.min(TRAIL_N - 1, i + 1) * 2;
+        let tx = h[i0] - h[i1], ty = h[i0 + 1] - h[i1 + 1];
+        const tl = Math.hypot(tx, ty) || 1;
+        tx /= tl; ty /= tl;
+        const f = 1 - i / (TRAIL_N - 1);
+        const wdt = b.r * 0.85 * f;
+        const x = h[i * 2], y = h[i * 2 + 1];
+        tp.setXYZ(i * 2, x - ty * wdt, y + tx * wdt, 0.1);
+        tp.setXYZ(i * 2 + 1, x + ty * wdt, y - tx * wdt, 0.1);
+        const k = f * f * glow * Math.min(1, b.r / 0.3);
+        tc.setXYZ(i * 2, c.r * k, c.g * k, c.b * k);
+        tc.setXYZ(i * 2 + 1, c.r * k, c.g * k, c.b * k);
       }
       tp.needsUpdate = tc.needsUpdate = true;
     }
@@ -439,36 +666,143 @@ export class Renderer {
       p.vx *= drag; p.vy *= drag; p.vz *= drag;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       pos.setXYZ(i, p.x, p.y, p.z);
-      const f = Math.max(0, p.life / p.max) * 0.9;
+      const f = Math.max(0, p.life / p.max) * 0.85;
       col.setXYZ(i, f * p.c, f * p.c, f);
     }
     pos.needsUpdate = col.needsUpdate = true;
   }
 
+  syncDecor(dt, t) {
+    for (const s of this.splats) {
+      s.t += dt;
+      const fade = Math.min(1, Math.max(0, (14 - s.t) / 4));
+      s.decal.material.opacity = 0.92 * fade;
+      if (s.t < 0.2) {
+        // Pop in: the splat spreads out, the lump settles.
+        const q = s.t / 0.2;
+        s.decal.scale.setScalar(s.ds * (0.4 + 0.6 * Math.sqrt(q)));
+        s.lump.scale.y = s.ly * (1.5 - 0.5 * q);
+      }
+    }
+    for (let i = this.prints.length - 1; i >= 0; i--) {
+      const p = this.prints[i];
+      p.userData.t += dt;
+      p.material.opacity = 0.55 * Math.max(0, 1 - p.userData.t / 7);
+      if (p.userData.t > 7) { this.scene.remove(p); p.material.dispose(); this.prints.splice(i, 1); }
+    }
+    if (this.sparkles) {
+      const col = this.sparkles.geometry.attributes.color;
+      for (let i = 0; i < this.sparkData.length; i++) {
+        const s = this.sparkData[i];
+        const v = Math.max(0, Math.sin(t * s.rate + s.ph)) ** 14 * s.lit;
+        col.setXYZ(i, v, v * 0.97, v * 0.9);
+      }
+      col.needsUpdate = true;
+    }
+    if (this.flag) {
+      const cloth = this.flag.userData.cloth.geometry.attributes.position;
+      for (let i = 0; i < cloth.count; i++) {
+        const x = cloth.getX(i);
+        cloth.setZ(i, Math.sin(t * 5 - x * 3) * 0.18 * x);
+      }
+      cloth.needsUpdate = true;
+    }
+    this.planet.rotation.y += dt * 0.02;
+  }
+
+  // ------------------------------------------------------------------ camera
+
+  /**
+   * Frames a set of points of interest. Close on your kid when nothing is flying;
+   * eases out to the whole orbit when you aim or anything is in the air.
+   */
   updateCamera(game, dt) {
     const p = game.player;
-    const target = game.kidAngle(p);
-    let d = target - this.roll;
+    let d = game.kidAngle(p) - this.roll;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.roll += d * (1 - Math.exp(-dt * 3.5));
-    const zoomTarget = game.state === 'intro' && game.intro.slowmo ? 1 : game.state === 'joke' && game.stateT > 1.6 ? 1 : 0;
-    this.zoom += (zoomTarget - this.zoom) * (1 - Math.exp(-dt * (zoomTarget ? 3 : 1.5)));
-
-    // Fit FRAME units into the smaller dimension.
-    const vfov = (this.camera.fov * Math.PI) / 180;
-    const fitH = FRAME / Math.tan(vfov / 2);
-    const fitW = FRAME / (Math.tan(vfov / 2) * this.camera.aspect);
-    const far = Math.max(fitH, fitW);
-    const head = game.headPos(p);
-    // Keep the moon a bit low on screen so there is sky above the player for arcs.
     const ux = Math.cos(this.roll), uy = Math.sin(this.roll);
-    const baseFocus = new THREE.Vector3(ux * 1.5, uy * 1.5, 0);
-    const closeFocus = new THREE.Vector3(head.x, head.y, 0);
-    this.focus.copy(baseFocus).lerp(closeFocus, this.zoom);
-    const dist = far + (far * 0.3 - far) * this.zoom;
+    const rx = uy, ry = -ux;
+
+    const pts = [];
+    const add = (x, y) => pts.push(x, y);
+    const R = game.R;
+    const head = game.headPos(p);
+    const pa = game.kidAngle(p);
+    const pc = Math.cos(pa), ps = Math.sin(pa);
+    let rate = 1.6;
+
+    const introShot = (game.state === 'intro' && game.intro.slowmo) || (game.state === 'joke' && game.stateT > 1.4);
+    if (introShot) {
+      // Close on the back of the player's head, with the incoming ball in frame.
+      add(head.x + pc * 2.2, head.y + ps * 2.2);
+      add(head.x - pc * 3.2, head.y - ps * 3.2);
+      add(head.x + -ps * 3.5, head.y + pc * 3.5);
+      add(head.x - -ps * 3.5, head.y - pc * 3.5);
+      const b = game.intro.ball;
+      if (b) add(b.x, b.y);
+      rate = 3;
+    } else {
+      // Always: the player, with sky above them.
+      add(pc * (R - 2.5), ps * (R - 2.5));
+      add(pc * (R + 7.5), ps * (R + 7.5));
+      add(pc * R - ps * 6, ps * R + pc * 6);
+      add(pc * R + ps * 6, ps * R - pc * 6);
+      // The bot when it's on our side of the moon.
+      const ba = game.kidAngle(game.bot);
+      let sep = ba - pa;
+      sep = Math.abs(Math.atan2(Math.sin(sep), Math.cos(sep)));
+      if (sep < 1.9) { const bh = game.headPos(game.bot); add(bh.x, bh.y); }
+      // Wide: anything flying or being aimed.
+      let wideR = 0;
+      for (const b of game.balls) {
+        const r = Math.hypot(b.x, b.y);
+        wideR = Math.max(wideR, b.outcome === 'escape' ? r : Math.max(r, b.apo || 0));
+      }
+      if (this.aimPoints) {
+        const ap = this.aimPoints;
+        for (let i = 0; i < ap.length; i += 2) wideR = Math.max(wideR, Math.hypot(ap[i], ap[i + 1]));
+        wideR = Math.max(wideR, R + 3.5);
+      }
+      if (game.state === 'play' || game.state === 'roundStart' || game.state === 'roundEnd') wideR = Math.max(wideR, game.balls.length ? R + 3.5 : 0);
+      if (wideR > 0) this.wideHold = 1.4;
+      else this.wideHold -= dt;
+      if (wideR > 0 || this.wideHold > 0) {
+        this.lastWideR = wideR > 0 ? Math.min(MAX_WIDE_R, Math.max(R + 3.8, wideR + 1.2)) : this.lastWideR;
+        const wr = this.lastWideR;
+        for (let i = 0; i < 12; i++) { const q = (i / 12) * Math.PI * 2; add(Math.cos(q) * wr, Math.sin(q) * wr); }
+      }
+    }
+
+    // Bounding box in screen axes.
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let i = 0; i < pts.length; i += 2) {
+      const sx = pts[i] * rx + pts[i + 1] * ry, sy = pts[i] * ux + pts[i + 1] * uy;
+      x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+    }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const halfW = (x1 - x0) / 2, halfH = (y1 - y0) / 2;
+    const tanV = Math.tan((this.camera.fov * Math.PI) / 360);
+    const band = 1 - this.padTop - this.padBottom;
+    const dist = Math.max(halfH / (tanV * band), halfW / (tanV * this.camera.aspect * 0.96), 14);
+    // Shift so the box sits in the band between the HUD pads.
+    const shift = ((this.padBottom - this.padTop) / 2) * 2 * tanV * dist;
+    const fx = cx * rx + (cy - shift) * ux, fy = cx * ry + (cy - shift) * uy;
+
+    const k = 1 - Math.exp(-dt * (dist > this.dist ? rate * 1.8 : rate));
+    this.focus.x += (fx - this.focus.x) * k;
+    this.focus.y += (fy - this.focus.y) * k;
+    this.dist += (dist - this.dist) * k;
+
+    // Kick spring and shake.
+    this.kickVel.x += (-this.kickOff.x * 220 - this.kickVel.x * 18) * dt;
+    this.kickVel.y += (-this.kickOff.y * 220 - this.kickVel.y * 18) * dt;
+    this.kickOff.x += this.kickVel.x * dt;
+    this.kickOff.y += this.kickVel.y * dt;
     this.shake *= Math.exp(-dt * 8);
-    const sx = (Math.random() - 0.5) * this.shake, sy = (Math.random() - 0.5) * this.shake;
-    this.camera.position.set(this.focus.x + sx, this.focus.y + sy, dist);
+    const sx = (Math.random() - 0.5) * this.shake + this.kickOff.x;
+    const sy = (Math.random() - 0.5) * this.shake + this.kickOff.y;
+    this.camera.position.set(this.focus.x + sx, this.focus.y + sy, this.dist);
     this.camera.up.set(ux, uy, 0);
     this.camera.lookAt(this.focus.x + sx, this.focus.y + sy, 0);
   }
@@ -478,23 +812,20 @@ export class Renderer {
     this.syncKids(game, dt, t);
     this.syncBalls(game);
     this.syncPuffs(dt);
+    this.syncDecor(dt, t);
     if (this.ring) {
       const u = (this.ring.userData.t += dt);
       const grow = Math.min(1, u / 0.9);
-      this.ring.children[0].geometry.setDrawRange(0, Math.floor(this.ring.userData.n * grow / 3) * 3);
-      this.ring.children[1].geometry.setDrawRange(0, Math.floor(this.ring.userData.n * grow / 3) * 3);
+      const n = Math.floor((this.ring.userData.n * grow) / 3) * 3;
+      this.ring.children[0].geometry.setDrawRange(0, n);
+      this.ring.children[1].geometry.setDrawRange(0, n);
       const pulse = 0.75 + 0.25 * Math.sin(u * 6);
-      this.ring.children[0].material.opacity = pulse * Math.min(1, Math.max(0, 4.5 - u));
-      this.ring.children[1].material.opacity = 0.35 * pulse * Math.min(1, Math.max(0, 4.5 - u));
+      const fade = Math.min(1, Math.max(0, 4.5 - u));
+      this.ring.children[0].material.opacity = pulse * fade;
+      this.ring.children[1].material.opacity = 0.35 * pulse * fade;
       if (u > 4.5) this.clearRing();
     }
     this.stars.rotation.z += dt * 0.004;
     this.renderer.render(this.scene, this.camera);
-  }
-
-  /** Project a world point to CSS pixels. */
-  project(x, y) {
-    const v = new THREE.Vector3(x, y, 0).project(this.camera);
-    return { x: (v.x * 0.5 + 0.5) * this.w, y: (-v.y * 0.5 + 0.5) * this.h };
   }
 }

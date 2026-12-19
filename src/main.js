@@ -72,6 +72,8 @@ function handle(e) {
       break;
     case 'throw':
       sound.throw(e.power);
+      // Recoil: the camera kicks back against the throw.
+      if (e.kid.isPlayer) renderer.kick(-e.ball.vx, -e.ball.vy, 0.18 + 0.2 * e.power);
       break;
     case 'splat':
       renderer.splat(e.x, e.y, e.nx, e.ny, e.size);
@@ -82,8 +84,10 @@ function handle(e) {
       if (e.collide) sound.puff();
       break;
     case 'hit':
-      renderer.puff(e.x, e.y, 26, 4.5);
-      renderer.shake = e.kid.isPlayer ? 0.6 : 0.3;
+      renderer.puff(e.x, e.y, 34, 5);
+      renderer.flash(e.kid);
+      renderer.kick(e.ball.vx, e.ball.vy, e.kid.isPlayer ? 0.5 : 0.3);
+      renderer.shake = e.kid.isPlayer ? 0.5 : 0.25;
       sound.bonk();
       if (e.trick && game.state !== 'joke') {
         ui.stamp(e.trick, game.state === 'roundEnd' ? 'big' : 'small', 2000);
@@ -140,21 +144,22 @@ function frame(now) {
 
   // Aiming preview.
   const drag = input.dragVector;
-  const kidMesh = renderer.kidMeshes.get(p.id);
   if (drag && !p.ko && (game.state === 'intro' || game.state === 'play') && !p.locked) {
     const t = dragToThrow(drag.dx, drag.dy, drag.len);
     const pv = game.preview(p, t.dx, t.dy, t.speed);
     renderer.setPreview(pv.points, pv.outcome, game.state !== 'intro');
     const band = (game.state === 'intro' && showBand && pv.band) ? pv.band.map(speedToFrac) : null;
     ui.meter(true, speedToFrac(pv.speed), band, pv.outcome);
-    if (kidMesh) kidMesh.userData.aim = t.frac;
+    p.windup = t.frac;
+    renderer.aimPoints = pv.points;
     // Turn to face the throw.
     const side = t.dx * f.tx + t.dy * f.ty;
     if (Math.abs(side) > 0.2) p.facing = side > 0 ? 1 : -1;
   } else {
     renderer.hidePreview();
     ui.meter(false);
-    if (kidMesh) kidMesh.userData.aim = 0;
+    p.windup = 0;
+    renderer.aimPoints = null;
   }
 
   bot.update(dt);
