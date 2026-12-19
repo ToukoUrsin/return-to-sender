@@ -26,6 +26,61 @@ export function mat(color, opts = {}) {
   return new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.85, metalness: 0, ...opts });
 }
 
+/** Materials that can share one draw call once colours live in the vertices. */
+function matKey(m) {
+  return [m.type, m.flatShading, m.transparent, m.opacity, m.side, m.roughness, m.metalness, m.map?.uuid ?? '',
+    m.customProgramCacheKey?.() ?? ''].join('|');
+}
+
+/**
+ * Draw-call diet: merges static meshes into one vertex-coloured mesh per kind of
+ * material, added to `parent` (geometry in parent space). The originals are removed.
+ * Only for meshes that never move relative to `parent`. Returns the new meshes.
+ */
+export function mergeInto(parent, meshes) {
+  parent.updateMatrixWorld(true);
+  const inv = parent.matrixWorld.clone().invert();
+  const groups = new Map();
+  for (const m of meshes) {
+    const key = matKey(m.material);
+    if (!groups.has(key)) groups.set(key, { base: m.material, parts: [] });
+    let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+    const n = g.attributes.position.count, col = new Float32Array(n * 3), c = m.material.color;
+    for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    groups.get(key).parts.push(g);
+    m.parent?.remove(m);
+  }
+  const out = [];
+  for (const { base, parts } of groups.values()) {
+    const count = parts.reduce((a, g) => a + g.attributes.position.count, 0);
+    const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), col = new Float32Array(count * 3);
+    let o = 0;
+    for (const g of parts) {
+      pos.set(g.attributes.position.array, o * 3);
+      nor.set(g.attributes.normal.array, o * 3);
+      col.set(g.attributes.color.array, o * 3);
+      o += g.attributes.position.count;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const material = base.clone();
+    material.color.set(0xffffff);
+    material.vertexColors = true;
+    material.onBeforeCompile = base.onBeforeCompile;
+    material.customProgramCacheKey = base.customProgramCacheKey;
+    const merged = new THREE.Mesh(geo, material);
+    parent.add(merged);
+    out.push(merged);
+  }
+  return out;
+}
+
 function mesh(geo, material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geo, material);
   m.position.set(x, y, z);
@@ -101,19 +156,26 @@ export function buildKid(style) {
   tailPivot.add(tail);
   model.add(scarf, tailPivot);
 
-  // Head with a face that reads at small size: two big eyes and cheeks.
+  // Head with a face that reads at small size: two big eyes and cheeks. Both eyes hang
+  // from one pivot at eye height, so blinking (scale.y) squashes them in place.
   const head = mesh(new THREE.IcosahedronGeometry(0.68, 2), skin, 0, KID.headY, 0);
   model.add(head);
-  const eyes = [];
+  const eyePivot = new THREE.Group();
+  eyePivot.position.set(0.6, KID.headY + 0.1, 0);
+  eyePivot.scale.y = 1.35;
+  model.add(eyePivot);
+  const eyeParts = [], cheeks = [];
   for (const z of [-0.24, 0.24]) {
-    const eye = mesh(new THREE.SphereGeometry(0.085, 8, 6), eyeMat, 0.6, KID.headY + 0.1, z);
-    eye.scale.set(0.6, 1.35, 1);
-    model.add(eye);
-    eyes.push(eye);
+    const eye = mesh(new THREE.SphereGeometry(0.085, 8, 6), eyeMat, 0, 0, z);
+    eye.scale.set(0.6, 1, 1);
+    eyePivot.add(eye);
+    eyeParts.push(eye);
     const cheek = mesh(new THREE.CircleGeometry(0.1, 8), cheekMat, 0.54, KID.headY - 0.12, z * 1.55);
     cheek.lookAt(new THREE.Vector3(3, KID.headY - 0.12, z * 6));
     model.add(cheek);
+    cheeks.push(cheek);
   }
+  const eyes = [eyePivot];
 
   // Bobble hat.
   const hat = mesh(new THREE.SphereGeometry(0.72, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), accent, 0, KID.headY + 0.12, 0);
@@ -155,9 +217,21 @@ export function buildKid(style) {
   stars.visible = false;
   pose.add(stars);
 
+  // Fewer draw calls: everything rigid on the same pivot becomes one vertex-coloured mesh
+  // (28 meshes per kid down to about 10). Animated pivots stay separate.
+  const merged = [
+    ...mergeInto(model, [body, hem, zip, scarf, hat, brim, bobble]),
+    ...mergeInto(model, cheeks),
+    ...mergeInto(eyePivot, eyeParts),
+    ...arms.flatMap((sh) => mergeInto(sh, sh.children.filter((c) => c.isMesh && c !== held))),
+    ...hips.flatMap((hip) => mergeInto(hip, hip.children.filter((c) => c.isMesh))),
+  ];
+  // The hit flash lights every rim material: the merged ones now, plus skin and the tail.
+  const flashMats = [...new Set([...merged.map((m) => m.material).filter((m) => m.emissive), skin, accent])];
+
   root.userData = {
     pose, lean, mirror, model, hips, arms, armF: arms[0], armB: arms[1], tailPivot, head, eyes,
-    held, stars, mats, flash: 0, walkPhase: 0, blinkT: 2,
+    held, stars, mats: flashMats, flash: 0, walkPhase: 0, blinkT: 2,
   };
   return root;
 }

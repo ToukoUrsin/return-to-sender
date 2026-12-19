@@ -1,0 +1,196 @@
+// Frame budget under node (no GPU):  node tools/perf-check.mjs [seconds per moon]
+// Builds the real Renderer (whole scene, every mesh) around a stand-in for WebGL, and
+// plays bot-vs-bot duels on every moon at desktop and phone sizes. Per frame it measures:
+//   cpu    JS time in game + bots + renderer.frame (what a phone's CPU has to do)
+//   draws  draw calls three.js would issue: visible renderables that survive
+//          frustum culling (one per material)
+//   alloc  bytes allocated per frame, by the renderer and by game + bots, from V8's
+//          sampling heap profiler (counts short-lived garbage too)
+// and fails when a budget is broken. The GPU side is left to the ?perf playtest log.
+import path from 'path';
+import inspector from 'inspector';
+import { fileURLToPath, pathToFileURL } from 'url';
+
+const self = fileURLToPath(import.meta.url);
+const session = new inspector.Session();
+session.connect();
+const post = (m, p) => new Promise((res, rej) => session.post(m, p, (e, v) => (e ? rej(e) : res(v))));
+await post('HeapProfiler.enable');
+
+// Budgets.
+// CPU: a mid-range phone runs JS ~4-6x slower than this machine, and the GPU needs the
+//   rest of a 16.7 ms frame, so ~2.5 ms here leaves headroom.
+// Draws: low-end phones stay smooth up to ~100 draw calls with this kind of material.
+// Alloc: short-lived garbage only costs when the young generation fills: at 128 KB a
+//   frame a phone's 16 MB young generation fills every ~2 s, and each scavenge of mostly
+//   dead objects is well under 1 ms. (The split game/renderer is reported, not budgeted.)
+const BUDGET = { cpuAvg: 2.5, cpuP95: 5, drawsMax: 100, allocTotal: 128 * 1024 };
+
+const root = path.join(path.dirname(self), '..');
+const imp = (p) => import(pathToFileURL(path.join(root, p)));
+const ctx2d = new Proxy({}, {
+  get: (_, k) => (String(k).startsWith('create') ? () => ({ addColorStop() {} }) : k === 'measureText' ? (t) => ({ width: 40 * String(t).length }) : k === 'getImageData' ? () => ({ data: new Uint8ClampedArray(4) }) : () => {}),
+  set: () => true,
+});
+let touch = false;
+globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d, style: {} }), body: { classList: { contains: () => touch } } };
+globalThis.window = { innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1 };
+
+const THREE = await imp('vendor/three/three.module.js');
+const { Renderer } = await imp('src/render.js');
+const { Game } = await imp('src/game.js');
+const { Bot } = await imp('src/bots.js');
+const { LEVELS } = await imp('src/levels.js');
+
+/** Stand-in for WebGLRenderer: counts what a real render() would draw. */
+class FakeGL {
+  constructor() { this.pr = 1; this.info = { render: { calls: 0, triangles: 0 } }; this.domElement = {}; }
+  setPixelRatio(p) { this.pr = p; }
+  getPixelRatio() { return this.pr; }
+  setSize() {}
+  render(scene, camera) {
+    const t0 = performance.now();
+    scene.updateMatrixWorld();
+    camera.updateMatrixWorld();
+    const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    let calls = 0;
+    const sph = new THREE.Sphere();
+    const visit = (o) => {
+      if (!o.visible) return;
+      if (o.isMesh || o.isPoints || o.isLine || o.isSprite) {
+        let inView = true;
+        if (o.frustumCulled && !o.isSprite && o.geometry) {
+          if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+          sph.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
+          inView = fr.intersectsSphere(sph);
+        }
+        const empty = o.geometry && o.geometry.drawRange.count === 0;
+        if (inView && !empty) calls += Array.isArray(o.material) ? o.material.length : 1;
+      }
+      for (const c of o.children) visit(c);
+    };
+    visit(scene);
+    this.info.render.calls = calls;
+    this.overhead = performance.now() - t0;   // not the game's cost: subtracted
+  }
+}
+
+
+const SECS = Number(process.argv[2] || 20);
+let bad = 0;
+const must = (c, m) => { if (!c) { console.log(`FAIL ${m}`); bad++; } };
+
+for (const [w, h, label] of [[1280, 720, 'desktop'], [390, 844, 'phone']]) {
+  window.innerWidth = w; window.innerHeight = h; touch = w < h;
+  window.devicePixelRatio = touch ? 3 : 1;
+  const gl = new FakeGL();
+  const r = new Renderer({}, { gl });
+  must(!touch || gl.pr <= 1.5, `${label}: pixel ratio on a phone is capped (${gl.pr})`);
+  // Warm the JIT before measuring anything, as a player would have by the second
+  // minute: 3 s of the title, then 6 s of a duel (bots, balls, splats, trails).
+  {
+    const tg = new Game({ title: true });
+    r.setLevel(LEVELS[0], tg);
+    for (let i = 0; i < 180; i++) { tg.update(1 / 60); r.frame(tg, 1 / 60, i / 60); }
+    const wg = new Game({ level: 0 });
+    r.setLevel(LEVELS[0], wg);
+    const wb = wg.bots.map((k, i) => new Bot(wg, k, wg.player, i));
+    wb.push(new Bot(wg, wg.player, () => wg.bots.find((b) => !b.ko)));
+    for (let i = 0; i < 360; i++) {
+      for (const b of wb) b.update(1 / 60);
+      for (const e of wg.events) { if (e.type === 'round') wb.forEach((b) => b.reset()); if (e.type === 'splat') r.splat(e, wg); }
+      wg.events.length = 0;
+      wg.update(1 / 60); r.frame(wg, 1 / 60, i / 60);
+    }
+  }
+  for (let li = 0; li < LEVELS.length; li++) {
+    const L = LEVELS[li];
+    const g = new Game({ level: li, up: L.up ? L.up(touch) : Math.PI / 2 });
+    r.setLevel(L, g);
+    const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
+    bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
+    const cpu = [], draws = [];
+    let frames = 0, t = 0, sampling = false;
+    // Frames 0-2 s: warm-up (first meshes, JIT). Then CPU time without the profiler for
+    // the first half, allocations with it for the second (the profiler slows code down).
+    const half = Math.floor((SECS * 60) / 2) + 60;
+    for (let i = 0; i < SECS * 60 + 120 && g.state !== 'done'; i++) {
+      if (i === half) {
+        await post('HeapProfiler.startSampling', { samplingInterval: 256, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+        sampling = true;
+      }
+      const c0 = performance.now();
+      for (const b of bots) b.update(1 / 60);
+      for (const e of g.events) {
+        if (e.type === 'round') bots.forEach((b) => b.reset());
+        if (e.type === 'splat') r.splat(e, g);
+        if (e.type === 'puff') r.puff(e.x, e.y, e.collide ? 22 : 8, e.collide ? 4 : 1.5);
+        if (e.type === 'hit') { r.puff(e.x, e.y, 34, 5); r.flash(e.kid); }
+      }
+      g.events.length = 0;
+      g.update(1 / 60);
+      r.frame(g, 1 / 60, t);
+      const c2 = performance.now();
+      t += 1 / 60;
+      if (i < 120) continue;
+      draws.push(gl.info.render.calls);
+      if (sampling) frames++;
+      else cpu.push(c2 - c0 - gl.overhead);
+    }
+    // Allocation by call stack: under Renderer.frame = renderer, the rest = game + bots
+    // (the stand-in GL's own work is not counted).
+    let aR = 0, aG = 0;
+    if (sampling) {
+      const { profile } = await post('HeapProfiler.stopSampling');
+      const walk = (n, inRender, inFake) => {
+        const fr = n.callFrame, file = path.basename(fr.url);
+        const fake = inFake || (fr.functionName === 'render' && fr.url.endsWith('perf-check.mjs'));
+        const rend = inRender || (fr.functionName === 'frame' && file === 'render.js');
+        if (!fake && n.selfSize) { if (rend) aR += n.selfSize; else if (fr.url) aG += n.selfSize; }
+        for (const c of n.children) walk(c, rend, fake);
+      };
+      walk(profile.head, false, false);
+      aR /= frames; aG /= frames;
+    }
+    cpu.sort((a, b) => a - b);
+    const avg = cpu.reduce((a, b) => a + b, 0) / cpu.length, p95 = cpu[Math.floor(cpu.length * 0.95)];
+    const dMax = Math.max(...draws), dAvg = draws.reduce((a, b) => a + b, 0) / draws.length;
+    const allocNote = '';
+    console.log(`${label.padEnd(7)} ${L.name.padEnd(18)} cpu avg ${avg.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms · draws avg ${dAvg.toFixed(0)}, max ${dMax} · ` +
+      `alloc/frame game ${(aG / 1024).toFixed(1)} KB, render ${(aR / 1024).toFixed(1)} KB${allocNote}`);
+    must(avg <= BUDGET.cpuAvg, `${label} ${L.name}: cpu avg ${avg.toFixed(2)} > ${BUDGET.cpuAvg} ms`);
+    must(p95 <= BUDGET.cpuP95, `${label} ${L.name}: cpu p95 ${p95.toFixed(2)} > ${BUDGET.cpuP95} ms`);
+    must(dMax <= BUDGET.drawsMax, `${label} ${L.name}: ${dMax} draw calls > ${BUDGET.drawsMax}`);
+    must(aR + aG <= BUDGET.allocTotal, `${label} ${L.name}: ${((aR + aG) / 1024).toFixed(1)} KB/frame allocated in total > ${BUDGET.allocTotal / 1024}`);
+  }
+}
+// The ?perf meter: reports every 5 s, and flags a slow device after one slow window.
+{
+  const { PerfMeter, perfLine } = await imp('src/perf.js');
+  const m = new PerfMeter();
+  let rep = null, reps = [];
+  for (let i = 0; i < 60 * 11; i++) { rep = m.sample(i < 330 ? 16.7 : 25, 1.2, 50, 90000); if (rep) reps.push(rep); }
+  must(reps.length === 2 && Math.abs(reps[0].fps - 60) < 0.5 && !reps[0].slow, `?perf: a report every 5 s (${reps.length}, ${reps[0]?.fps.toFixed(1)} fps)`);
+  must(reps[1]?.slow && m.struggling, '?perf: 40 fps for a window counts as struggling');
+  must(/frame 16\.7 ms \(60 fps\).*draw calls 50/.test(perfLine(reps[0])), `?perf line reads well: ${perfLine(reps[0])}`);
+  const q = new Renderer({}, { gl: new FakeGL() });
+  q.setQuality(0);
+  must(q.renderer.getPixelRatio() === 1 && q.quality === 0, 'quality step-down sets the pixel ratio to 1');
+  console.log(`     ${perfLine(reps[0], { pr: 1.5 })}`);
+}
+// Instanced marks patch shared materials' shaders: after several moons, the real r187
+// shader sources must get the fade code exactly once (twice would not compile).
+{
+  const q = new Renderer({}, { gl: new FakeGL() });
+  for (const li of [0, 1, 3]) q.setLevel(LEVELS[li], new Game({ level: li }));
+  for (const [name, m, kind] of [['footprints', q.printMat, 'basic'], ['splats', q.decalMat, 'standard'], ['lumps', q.lumpMat, 'standard']]) {
+    const sh = { vertexShader: THREE.ShaderLib[kind].vertexShader, fragmentShader: THREE.ShaderLib[kind].fragmentShader, uniforms: {} };
+    m.onBeforeCompile(sh, {});
+    const n = (src, re) => (src.match(re) || []).length;
+    must(n(sh.vertexShader, /attribute float fade;/g) === 1 && n(sh.vertexShader, /vFade = fade;/g) === 1 && n(sh.fragmentShader, /diffuseColor\.a \*= vFade;/g) === 1,
+      `${name}: fade shader code injected exactly once after three moons`);
+  }
+}
+console.log(`budget: cpu avg <= ${BUDGET.cpuAvg} ms, p95 <= ${BUDGET.cpuP95} ms, draws <= ${BUDGET.drawsMax}, alloc/frame <= ${BUDGET.allocTotal / 1024} KB`);
+console.log(bad ? `FAIL: ${bad}` : 'perf checks ok');
+process.exit(bad ? 1 : 0);

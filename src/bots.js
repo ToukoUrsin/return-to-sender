@@ -76,7 +76,7 @@ export class Bot {
     if (pl.hop > 0) {
       this.hopT -= dt;
       const h = g.headPos(k);
-      const near = g.balls.some((b) => !b.ghost && !b.title && b.owner !== k && Math.hypot(b.x - h.x, b.y - h.y) < 7);
+      const near = g.balls.some((b) => !b.ghost && !b.title && b.owner !== k && (b.x - h.x) ** 2 + (b.y - h.y) ** 2 < 49);
       if (near && this.hopT <= 0 && k.alt <= 0 && Math.random() < pl.hop * dt * 4) {
         c.jump = true;
         this.hopT = 0.6;
@@ -121,19 +121,25 @@ export class Bot {
   /** Predict each ball a little ahead; decide once per ball whether we notice it. */
   scanThreats(diff) {
     const g = this.game, k = this.kid;
-    const circles = g.kidCircles({ ...k, duck: false, alt: 0 });
+    if (!g.balls.length) return;
+    // Standing, unducked hitbox (where the ball would meet us if we did nothing).
+    const duck = k.duck, alt = k.alt;
+    k.duck = false; k.alt = 0;
+    const circles = g.kidCircles(k);
+    k.duck = duck; k.alt = alt;
     const body = g.bodyOf(k), ground = g.groundR(k);
+    const p = (this.probe ||= { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0 });
     for (const b of g.balls) {
       if (this.decided.has(b.id)) continue;
       if (b.owner === k && !b.cleared) continue;
-      const p = { x: b.x, y: b.y, vx: b.vx, vy: b.vy, ax: b.ax, ay: b.ay };
+      p.x = b.x; p.y = b.y; p.vx = b.vx; p.vy = b.vy; p.ax = b.ax; p.ay = b.ay;
       let hitT = -1, hitH = 0;
       for (let t = 0; t < THREAT_T; t += AIM_DT) {
         verlet(p, g.bodies, AIM_DT);
         if (touchingBody(g.bodies, p.x, p.y, b.r * 0.6)) break;
         for (const c of circles) {
           const rr = c.r + b.r + 0.1;
-          if ((p.x - c.x) ** 2 + (p.y - c.y) ** 2 < rr * rr) { hitT = t; hitH = Math.hypot(p.x - body.x, p.y - body.y) - ground; break; }
+          if ((p.x - c.x) ** 2 + (p.y - c.y) ** 2 < rr * rr) { hitT = t; hitH = Math.sqrt((p.x - body.x) ** 2 + (p.y - body.y) ** 2) - ground; break; }
         }
         if (hitT >= 0) break;
       }
@@ -160,6 +166,33 @@ export class Bot {
       }
       this.decided.set(b.id, act);
     }
+  }
+
+  /**
+   * Flies one candidate throw and scores it: closest approach to the target's predicted
+   * head, plus a cost per second of flight, plus a penalty if it would come back and hit
+   * us. A plain method (not inside the generator) so its float locals aren't boxed:
+   * this loop runs thousands of times per aim.
+   */
+  scoreThrow(rel, dvx, dvy, tgt, own, maxT, timeCost, selfCost) {
+    const g = this.game;
+    const p = makeParticle(rel.x, rel.y, rel.vx + dvx, rel.vy + dvy, g.bodies);
+    const th = this.th || (this.th = { x: 0, y: 0 });
+    let minD2 = Infinity, minT = 0, selfRisk = false, cleared = false;
+    for (let t = AIM_DT; t < maxT; t += AIM_DT) {
+      verlet(p, g.bodies, AIM_DT);
+      if (touchingBody(g.bodies, p.x, p.y, BALL_R * 0.6)) break;
+      // Target keeps walking as it is now (and rides its moon's spin).
+      g.predictHead(tgt, t, 0.7, th);
+      const ex = p.x - th.x, ey = p.y - th.y, d2 = ex * ex + ey * ey;
+      if (d2 < minD2) { minD2 = d2; minT = t; }
+      const sx = p.x - own.x, sy = p.y - own.y, ds2 = sx * sx + sy * sy;
+      if (ds2 > 2.2 * 2.2) cleared = true;
+      else if (cleared && ds2 < 1.2 * 1.2) { selfRisk = true; break; }
+      if (d2 < 0.09) break;
+    }
+    // Dumber bots don't think about their own returns.
+    return Math.sqrt(minD2) + timeCost * minT + (selfRisk ? selfCost : 0);
   }
 
   /**
@@ -192,22 +225,7 @@ export class Bot {
         const dy = f.ty * side * Math.cos(a) + f.uy * Math.sin(a);
         const v0 = showOff ? vc * 0.98 : vc * pl.vMin;
         for (let v = v0; v <= vc * vTop; v += vc * (showOff ? 0.03 : 0.08)) {
-          const p = makeParticle(rel.x, rel.y, rel.vx + dx * v, rel.vy + dy * v, g.bodies);
-          let minD = Infinity, minT = 0, selfRisk = false, cleared = false;
-          for (let t = AIM_DT; t < maxT; t += AIM_DT) {
-            verlet(p, g.bodies, AIM_DT);
-            if (touchingBody(g.bodies, p.x, p.y, BALL_R * 0.6)) break;
-            // Target keeps walking as it is now (and rides its moon's spin).
-            const th = g.predictHead(tgt, t);
-            const d = Math.hypot(p.x - th.x, p.y - th.y);
-            if (d < minD) { minD = d; minT = t; }
-            const ds = Math.hypot(p.x - own.x, p.y - own.y);
-            if (ds > 2.2) cleared = true;
-            else if (cleared && ds < 1.2) { selfRisk = true; break; }
-            if (d < 0.3) break;
-          }
-          // Dumber bots don't think about their own returns.
-          const score = minD + (showOff ? 0.05 : 0.25) * minT + (selfRisk ? 4 * diff : 0);
+          const score = this.scoreThrow(rel, dx * v, dy * v, tgt, own, maxT, showOff ? 0.05 : 0.25, 4 * diff);
           if (!best || score < best.score) best = { score, deg, side, v };
           yield;
         }

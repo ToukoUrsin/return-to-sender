@@ -13,6 +13,7 @@ import { Sound } from './audio.js';
 import { UI } from './ui.js';
 import { Banter, CREW, crewOfLevel } from './crew.js';
 import { tuneFor } from './music.js';
+import { PerfMeter, perfLine } from './perf.js';
 
 const params = new URLSearchParams(location.search);
 const ui = new UI();
@@ -209,7 +210,14 @@ let last = null;
 let clock = 0;
 let prevWhistleDist = null;
 
+// Frame meter: ?perf logs it every 5 s; always used to step quality down once if
+// frames run long (see Renderer.setQuality).
+const perf = new PerfMeter();
+const perfLog = params.has('perf');
+let prevNow = null;
+
 function frame(now) {
+  const js0 = performance.now();
   // rAF timestamps can be earlier than a performance.now() taken at load, so the
   // first frame measures from itself, and dt is never negative.
   if (last === null) last = now;
@@ -285,6 +293,17 @@ function frame(now) {
     const p = renderer.kidTopScreen(game, bubbleKid);
     ui.placeBubble(p.x, p.y);
   } else if (ui.bubbleOn) ui.hideBubble();
+
+  const info = renderer.renderer.info.render;
+  const rep = perf.sample(prevNow === null ? 0 : now - prevNow, performance.now() - js0, info.calls, info.triangles);
+  prevNow = now;
+  if (rep) {
+    if (perf.struggling && renderer.quality > 0) {
+      renderer.setQuality(renderer.quality - 1);
+      console.info(`[rts] perf: frames running long (${rep.frameMs.toFixed(1)} ms), quality down to ${renderer.quality}`);
+    }
+    if (perfLog) console.info(perfLine(rep, { pr: renderer.renderer.getPixelRatio(), quality: renderer.quality, moon: game.level.name, state: game.state, balls: game.balls.length }));
+  }
   requestAnimationFrame(frame);
 }
 

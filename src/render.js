@@ -1,7 +1,7 @@
 // three.js view of the game. Reads Game state, never writes it.
 import * as THREE from '../vendor/three/three.module.js';
 import { KID } from './game.js';
-import { addRim, mat, buildKid, KID_STYLES, buildSnowman, buildPine, buildFlag, buildIgloo, buildPlanet, buildTitle } from './models.js';
+import { addRim, mat, buildKid, KID_STYLES, buildSnowman, buildPine, buildFlag, buildIgloo, buildPlanet, buildTitle, mergeInto } from './models.js';
 import { surfaceR } from './physics.js';
 import { CREW } from './crew.js';
 
@@ -97,11 +97,75 @@ function mergeVertices(geo) {
   return out;
 }
 
+/**
+ * Marks on a moon (footprints, splat decals, lumps) as ONE instanced mesh per kind: a
+ * ring buffer of `cap` slots with a per-instance fade. One draw call instead of one per
+ * mark, and nothing allocated per footprint.
+ */
+class MarkLayer {
+  constructor(geo, material, cap, parent) {
+    this.cap = cap;
+    this.next = 0;
+    this.gen = new Uint32Array(cap);              // bumped when a slot is reused
+    const g = geo.clone();
+    this.fade = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
+    g.setAttribute('fade', this.fade);
+    this.mesh = new THREE.InstancedMesh(g, withFade(material), cap);
+    this.mesh.frustumCulled = false;              // instances move; the bounds wouldn't follow
+    MarkLayer.zero ||= new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < cap; i++) this.mesh.setMatrixAt(i, MarkLayer.zero);
+    parent.add(this.mesh);
+  }
+
+  /** Takes the next slot (overwriting the oldest mark); returns { slot, gen }. */
+  add(matrix, fade = 1) {
+    const slot = this.next;
+    this.next = (this.next + 1) % this.cap;
+    this.gen[slot]++;
+    this.set(slot, matrix, fade);
+    return { slot, gen: this.gen[slot] };
+  }
+
+  set(slot, matrix, fade) {
+    if (matrix) { this.mesh.setMatrixAt(slot, matrix); this.mesh.instanceMatrix.needsUpdate = true; }
+    if (fade !== undefined) { this.fade.array[slot] = fade; this.fade.needsUpdate = true; }
+  }
+
+  alive(ref) { return this.gen[ref.slot] === ref.gen; }
+
+  hide(ref) { if (this.alive(ref)) this.set(ref.slot, MarkLayer.zero, 0); }
+}
+
+/** Material patch: multiply alpha by a per-instance `fade` attribute. */
+function withFade(material) {
+  // Shared materials get a layer per moon: patch once, or the second moon's shader
+  // would declare `fade` twice and fail to compile.
+  if (material.userData.fade) return material;
+  material.userData.fade = true;
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, r) => {
+    prev?.call(material, shader, r);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float fade;\nvarying float vFade;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade = fade;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vFade;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vFade;');
+  };
+  const key = material.customProgramCacheKey?.bind(material);
+  material.customProgramCacheKey = () => `fade-${key ? key() : ''}`;
+  return material;
+}
+
 export class Renderer {
-  constructor(canvas) {
+  /**
+   * opts.gl: a stand-in for THREE.WebGLRenderer (tools/perf-check.mjs builds the whole
+   * scene under node with one).
+   */
+  constructor(canvas, opts = {}) {
     this.canvas = canvas;
-    const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const r = opts.gl || new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.maxPixelRatio()));
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.0;
     this.renderer = r;
@@ -121,6 +185,7 @@ export class Renderer {
     this.kickOff = new THREE.Vector2();
     this.kickVel = new THREE.Vector2();
     this.shake = 0;
+    this.quality = 1;
     this.padTop = 0.07;
     this.padBottom = 0.04;
 
@@ -188,6 +253,29 @@ export class Renderer {
     this.planet = buildPlanet();
     this.planetFade = 1;
     this.scene.add(this.planet);
+  }
+
+  /**
+   * Pixel-ratio cap: 2 on desktops, 1.5 on touch screens (a 3x phone at 1.5 fills 4x
+   * fewer pixels than at 3, and the cartoon look stays crisp). ?perf may lower it
+   * further at run time (setQuality).
+   */
+  maxPixelRatio() {
+    const touch = (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) || document.body?.classList?.contains('touch');
+    return touch ? 1.5 : 2;
+  }
+
+  /**
+   * Quality steps: 1 = normal, 0 = pixel ratio 1 and no sparkle twinkle (the snow
+   * sparkles are the busiest per-frame upload). Only ever stepped down.
+   */
+  setQuality(q) {
+    this.quality = Math.max(0, Math.min(1, q));
+    if (this.quality === 0) {
+      this.renderer.setPixelRatio(1);
+      for (const set of this.sparkSets || []) set.points.visible = false;
+      this.resize();
+    }
   }
 
   /** Kids are drawn up to 35% bigger as the camera pulls out (looks only; hitboxes stay). */
@@ -356,8 +444,21 @@ export class Renderer {
     this.decalGeo.setIndex(didx);
     this.decalGeo.computeVertexNormals();
 
+    this.decalMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff, emissive: 0x9fb8d6, emissiveIntensity: 0.35, roughness: 0.5, transparent: true,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4,
+    });
+
     this.prints = [];
     this.printGeo = new THREE.CircleGeometry(1, 10);
+    this.printMat = new THREE.MeshBasicMaterial({
+      color: 0x9fb6d9, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+    });
+    this.lumpMat.transparent = true;               // so the fade attribute works (lumps stay at 1)
+    this.tmpM = new THREE.Matrix4();
+    this.tmpQ = new THREE.Quaternion();
+    this.tmpS = new THREE.Vector3();
+    this.tmpO = new THREE.Object3D();
 
     this.ballGeo = new THREE.IcosahedronGeometry(1, 2);
     this.ballMats = {
@@ -377,8 +478,6 @@ export class Renderer {
   /** Builds the moons of a level (one group per body) and its props. */
   setLevel(level, game) {
     for (const g of this.bodyGroups || []) this.scene.remove(g);
-    for (const s of this.splats || []) s.lump.parent?.remove(s.lump, s.decal);
-    for (const p of this.prints || []) p.parent?.remove(p);
     this.splats = [];
     this.prints = [];
     this.flags = [];
@@ -388,6 +487,12 @@ export class Renderer {
     const bodies = game ? game.bodies : level.bodies;
     this.bodyGroups = bodies.map((b, i) => this.buildBody(b, i, level));
     this.bodyDisp = this.bodyGroups.map((g) => g.userData.disp);
+    // Footprints, splat decals and lumps: one instanced layer each, per moon.
+    this.marks = this.bodyGroups.map((g) => ({
+      prints: new MarkLayer(this.printGeo, this.printMat, MAX_PRINTS, g),
+      decals: new MarkLayer(this.decalGeo, this.decalMat, MAX_SPLATS, g),
+      lumps: new MarkLayer(this.lumpGeo, this.lumpMat, MAX_SPLATS, g),
+    }));
     this.moon = this.bodyGroups[0].userData.mesh;
     this.moonGroup = this.bodyGroups[0];
     for (const g of this.bodyGroups) this.scene.add(g);
@@ -479,6 +584,7 @@ export class Renderer {
       size: 0.42, map: this.sparkTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     group.add(sparkles);
+    sparkles.visible = this.quality > 0;          // quality 0 (setQuality) drops the sparkles
     this.sparkSets.push({ points: sparkles, data });
     return group;
   }
@@ -493,8 +599,10 @@ export class Renderer {
       obj.rotation.z = ang - Math.PI / 2;
       obj.scale.setScalar(scale);
       g.add(obj);
+      placed.push([bi, obj]);
       return obj;
     };
+    const placed = [];
     const flag = (bi, ang, color, z, s) => { const f = place(bi, buildFlag(color), ang, z, s); this.flags.push(f); return f; };
     switch (level.props) {
       case 'pebble':
@@ -539,6 +647,14 @@ export class Renderer {
         place(0, buildIgloo(), pk + Math.PI, -1.4);
         break;
       }
+    }
+    // Fewer draw calls: every static prop mesh on a moon merges into a few vertex-coloured
+    // meshes (one per kind of material). Waving flag cloth stays its own mesh.
+    const cloth = new Set(this.flags.map((f) => f.userData.cloth));
+    for (let bi = 0; bi < this.bodyGroups.length; bi++) {
+      const meshes = [];
+      for (const [b, obj] of placed) if (b === bi) obj.traverse((o) => { if (o.isMesh && !cloth.has(o)) meshes.push(o); });
+      if (meshes.length) mergeInto(this.bodyGroups[bi], meshes);
     }
   }
 
@@ -638,53 +754,49 @@ export class Renderer {
     const { x, y, nx, ny } = e;
     const size = e.size ?? 1;
     const bi = e.body ?? 0;
-    const g = this.bodyGroups[bi], b = game.bodies[bi];
+    const b = game.bodies[bi], L = this.marks?.[bi];
+    if (!L) return;
     const la = Math.atan2(ny, nx) - (b.rot || 0);          // angle in the body's own frame
+    const o = this.tmpO;
     // A lump on the rim (visible in silhouette) ...
-    const lump = new THREE.Mesh(this.lumpGeo, this.lumpMat);
     const s = 0.42 * size;
     const lr = Math.hypot(x - b.x, y - b.y) - 0.06;
-    lump.position.set(Math.cos(la) * lr, Math.sin(la) * lr, 0.2 + Math.random() * 0.3);
-    lump.rotation.z = la;
-    lump.scale.set(s * 0.5, s * 1.5, s * 1.3);
+    o.position.set(Math.cos(la) * lr, Math.sin(la) * lr, 0.2 + Math.random() * 0.3);
+    o.rotation.set(0, 0, la);
+    o.scale.set(s * 0.5, s * 1.5 * 1.5, s * 1.3);          // starts tall, settles (syncDecor)
+    o.updateMatrix();
+    const lump = L.lumps.add(o.matrix, 1);
+    const lumpPos = o.position.clone(), lumpQ = o.quaternion.clone(), lumpS = new THREE.Vector3(s * 0.5, s * 1.5, s * 1.3);
     // ... and a splat decal on the visible face just inside the rim.
     const { p, n } = this.surfacePoint(bi, la, 0.22 + Math.random() * 0.12, 0.05);
-    const decal = new THREE.Mesh(this.decalGeo, new THREE.MeshStandardMaterial({
-      color: 0xffffff, emissive: 0x9fb8d6, emissiveIntensity: 0.35, roughness: 0.5, transparent: true,
-      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4,
-    }));
-    decal.position.copy(p);
-    this.orientOnSurface(decal, n, la);
-    decal.rotateZ(Math.random() * 6.28);
-    decal.scale.setScalar(0.75 * size);
-    g.add(lump, decal);
-    this.splats.push({ lump, decal, t: 0, ly: lump.scale.y, ds: decal.scale.x });
-    if (this.splats.length > MAX_SPLATS) {
-      const old = this.splats.shift();
-      old.lump.parent?.remove(old.lump, old.decal);
-      old.decal.material.dispose();
-    }
+    o.position.copy(p);
+    o.rotation.set(0, 0, 0);
+    this.orientOnSurface(o, n, la);
+    o.rotateZ(Math.random() * 6.28);
+    o.scale.setScalar(0.75 * size * 0.4);
+    o.updateMatrix();
+    const decal = L.decals.add(o.matrix, 0.92);
+    this.splats.push({ bi, lump, decal, t: 0, lumpPos, lumpQ, lumpS, decalPos: o.position.clone(), decalQ: o.quaternion.clone(), ds: 0.75 * size });
+    if (this.splats.length > MAX_SPLATS) this.splats.shift();
     this.puff(x + nx * 0.3, y + ny * 0.3, 16, 3.2);
   }
 
   footprint(kid, game, side) {
-    const bi = kid.bi;
+    const bi = kid.bi, L = this.marks?.[bi];
+    if (!L) return;
     const la = kid.theta;                                    // kids live in the body's frame
     const { p, n } = this.surfacePoint(bi, la, 0.2 + side * 0.05, 0.03);
-    const m = new THREE.Mesh(this.printGeo, new THREE.MeshBasicMaterial({
-      color: 0x9fb6d9, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
-    }));
-    m.position.copy(p);
-    this.orientOnSurface(m, n, la);     // long axis along the walking direction
-    m.scale.set(0.24, 0.15, 1);
-    m.userData.t = 0;
-    this.bodyGroups[bi].add(m);
-    this.prints.push(m);
-    if (this.prints.length > MAX_PRINTS) {
-      const old = this.prints.shift();
-      old.parent?.remove(old);
-      old.material.dispose();
-    }
+    const o = this.tmpO;
+    o.position.copy(p);
+    o.rotation.set(0, 0, 0);
+    this.orientOnSurface(o, n, la);     // long axis along the walking direction
+    o.scale.set(0.24, 0.15, 1);
+    o.updateMatrix();
+    const ref = L.prints.add(o.matrix, 0.55);
+    ref.bi = bi;
+    ref.t = 0;
+    this.prints.push(ref);
+    if (this.prints.length > MAX_PRINTS * 2) this.prints.shift();
   }
 
   showRing(path) {
@@ -916,30 +1028,42 @@ export class Renderer {
     return { x: (v.x + 1) / 2 * this.w, y: (1 - v.y) / 2 * this.h };
   }
 
+  /**
+   * A ball's mesh and trail, from a pool: a throw reuses the GPU buffers of a ball that
+   * is gone instead of allocating (and uploading) new ones.
+   */
+  takeBallMesh(b) {
+    const N = b.ghost ? GHOST_TRAIL_N : TRAIL_N;
+    const pool = (this.ballPool ||= { [TRAIL_N]: [], [GHOST_TRAIL_N]: [] })[N];
+    let m = pool.pop();
+    if (!m) {
+      const mesh = new THREE.Mesh(this.ballGeo, this.ghostMat);
+      const tg = new THREE.BufferGeometry();
+      tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3));
+      tg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3));
+      tg.setIndex(N === GHOST_TRAIL_N ? this.ghostTrailIndex : this.trailIndex);
+      const trail = new THREE.Mesh(tg, this.trailMat ||= new THREE.MeshBasicMaterial({
+        vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+      }));
+      trail.frustumCulled = false;
+      trail.renderOrder = 3;
+      // A typed array: copyWithin on it is a plain memmove (on a JS array it boxes
+      // every double it shifts, every frame).
+      m = { mesh, trail, hist: new Float64Array(N * 2), N, id: 0 };
+    }
+    m.id = b.id;
+    m.mesh.material = b.ghost ? this.ghostMat : this.ballMats[b.owner.isPlayer ? 'player' : 'bot'];
+    for (let i = 0; i < N; i++) { m.hist[i * 2] = b.x; m.hist[i * 2 + 1] = b.y; }
+    this.scene.add(m.mesh, m.trail);
+    return m;
+  }
+
   syncBalls(game) {
-    const alive = new Set();
+    const frameNo = (this.ballFrame = (this.ballFrame || 0) + 1);
     for (const b of game.balls) {
-      alive.add(b.id);
       let m = this.ballMeshes.get(b.id);
-      const who = b.owner.isPlayer ? 'player' : 'bot';
-      const N = b.ghost ? GHOST_TRAIL_N : TRAIL_N;
-      if (!m) {
-        const mesh = new THREE.Mesh(this.ballGeo, b.ghost ? this.ghostMat : this.ballMats[who]);
-        const tg = new THREE.BufferGeometry();
-        tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3));
-        tg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3));
-        tg.setIndex(b.ghost ? this.ghostTrailIndex : this.trailIndex);
-        const trail = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({
-          vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-        }));
-        trail.frustumCulled = false;
-        trail.renderOrder = 3;
-        const hist = [];
-        for (let i = 0; i < N; i++) hist.push(b.x, b.y);
-        m = { mesh, trail, hist, N };
-        this.ballMeshes.set(b.id, m);
-        this.scene.add(mesh, trail);
-      }
+      if (!m) { m = this.takeBallMesh(b); this.ballMeshes.set(b.id, m); }
+      m.seen = frameNo;
       const waiting = b.delay > 0;
       m.mesh.visible = m.trail.visible = !waiting;
       if (waiting) continue;
@@ -952,6 +1076,9 @@ export class Renderer {
       h.copyWithin(2, 0, h.length - 2);
       h[0] = b.x; h[1] = b.y;
       const tp = m.trail.geometry.attributes.position, tc = m.trail.geometry.attributes.color;
+      // Written straight into the typed arrays: setXYZ() boxes its float arguments,
+      // and this runs for every trail vertex every frame.
+      const P = tp.array, C = tc.array;
       const c = b.ghost ? GHOST_COLOR : this.trailColor(b.owner);
       const glow = b.ghost ? (b.title ? 0.45 : 0.75) : b.outcome === 'orbit' ? 0.8 : 0.6;
       // Ghost trails fade in over their first second, and out at the end of their life.
@@ -960,76 +1087,83 @@ export class Renderer {
       for (let i = 0; i < TN; i++) {
         const i0 = Math.max(0, i - 1) * 2, i1 = Math.min(TN - 1, i + 1) * 2;
         let tx = h[i0] - h[i1], ty = h[i0 + 1] - h[i1 + 1];
-        const tl = Math.hypot(tx, ty) || 1;
+        const tl = Math.sqrt(tx * tx + ty * ty) || 1;
         tx /= tl; ty /= tl;
         const f = 1 - i / (TN - 1);
         const wdt = b.r * (b.ghost ? 0.6 + 0.3 * f : 0.85 * f);
         const x = h[i * 2], y = h[i * 2 + 1];
-        tp.setXYZ(i * 2, x - ty * wdt, y + tx * wdt, 0.1);
-        tp.setXYZ(i * 2 + 1, x + ty * wdt, y - tx * wdt, 0.1);
+        const j = i * 6;
+        P[j] = x - ty * wdt; P[j + 1] = y + tx * wdt; P[j + 2] = 0.1;
+        P[j + 3] = x + ty * wdt; P[j + 4] = y - tx * wdt; P[j + 5] = 0.1;
         const k = (b.ghost ? f : f * f) * glow * life * Math.min(1, b.r / 0.3);
-        tc.setXYZ(i * 2, c.r * k, c.g * k, c.b * k);
-        tc.setXYZ(i * 2 + 1, c.r * k, c.g * k, c.b * k);
+        C[j] = C[j + 3] = c.r * k; C[j + 1] = C[j + 4] = c.g * k; C[j + 2] = C[j + 5] = c.b * k;
       }
       tp.needsUpdate = tc.needsUpdate = true;
     }
-    for (const [id, m] of this.ballMeshes) {
-      if (alive.has(id)) continue;
+    for (const m of this.ballMeshes.values()) {
+      if (m.seen === frameNo) continue;
       this.scene.remove(m.mesh, m.trail);
-      m.trail.geometry.dispose();
-      m.trail.material.dispose();
-      this.ballMeshes.delete(id);
+      this.ballMeshes.delete(m.id);
+      this.ballPool[m.N].push(m);
     }
   }
 
   syncPuffs(dt) {
     const pos = this.puffs.geometry.attributes.position, col = this.puffs.geometry.attributes.color;
+    const P = pos.array, C = col.array;
+    const drag = Math.exp(-dt * 3);
     for (let i = 0; i < MAX_PUFF; i++) {
-      const p = this.puffData[i];
-      if (p.life <= 0) { col.setXYZ(i, 0, 0, 0); continue; }
+      const p = this.puffData[i], j = i * 3;
+      if (p.life <= 0) { C[j] = C[j + 1] = C[j + 2] = 0; continue; }
       p.life -= dt;
-      const drag = Math.exp(-dt * 3);
       p.vx *= drag; p.vy *= drag; p.vz *= drag;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-      pos.setXYZ(i, p.x, p.y, p.z);
+      P[j] = p.x; P[j + 1] = p.y; P[j + 2] = p.z;
       const f = Math.max(0, p.life / p.max) * 0.85;
-      col.setXYZ(i, f * p.c, f * p.c, f);
+      C[j] = C[j + 1] = f * p.c; C[j + 2] = f;
     }
     pos.needsUpdate = col.needsUpdate = true;
   }
 
   syncDecor(dt, t) {
+    const M = this.tmpM, S = this.tmpS;
     for (const s of this.splats) {
+      const L = this.marks[s.bi];
+      if (!L || !L.decals.alive(s.decal)) continue;
+      const before = s.t;
       s.t += dt;
-      const fade = Math.min(1, Math.max(0, (14 - s.t) / 4));
-      s.decal.material.opacity = 0.92 * fade;
-      if (s.t < 0.2) {
+      // Fade out late in life (only while it changes).
+      if (s.t > 10 && before <= 14) L.decals.set(s.decal.slot, null, 0.92 * Math.min(1, Math.max(0, (14 - s.t) / 4)));
+      if (before < 0.2) {
         // Pop in: the splat spreads out, the lump settles.
-        const q = s.t / 0.2;
-        s.decal.scale.setScalar(s.ds * (0.4 + 0.6 * Math.sqrt(q)));
-        s.lump.scale.y = s.ly * (1.5 - 0.5 * q);
+        const q = Math.min(1, s.t / 0.2);
+        L.decals.set(s.decal.slot, M.compose(s.decalPos, s.decalQ, S.setScalar(s.ds * (0.4 + 0.6 * Math.sqrt(q)))));
+        S.copy(s.lumpS); S.y *= 1.5 - 0.5 * q;
+        if (L.lumps.alive(s.lump)) L.lumps.set(s.lump.slot, M.compose(s.lumpPos, s.lumpQ, S));
       }
     }
     for (let i = this.prints.length - 1; i >= 0; i--) {
       const p = this.prints[i];
-      p.userData.t += dt;
-      p.material.opacity = 0.55 * Math.max(0, 1 - p.userData.t / 7);
-      if (p.userData.t > 7) { p.parent?.remove(p); p.material.dispose(); this.prints.splice(i, 1); }
+      const L = this.marks[p.bi]?.prints;
+      if (!L || !L.alive(p)) { this.prints.splice(i, 1); continue; }
+      p.t += dt;
+      L.set(p.slot, null, 0.55 * Math.max(0, 1 - p.t / 7));
+      if (p.t > 7) { L.hide(p); this.prints.splice(i, 1); }
     }
-    for (const set of this.sparkSets || []) {
-      const col = set.points.geometry.attributes.color;
+    for (const set of this.quality > 0 ? this.sparkSets || [] : []) {
+      const col = set.points.geometry.attributes.color, C = col.array;
       for (let i = 0; i < set.data.length; i++) {
         const s = set.data[i];
         const v = Math.max(0, Math.sin(t * s.rate + s.ph)) ** 14 * s.lit;
-        col.setXYZ(i, v, v * 0.97, v * 0.9);
+        C[i * 3] = v; C[i * 3 + 1] = v * 0.97; C[i * 3 + 2] = v * 0.9;
       }
       col.needsUpdate = true;
     }
     for (const flag of this.flags || []) {
-      const cloth = flag.userData.cloth.geometry.attributes.position;
+      const cloth = flag.userData.cloth.geometry.attributes.position, P = cloth.array;
       for (let i = 0; i < cloth.count; i++) {
-        const x = cloth.getX(i);
-        cloth.setZ(i, Math.sin(t * 5 - x * 3 + flag.id) * 0.18 * x);
+        const x = P[i * 3];
+        P[i * 3 + 2] = Math.sin(t * 5 - x * 3 + flag.id) * 0.18 * x;
       }
       cloth.needsUpdate = true;
     }
@@ -1083,19 +1217,18 @@ export class Renderer {
    * happens on Double Moon, whose pair fills the screen in close shots.
    */
   planetCovered(game, s = this.planetScreen()) {
-    const v = new THREE.Vector3();
-    const toPx = (x, y) => {
-      v.set(x, y, 0).project(this.camera);
-      return [(v.x + 1) / 2 * this.w, (1 - v.y) / 2 * this.h];
-    };
+    const v = (this.tmpP ||= new THREE.Vector3());
     const near = (x, y) => {
-      const [px, py] = toPx(x, y);
-      return Math.hypot(px - s.x, py - s.y) < s.r + 24;
+      v.set(x, y, 0).project(this.camera);
+      const dx = (v.x + 1) / 2 * this.w - s.x, dy = (1 - v.y) / 2 * this.h - s.y;
+      return dx * dx + dy * dy < (s.r + 24) ** 2;
     };
     for (const b of game.bodies || []) {
-      const [cx, cy] = toPx(b.x, b.y);
-      const [ex, ey] = toPx(b.x + (b.r + 4), b.y);
-      if (Math.hypot(s.x - cx, s.y - cy) < Math.hypot(ex - cx, ey - cy) + s.r) return true;
+      v.set(b.x, b.y, 0).project(this.camera);
+      const cx = (v.x + 1) / 2 * this.w, cy = (1 - v.y) / 2 * this.h;
+      v.set(b.x + b.r + 4, b.y, 0).project(this.camera);
+      const rad = Math.sqrt(((v.x + 1) / 2 * this.w - cx) ** 2 + ((1 - v.y) / 2 * this.h - cy) ** 2);
+      if (Math.sqrt((s.x - cx) ** 2 + (s.y - cy) ** 2) < rad + s.r) return true;
     }
     for (const b of game.balls || []) if (near(b.x, b.y)) return true;
     const pts = this.aimPoints;
@@ -1122,7 +1255,8 @@ export class Renderer {
     const ux = Math.cos(this.roll), uy = Math.sin(this.roll);
     const rx = uy, ry = -ux;
 
-    const pts = [];
+    const pts = (this.camPts ||= []);       // reused every frame
+    pts.length = 0;
     const add = (x, y) => pts.push(x, y);
     const R = game.R;
     const C = game.lapCenter;
