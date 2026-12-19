@@ -31,11 +31,16 @@ export const MAX_RING = 12;     // at most this many balls in orbit; the oldest 
 export const RING_GRACE = 1.5;  // s after GO in which carried-over balls can't hit anyone
 // The halo: balls still in orbit when a round ends rise, during the next round's banner, into
 // a lane above every head (around the whole system), and each round's survivors stack a
-// little higher. Up there they are harmless until a bump knocks one down.
+// little higher. Up there they are harmless until a bump knocks one down. A ball that gets
+// round the system once without hitting anyone rises mid-round (LAP_TO_HALO).
 const HALO_CLEAR = 3.35 + 0.6;  // lane base above the highest ground: kid height + a margin
 const HALO_STEP = 0.75;         // each round's survivors this much higher
 const HALO_STAGGER = 0.3;       // alternate balls within a round's lane, so they don't overlap
 const HALO_RISE = 1.2;          // s: the climb (inside the 1.3 s round banner)
+// A ball in orbit that has gone this many laps round the system without hitting anyone rises
+// into the halo mid-round. Past 1 so a ball thrown flat comes back at head height first (its
+// thrower's own return is at ~1 lap) and only rises once it has gone by.
+const LAP_TO_HALO = 1.15;
 const SHRINK_AFTER_LAPS = 4;
 const SHRINK_RATE = 0.03;       // radius units per second once old
 const MIN_BALL_R = 0.1;
@@ -99,6 +104,7 @@ export class Game {
     this.score = { player: 0, bot: 0 };
     this.stats = { hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0, throws: 0, ring: 0 };
     this.haloTier = 0;
+    this.playTier = null;       // this round's lane for balls that rise mid-round (liftSurvivor)
     this.graceT = 0;
     this.roundT = ROUND_TIME;
     this.stateT = 0;
@@ -278,6 +284,7 @@ export class Game {
   startCard() {
     this.clearBalls();
     this.haloTier = 0;
+    this.playTier = null;
     this.resetKids();
     for (const k of this.kids) k.locked = true;
     this.timeScale = this.targetScale = 1;
@@ -352,18 +359,37 @@ export class Game {
    * one step above the last round's. Emits 'halo' with the count that rose.
    */
   liftRing() {
-    const C = this.lapCenter, gm = this.bodies.reduce((a, b) => a + b.gm, 0);
-    const base = this.haloLane(this.haloTier);
+    const tier = this.haloTier;
     let j = 0;
     for (const b of this.balls) {
       if (b.ghost || b.halo || b.outcome !== 'orbit') continue;
-      const dx = b.x - C.x, dy = b.y - C.y;
-      const dir = dx * b.vy - dy * b.vx >= 0 ? 1 : -1;
-      b.halo = { r0: Math.hypot(dx, dy), r: base + (j++ % 2) * HALO_STAGGER, a: Math.atan2(dy, dx), t: 0, dir, gm };
-      b.carried = true; b.cleared = true;
+      this.liftBall(b, tier, j++);
     }
     if (j) { this.haloTier++; this.emit('halo', { rose: j, count: this.haloCount() }); }
     return j;
+  }
+
+  /**
+   * Mid-round: a ball that has flown LAP_TO_HALO laps since its throw (or its last knock)
+   * without hitting anyone rises into the halo now, into this round's own lane. The first
+   * lap still comes back at head height (the returning-ball joke); after it, the ring grows
+   * during play. Emits 'halo' with rose 1 and mid: true.
+   */
+  liftSurvivor(b) {
+    if (this.playTier === null) this.playTier = this.haloTier++;
+    let slot = 0;
+    for (const o of this.balls) if (o.halo && o.halo.tier === this.playTier) slot++;
+    this.liftBall(b, this.playTier, slot);
+    this.emit('halo', { rose: 1, count: this.haloCount(), mid: true, ball: b, x: b.x, y: b.y });
+  }
+
+  /** Starts ball b rising into lane `tier` (alternate slots staggered). */
+  liftBall(b, tier, slot) {
+    const C = this.lapCenter, gm = this.bodies.reduce((a, o) => a + o.gm, 0);
+    const dx = b.x - C.x, dy = b.y - C.y;
+    const dir = dx * b.vy - dy * b.vx >= 0 ? 1 : -1;
+    b.halo = { r0: Math.hypot(dx, dy), r: this.haloLane(tier) + (slot % 2) * HALO_STAGGER, a: Math.atan2(dy, dx), t: 0, dir, gm, tier };
+    b.carried = true; b.cleared = true;
   }
 
   /** A halo ball's kinematic step: ease up (or down) into its lane while circling the centre. */
@@ -383,6 +409,7 @@ export class Game {
   /** A bump knocks a ball out of the halo: from here on it flies (and can hit) like any other. */
   knockDown(b) {
     b.halo = null;
+    b.lapFrom = b.swept;                      // it must survive a whole lap again to rise again
     gravity(this.bodies, b.x, b.y, b);        // the climb was scripted: verlet needs a fresh one
     const k = this.classify(b.x, b.y, b.vx, b.vy);
     b.outcome = k.outcome; b.apo = k.apo;
@@ -401,6 +428,7 @@ export class Game {
       if (b.outcome !== 'orbit') this.removeBall(b, 'clear');
     }
     this.liftRing();
+    this.playTier = null;
     this.graceT = 0;              // starts at GO (see update)
     this.resetKids(0.25);
     this.roundT = ROUND_TIME;
@@ -622,6 +650,8 @@ export class Game {
       }
       if (dist(b.x, b.y, C.x, C.y) > ESCAPE_R) { this.removeBall(b, 'escape'); continue; }
       if (!b.ghost && this.hitKids(b)) continue;
+      if (!b.ghost && this.state === 'play' && b.outcome === 'orbit' &&
+          Math.abs(b.swept - (b.lapFrom || 0)) > TAU * LAP_TO_HALO) this.liftSurvivor(b);
     }
     // Ball vs ball (ghosts pass through everything).
     for (let i = 0; i < this.balls.length; i++) {
