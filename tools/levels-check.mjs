@@ -1,6 +1,7 @@
 // Per-moon sanity under node:  node tools/levels-check.mjs
 // - every kid spawns standing on its moon's surface
-// - each moon's demo throw does what it is meant to teach
+// - each moon's demo throw does what it is meant to teach; it is gone by GO, and the card
+//   can be skipped (#54)
 // - on the mountain, the summit makes orbits far easier than the lowlands
 // - every moon's look keeps kids, balls and the preview readable (contrast)
 import { Game, KID } from '../src/game.js';
@@ -11,11 +12,16 @@ import { simulate, surfaceR } from '../src/physics.js';
 let bad = 0;
 const ok = (cond, msg) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${msg}`); if (!cond) bad++; };
 
+/**
+ * The demo's flight, whole: the card is held up so the round's start (which fades the demo
+ * out during the banner, #54) doesn't cut it short. What it teaches is its path.
+ */
 function runDemo(li) {
   const g = new Game({ level: li });
   const ghosts = g.balls.filter((b) => b.demo);
   const res = ghosts.map((b) => ({ b, landed: false, t: 0, side: 0, prevSide: Math.sign(b.x), maxR: 0 }));
   let t = 0;
+  g.stateT = Infinity;
   g.update(0);
   while (t < 9 && res.some((r) => !r.landed && g.balls.includes(r.b))) {
     g.update(1 / 60); t += 1 / 60;
@@ -45,6 +51,25 @@ for (let li = 0; li < LEVELS.length; li++) {
   ok(res.length === 2 && !res[0].landed && res[1].landed, `Spinner demo: with the spin it orbits (${res[0].landed ? 'landed' : 'aloft'}), against it lands after ${res[1].t.toFixed(1)} s`); }
 { const { res } = runDemo(3); ok(res.length === 1 && !res[0].landed && res[0].side >= 2, `Double Moon demo: figure-eight, ${res[0].side} crossings, max r ${res[0].maxR.toFixed(1)}`); }
 { const { res } = runDemo(4); ok(res.length === 1 && !res[0].landed && res[0].t > 6, `Mountain demo: flat throw from the summit stays up (${res[0].t.toFixed(1)} s)`); }
+
+// #54: the demo is gone by GO (it fades out during the round banner), and any input on the
+// card skips straight to the banner, on every moon with a demo.
+for (let li = 0; li < LEVELS.length; li++) {
+  const L = LEVELS[li];
+  if (!L.demo) continue;
+  for (const skip of [false, true]) {
+    const g = new Game({ level: li });
+    let t = 0, toBanner = null;
+    if (skip) { g.update(0.3); t += 0.3; ok(g.skipCard(), `${L.name}: the card can be skipped`); }
+    while (g.state !== 'play' && t < 10) {
+      g.update(1 / 60); t += 1 / 60;
+      if (toBanner === null && g.state === 'roundStart') toBanner = t;
+    }
+    const left = g.balls.filter((b) => b.demo).length;
+    ok(g.state === 'play' && left === 0 && (!skip || toBanner < 0.4),
+      `${L.name}${skip ? ', card skipped' : ''}: banner after ${toBanner?.toFixed(2)} s, demo balls on screen at GO: ${left}`);
+  }
+}
 
 // Mountain: from the lowlands no flat throw orbits (the peak is in the way).
 {

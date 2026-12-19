@@ -30,6 +30,7 @@ export class Input {
       if (e.repeat) return;
       const k = e.key.toLowerCase();
       this.keys.add(k);
+      this.anyKeyQueued = true;     // any key skips a name card (main.js)
       // Jump keys; while keyboard-aiming, ↑ and W set the power instead.
       if (k === 'w' || k === ' ' || k === 'arrowup') { if (!this.aiming) this.jumpQueued = true; e.preventDefault(); }
       if (k === 'enter') this.enterQueued = true;
@@ -97,6 +98,8 @@ export class Input {
   takeEnter() { const j = this.enterQueued; this.enterQueued = false; return j; }
 
   takeEscape() { const j = this.escQueued; this.escQueued = false; return j; }
+
+  takeAnyKey() { const j = !!this.anyKeyQueued; this.anyKeyQueued = false; return j; }
 
   /** Any of these keys held? */
   held(...keys) { return keys.some((k) => this.keys.has(k)); }

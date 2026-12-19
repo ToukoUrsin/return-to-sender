@@ -42,6 +42,9 @@ html, body {
 #score .dot { width: .6em; height: .6em; border-radius: 50%; display: inline-block; }
 #score .dot.red { background: var(--red); }
 #score .dot.blue { background: var(--blue); }
+#score .dot + .dot { margin-left: -.15em; }
+/* A bot knocked out this round (two-bot moons): its dot goes hollow on the hit's frame. */
+#score .dot.out { background: transparent; box-shadow: inset 0 0 0 .14em var(--blue); opacity: .7; }
 /* The ring readout: snowballs in orbit, faint, so the build-up gets noticed. */
 #score .ring { display: none; align-items: center; gap: .25em; margin-left: .5em; font-size: .62em; opacity: .55; font-weight: 700; }
 #score .ring.on { display: inline-flex; }
@@ -54,13 +57,17 @@ html, body {
 #timer.show { opacity: .6; }
 #timer.low { color: #ffb3b3; opacity: .95; }
 
+/* The hint line, and the round banners below: over the middle of your moon (#54), where
+   no kid stands and no throw flies. main.js sets --spot-x/--spot-y from Renderer.uiSpot;
+   render.js hintBox/bannerBox mirror the sizes here for the checks. */
 #hint {
-  position: absolute; left: 50%; bottom: calc(max(18px, env(safe-area-inset-bottom)) + 12vmin); transform: translate(-50%, 10px);
-  font-size: clamp(17px, 3.4vmin, 28px); font-weight: 700; opacity: 0; white-space: nowrap;
+  position: absolute; left: var(--spot-x, 50%); top: var(--spot-y, 70%); transform: translate(-50%, calc(-50% + 10px));
+  font-size: clamp(16px, 3vmin, 24px); font-weight: 700; opacity: 0; white-space: nowrap; line-height: 1.2;
+  padding: .25em .7em; border-radius: 999px; background: #0b1433b8;
   text-shadow: 0 2px 10px #000a; transition: opacity .35s, transform .35s;
 }
-#hint.show { opacity: 1; transform: translate(-50%, 0); animation: nudge 2.4s ease-in-out .6s infinite; }
-@keyframes nudge { 50% { transform: translate(-50%, -4px); } }
+#hint.show { opacity: 1; transform: translate(-50%, -50%); animation: nudge 2.4s ease-in-out .6s infinite; }
+@keyframes nudge { 50% { transform: translate(-50%, calc(-50% - 4px)); } }
 
 /* Postal stamp. */
 #stamp {
@@ -81,7 +88,7 @@ html, body {
 #stamp.small { top: 22%; }
 /* Banners (ROUND N, GO!, TIME): a stamp in reverse, white on an opaque navy plate with a
    double rule and a dark outline on the letters, so they read on pale snow as well as sky. */
-#stamp.info { color: #fff; }
+#stamp.info { color: #fff; left: var(--spot-x, 50%); top: var(--spot-y, 30%); }
 #stamp.info .stamp-main {
   border: .09em solid #fff; outline: .07em solid #0b1433; outline-offset: 0; background: #0b1433; border-radius: .22em;
   font-size: clamp(20px, 4.6vmin, 44px); letter-spacing: .3em; -webkit-mask-image: none;
@@ -124,6 +131,32 @@ html, body {
   40% { transform: translateX(calc(-50% + 6px)); } 60% { transform: translateX(calc(-50% - 4px)); } 80% { transform: translateX(calc(-50% + 2px)); }
 }
 body.reduced-motion #meter.no { animation: none; }
+/* The reload (#54): a thin bar under the meter fills as it runs, and a pip per ball you may
+   have in the air (hollow: flying). */
+#meter-reload { position: absolute; left: 0; bottom: -8px; height: 3px; width: 100%; border-radius: 2px; background: var(--ice); opacity: 0; transition: opacity .15s; }
+#meter-reload.on { opacity: .9; }
+#meter-ammo { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); display: flex; gap: 5px; }
+#meter-ammo .pip { width: 10px; height: 10px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #0b1433aa; }
+#meter-ammo .pip.used { background: transparent; box-shadow: inset 0 0 0 2px #ffffff88; }
+/* The opening's nudge (#54): the meter shows the band and fills to it, in time with the hand. */
+#meter.demo #meter-fill { background: var(--ice); animation: demo-fill 2s ease-in-out infinite; }
+#meter.demo #meter-ammo, #meter.demo #meter-reload { display: none; }
+@keyframes demo-fill { 0%, 10% { width: 0; } 55%, 68% { width: 55%; } 75%, 100% { width: 0; } }
+#hand {
+  position: absolute; left: -999px; top: -999px; width: 34px; height: 34px; margin: -6px 0 0 -12px;
+  opacity: 0; pointer-events: none; filter: drop-shadow(0 2px 4px #000a);
+}
+#hand svg { width: 100%; height: 100%; }
+#hand.show { animation: hand-drag 2s ease-in-out infinite; }
+@keyframes hand-drag {
+  0% { opacity: 0; transform: translate(0, 0) scale(1.15); }
+  10% { opacity: 1; transform: translate(0, 0) scale(1); }
+  55%, 68% { opacity: 1; transform: translate(var(--dx, -80px), var(--dy, 0)) scale(1); }
+  75% { opacity: 0; transform: translate(var(--dx, -80px), var(--dy, 0)) scale(1.15); }
+  100% { opacity: 0; }
+}
+body.reduced-motion #hand.show { animation: none !important; opacity: .95; transform: translate(var(--dx, -80px), var(--dy, 0)); }
+body.reduced-motion #meter.demo #meter-fill { animation: none !important; width: 55%; }
 
 /* Buttons. */
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
@@ -149,7 +182,6 @@ body.touch #touch { display: block; }
 #btn-right { left: calc(max(16px, env(safe-area-inset-left)) + 76px); }
 #btn-jump { right: max(16px, env(safe-area-inset-right)); width: 76px !important; height: 76px !important; }
 body.touch #meter { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 92px); }
-body.touch #hint { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 120px); }
 
 /* HUD hidden on the title. */
 #hud.hidden #score, #hud.hidden #timer { opacity: 0 !important; }
@@ -220,6 +252,8 @@ body.on-title #touch { display: none !important; }
 #stamp.t-bank { color: #e3a21a; }
 #stamp.t-rts { color: var(--stamp); }
 #stamp.t-double { color: #b03ad6; }
+#stamp.t-halo { color: #f2c14e; }
+#card tr.t-halo .mini-stamp { color: #c9971f; }
 #stamp.trick .stamp-sub { text-shadow: 0 1px 6px #000c; }
 #card .mini-stamp {
   display: inline-block; vertical-align: -.1em; margin-right: .55em; width: .9em; height: .9em; border: .14em solid currentColor; border-radius: .18em;
@@ -244,6 +278,8 @@ body.on-title #touch { display: none !important; }
 .mitten.gone::before { background: transparent; box-shadow: inset 2px 0 0 currentColor, inset 0 2px 0 currentColor, inset 0 -2px 0 currentColor; }
 #namecard .nc-mittens { margin-top: .5em; filter: drop-shadow(0 2px 6px #000c); }
 #namecard .nc-mittens:empty { display: none; }
+/* Any input skips the card and its demo throw (#54): said, quietly. */
+#namecard .nc-skip { margin-top: .6em; font-weight: 700; font-size: clamp(11px, 1.8vmin, 15px); letter-spacing: .12em; opacity: .7; text-shadow: 0 2px 8px #000c; }
 #card .card-mittens { display: flex; align-items: center; justify-content: center; gap: 10px; margin: -4px 0 10px; font-weight: 800; font-size: 14px; }
 #card .card-mittens.lost span:last-child { color: #d7263d; }
 

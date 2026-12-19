@@ -48,12 +48,32 @@ export function bottomUI(w, h, touch) {
  * 18 + 120 px on touch; font clamp(17px, 3.4vmin, 28px); it rises 10 px as it shows and
  * nudges 4 px up), for a line textW px wide, centred. Null when there is no hint.
  */
-export function hintBox(w, h, touch, textW) {
+export function hintBox(w, h, touch, textW, spot = null) {
   if (!(textW > 0)) return null;
   const vmin = Math.min(w, h) / 100;
+  const font = hintFont(w, h);
+  // Since #54 the hint sits centred on uiSpot (style.css: left/top var(--spot-x/y), a pill
+  // of padding .25em .7em); before, on the bottom edge.
+  if (spot) return { x: spot.x, y: spot.y, hw: textW / 2 + 0.7 * font + 8, hh: 0.6 * font + 0.25 * font + 8 };
   const bottom = h - 18 - (touch ? 120 : 12 * vmin);
-  const font = Math.min(28, Math.max(17, 3.4 * vmin));
   return { x: w / 2, y: bottom - font * 0.65 + 3, hw: textW / 2 + 8, hh: font * 0.65 + 9 };
+}
+
+/** The hint line's font size in px (style.css #hint: clamp(16px, 3vmin, 24px)). */
+export const hintFont = (w, h) => Math.min(24, Math.max(16, 3 * Math.min(w, h) / 100));
+
+/**
+ * The round banner's box (ROUND N over RING OF N, style.css #stamp.info) in screen px,
+ * centred on (x, y): `text` and `sub` set in the banner's fonts, its plate and rules, and
+ * the tilt (up to 10 deg) it is slammed in at. { x, y, hw, hh }.
+ */
+export function bannerBox(w, h, x, y, text, sub = '') {
+  const vmin = Math.min(w, h) / 100;
+  const f = Math.min(44, Math.max(20, 4.6 * vmin)), sf = Math.min(22, Math.max(14, 2.6 * vmin));
+  const bw = text.length * f * (0.78 + 0.3) + f * (1.0 + 0.18) + 2, bh = f * (1 + 0.56 + 0.18) + 2;
+  const sw = sub ? sub.length * sf * (0.72 + 0.2) : 0, sh = sub ? sf * (1.2 + 0.4) : 0;
+  const W = Math.max(bw, sw), H = bh + sh, tilt = (10 * Math.PI) / 180;
+  return { x, y, hw: (W * Math.cos(tilt) + H * Math.sin(tilt)) / 2, hh: (H * Math.cos(tilt) + W * Math.sin(tilt)) / 2 };
 }
 
 /** A kid's contact shadow by height above the snow: fades in off the ground, out up high. */
@@ -642,8 +662,80 @@ export class Renderer {
     return { x: c.x, y: c.y, hw: 18, hh: 21 };
   }
 
-  /** The hint line's box in screen px (hintBox), or null while no hint shows. */
-  hintRect() { return hintBox(this.w, this.h, this.touch, this.hintW); }
+  /** The hint line's box in screen px (hintBox, on uiSpot), or null while no hint shows. */
+  hintRect(game = null) { return hintBox(this.w, this.h, this.touch, this.hintW, game ? this.uiSpot(game) : null); }
+
+  /**
+   * Half size (px) of what sits on uiSpot: the hint line while it shows, else the round
+   * banner at its longest ("ROUND 3" over "RING OF 12"), with a few px to spare.
+   */
+  spotSize() {
+    const w = this.w || 1, h = this.h || 1;
+    const b = this.hintW > 0 ? hintBox(w, h, this.touch, this.hintW, { x: 0, y: 0 }) : bannerBox(w, h, 0, 0, 'ROUND 3', 'RING OF 12');
+    return { hw: b.hw + 6, hh: b.hh + 6 };
+  }
+
+  /**
+   * Where the hint line and the round banners go (#54), in screen px. Best over the middle
+   * of the moon you stand on: kids stand on its rim and throws fly round it. But the banner
+   * can be wider than a moon in a wide shot, so this takes the spot nearest the moon's
+   * middle (last frame's, while it stays clear, so it doesn't wander) whose box (spotSize)
+   * is on screen between the score and the bottom UI, on none of the kids and on none of
+   * the aim preview you hold (aimPoints). If no spot is clear, the moon's middle.
+   */
+  uiSpot(game) {
+    const w = this.w || 1, h = this.h || 1, { hw, hh } = this.spotSize();
+    this.camera.updateMatrixWorld();
+    const top = this.padTop * h + 4 + hh, bottom = h - this.padBottom * h - 4 - hh, left = 8 + hw, right = w - 8 - hw;
+    const fx = (x) => Math.min(right, Math.max(left, x)), fy = (y) => Math.min(bottom, Math.max(top, y));
+    const b = (game.player && game.bodyOf(game.player)) || game.bodies[0];
+    const c = this.toScreen(b.x, b.y), hx = fx(c.x), hy = fy(c.y);
+    // Kids' drawn boxes (feet to hat, plus their width) and the preview's dots, in screen px,
+    // into reused buffers: this runs every frame.
+    const kids = game.kids || [];
+    const box = (this.spotBoxes ||= new Float64Array(4 * 8));
+    const px = 0.8 * this.kidScale() * this.pxPerUnit() + 4;
+    let nb = 0;
+    for (const k of kids) {
+      if (nb >= 8) break;
+      const f = game.feetPos(k), t = game.kidPoint(k, this.kidTop(k.ko ? 1.6 : KID_TOP));
+      const a = this.toScreen(f.x, f.y), ax = a.x, ay = a.y, z = this.toScreen(t.x, t.y);
+      box[nb * 4] = Math.min(ax, z.x) - px; box[nb * 4 + 1] = Math.max(ax, z.x) + px;
+      box[nb * 4 + 2] = Math.min(ay, z.y) - px; box[nb * 4 + 3] = Math.max(ay, z.y) + px;
+      nb++;
+    }
+    const pts = this.aimPoints, nd = pts ? pts.length >> 1 : 0;
+    const dot = (this.spotDots && this.spotDots.length >= nd * 2) ? this.spotDots : (this.spotDots = new Float64Array(Math.max(800, nd * 2)));
+    const v = (this.tmpS ||= new THREE.Vector3());
+    for (let i = 0; i < nd; i++) {
+      v.set(pts[i * 2], pts[i * 2 + 1], 0).project(this.camera);
+      dot[i * 2] = (v.x + 1) / 2 * w; dot[i * 2 + 1] = (1 - v.y) / 2 * h;
+    }
+    const clear = (x, y) => {
+      for (let i = 0; i < nb; i++) if (x + hw > box[i * 4] && x - hw < box[i * 4 + 1] && y + hh > box[i * 4 + 2] && y - hh < box[i * 4 + 3]) return false;
+      for (let i = 0; i < nd; i++) if (Math.abs(dot[i * 2] - x) < hw + 3 && Math.abs(dot[i * 2 + 1] - y) < hh + 3) return false;
+      return true;
+    };
+    const out = (this.spotOut ||= { x: 0, y: 0 });
+    const keep = (x, y) => { out.x = x; out.y = y; this.spotPrev = { x, y, w, h }; return { x, y }; };
+    // The moon's middle if it's clear; else last frame's spot if that still is (so it holds
+    // still through a banner); else the nearest clear spot, in rings round the middle.
+    if (clear(hx, hy)) return keep(hx, hy);
+    const prev = this.spotPrev;
+    if (prev && prev.w === w && prev.h === h && clear(fx(prev.x), fy(prev.y))) return keep(fx(prev.x), fy(prev.y));
+    const step = Math.max(12, Math.min(w, h) / 40);
+    for (let ring = 1; ring < 40; ring++) {
+      const rad = ring * step, n = Math.max(8, Math.round((2 * Math.PI * rad) / step));
+      let bx = 0, by = 0, bd = Infinity;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 2 * Math.PI, x = fx(hx + Math.cos(a) * rad), y = fy(hy + Math.sin(a) * rad);
+        const d = Math.hypot(x - hx, y - hy);
+        if (d < bd && clear(x, y)) { bx = x; by = y; bd = d; }
+      }
+      if (bd < Infinity) return keep(bx, by);
+    }
+    return keep(hx, hy);
+  }
 
   /**
    * The bots' name tags laid out in screen px: [{ kid, name, glyph, color, x, y, w, h }],
@@ -693,7 +785,7 @@ export class Renderer {
     }
     const band = this.tagBand();
     const walls = kids.slice();
-    const chev = this.chevronRect(game), hint = this.hintRect();
+    const chev = this.chevronRect(game), hint = this.hintRect(game);
     if (chev) walls.push(chev);
     if (hint) walls.push(hint);
     const prev = (this.tagPrev ||= new Map());

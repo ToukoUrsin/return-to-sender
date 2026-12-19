@@ -21,7 +21,15 @@ export const KID = {
   fallMul: 1.7,                 // extra gravity on the way down: snappy, not floaty
   hop: 0.5,                     // a nervous hop (ctrl.hop) takes off at this share of a jump: ~1/4 the height
   throwCd: 0.35,
+  // Your own throws (#54): three quick drags used to beat one aimed throw. A longer reload,
+  // and at most MAX_IN_AIR of your balls flying at once (the halo doesn't count): the meter
+  // shows both (main.js), so one aimed throw is the better play.
+  playerCd: 0.8,
 };
+export const MAX_IN_AIR = 2;
+// The opening (#54): no throw yet, or a miss, and NUDGE_AFTER s with nothing new: the meter
+// shows the orbit band again and a hand does the drag (a 'nudge' event), until a throw.
+export const NUDGE_AFTER = 4;
 
 export const ROUND_TIME = 60;
 export const WINS_NEEDED = 2;   // best of 3
@@ -34,8 +42,16 @@ export const RING_GRACE = 1.5;  // s after GO in which carried-over balls can't 
 // a lane above every head (around the whole system), and each round's survivors stack a
 // little higher. Up there they are harmless until a bump knocks one down. A ball that gets
 // round the system once without hitting anyone rises mid-round (LAP_TO_HALO).
-const HALO_CLEAR = 3.35 + 0.6;  // lane base above the highest ground: kid height + a margin
-const HALO_STEP = 0.75;         // each round's survivors this much higher
+const HALO_CLEAR = 3.35 + 1.0;  // lane base above the highest ground: kid height + a margin
+const HALO_STEP = 0.35;         // each round's survivors this much higher...
+const HALO_TIERS = 3;           // ...for this many steps (later tiers share the top lane)
+// The halo is in reach of a jump (#54): a jump (2.1 up) puts the head centre 4.2 over the
+// snow, and it meets a halo ball up to 1.0 beyond that (5.2): of the lanes (4.35 to 5.7 over
+// the highest ground) the lower ones are in reach near the top of a jump, the top one isn't;
+// a hop (a quarter of the height) reaches none. A kid in the air who touches a halo ball knocks it down onto
+// themselves: a HALO DROP knockout. The bigger the halo, the likelier a jump meets one
+// (tools/ring-check.mjs measures it). Standing, nobody reaches it.
+export const HALO_REACH = 2.1 + KID.headY + KID.headR + BALL_R;
 const HALO_STAGGER = 0.3;       // alternate balls within a round's lane, so they don't overlap
 const HALO_RISE = 1.2;          // s: the climb (inside the 1.3 s round banner)
 // A ball in orbit that has gone this many laps round the system without hitting anyone rises
@@ -54,6 +70,7 @@ export const PART_LAP = 0.6;
 const PREVIEW_MAX_T = 14;       // s: a long ellipse on the full moons stops here
 const PREVIEW_DOTS = 380;       // the renderer's dot pool has 400
 const CARD_TIME = 2.8;
+const DEMO_FADE = 1.0;          // s: a demo ball still up at round start fades out (inside the 1.3 s banner)
 const BANK_MARGIN = 3.5;        // passing this close to another moon counts as a bank
 // Two touching balls only destroy each other when they meet head-on: relative speed above
 // this fraction of their mean speed (for equal speeds, paths more than ~60 deg apart).
@@ -113,12 +130,13 @@ export class Game {
     this.acc = 0;
     this.round = 0;
     this.score = { player: 0, bot: 0 };
-    this.stats = { hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0, throws: 0, ring: 0 };
+    this.stats = { hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0, throws: 0, ring: 0, haloDrops: 0 };
     this.haloTier = 0;
     this.playTier = null;       // this round's lane for balls that rise mid-round (liftSurvivor)
     this.graceT = 0;
     this.roundT = ROUND_TIME;
     this.quietT = 0;            // s of play since anyone last threw (bots break a stall: bots.js)
+    this.playerQuietT = 0;      // s of play since the player last threw, or GO (bots' pressure: bots.js)
     this.stateT = 0;
     this.title = !!opts.title;
     this.noDemo = !!opts.noDemo;
@@ -136,7 +154,7 @@ export class Game {
     this.player = this.kids.find((k) => k.isPlayer);
     this.bots = this.kids.filter((k) => !k.isPlayer);
     this.bot = this.bots[0] || null;
-    this.intro = { misses: 0, ball: null, path: [], slowmo: false };
+    this.intro = { misses: 0, ball: null, path: [], slowmo: false, idleT: 0, nudging: false };
 
     if (this.title) this.startTitle();
     else if (opts.intro && L.intro) this.startIntro();
@@ -390,9 +408,20 @@ export class Game {
     for (const k of this.kids) k.locked = true;
     this.timeScale = this.targetScale = 1;
     this.setState('card', CARD_TIME);
-    this.emit('card', { level: this.level, index: this.levelIndex });
     const demos = this.level.demo && !this.noDemo ? [].concat(this.level.demo) : [];
+    this.emit('card', { level: this.level, index: this.levelIndex, demo: demos.length > 0 });
     demos.forEach((d, i) => this.spawnDemo(d, i));
+  }
+
+  /**
+   * Any input on the name card skips it (#54): the round banner comes on the next update.
+   * True if it did. The demo ball fades out with the banner as it would have (startRound).
+   */
+  skipCard() {
+    if (this.state !== 'card') return false;
+    this.stateT = 0;
+    this.emit('cardSkip');
+    return true;
   }
 
   spawnDemo(d, i) {
@@ -445,7 +474,7 @@ export class Game {
     const C = this.lapCenter;
     let top = 0;
     for (const b of this.bodies) top = Math.max(top, Math.hypot(b.x - C.x, b.y - C.y) + b.r + (b.peak ? b.peak.h : 0));
-    return top + HALO_CLEAR + tier * HALO_STEP;
+    return top + HALO_CLEAR + Math.min(tier, HALO_TIERS) * HALO_STEP;
   }
 
   /** Balls in the halo right now. */
@@ -539,6 +568,22 @@ export class Game {
     this.emit('knockDown', { ball: b, x: b.x, y: b.y });
   }
 
+  /** The kid in the air whose hitbox touches halo ball b, or null. */
+  haloTouch(b) {
+    for (const k of this.kids) {
+      if (k.ko || k.ghost || k.alt <= 0) continue;
+      if (this.touchesKid(k, b.x, b.y, b.r)) return k;
+    }
+    return null;
+  }
+
+  /** Kid k jumped into halo ball b: it comes down on them (a HALO DROP knockout). */
+  haloDrop(b, k) {
+    this.knockDown(b);
+    b.dropped = true;
+    this.onHit(b, k);
+  }
+
   /**
    * Balls still in orbit stay up into the next round of the same duel and rise into the
    * halo; anything else still flying is cleared. Carried balls can't hit anyone until
@@ -547,6 +592,8 @@ export class Game {
   startRound() {
     this.round++;
     for (const b of this.balls.slice()) {
+      // The card's demo ball fades out during the banner: never on screen at GO (#54).
+      if (b.demo) { b.life = Math.min(b.life, b.age + DEMO_FADE); continue; }
       if (b.ghost) continue;
       if (b.outcome !== 'orbit') this.removeBall(b, 'clear');
     }
@@ -587,8 +634,19 @@ export class Game {
   canThrow(k) {
     if (k.ko || k.locked || k.cooldown > 0 || k.duck) return false;
     if (this.state === 'intro') return k.isPlayer && !this.intro.ball;
+    if (k.isPlayer && this.inAir(k) >= MAX_IN_AIR) return false;
     return this.state === 'play';
   }
+
+  /** Kid k's own balls flying right now (not in the halo, not ghosts). */
+  inAir(k) {
+    let n = 0;
+    for (const b of this.balls) if (b.owner === k && !b.ghost && !b.halo) n++;
+    return n;
+  }
+
+  /** The reload after kid k's throw (s): the player's is longer (KID.playerCd). */
+  throwCd(k) { return k.isPlayer && this.state !== 'intro' ? KID.playerCd : KID.throwCd; }
 
   throwBall(k, dx, dy, speed) {
     if (!this.canThrow(k)) return null;
@@ -606,15 +664,16 @@ export class Game {
       outcome, apo, banked: false,
       // Set later (bots.js, sweepMoons), declared here: every field added to a ball later
       // is another shape for the code that steps balls to handle (perf-check).
-      ring: false, moonSwept: null, moonAng: null,
+      ring: false, moonSwept: null, moonAng: null, dropped: false,
     };
     this.balls.push(ball);
     if (outcome === 'orbit') this.capRing();
     const live = this.balls.filter((b) => !b.ghost);
     if (live.length > MAX_BALLS) this.removeBall(live[0], 'cap');
-    k.cooldown = KID.throwCd;
+    k.cooldown = this.throwCd(k);
     k.throwAnim = 1;
     this.quietT = 0;
+    if (k.isPlayer) this.playerQuietT = 0;
     const f = this.frame(k), side = dx * f.tx + dy * f.ty;
     if (Math.abs(side) > 0.2) k.facing = side > 0 ? 1 : -1;
     if (k.isPlayer && !intro) this.stats.throws++;
@@ -629,6 +688,8 @@ export class Game {
     const I = this.intro;
     I.ball = ball;
     I.path = [ball.x, ball.y];
+    I.idleT = 0;
+    if (I.nudging) { I.nudging = false; this.emit('nudge', { on: false }); }
     this.emit('hint', { text: '' });
     if (ball.outcome === 'orbit') {
       // Commit the joke: freeze the thrower where the ball will come back to.
@@ -643,6 +704,7 @@ export class Game {
     if (I.ball !== ball) return;
     I.ball = null;
     I.misses++;
+    I.idleT = 0;
     const text = ball.outcome === 'land' ? 'A bit harder, and flatter'
       : ball.outcome === 'escape' ? 'A bit softer' : 'Try again';
     this.emit('hint', { text, showBand: true });
@@ -746,7 +808,13 @@ export class Game {
       if (b.ghost) {
         if (b.age > b.life) { this.emit('puff', { x: b.x, y: b.y, size: 0.6 }); this.removeBall(b, 'ghost'); continue; }
       } else if (b.halo) {
-        continue;                 // up in the lane: no shrinking, no ground, no hits
+        // Up in the lane: no shrinking, no ground, and nobody standing reaches it. A kid who
+        // jumps into it brings it down on their own head (once it has risen, after the grace).
+        if (this.state === 'play' && this.graceT <= 0 && b.halo.t >= HALO_RISE) {
+          const k = this.haloTouch(b);
+          if (k) this.haloDrop(b, k);
+        }
+        continue;
       } else {
         const laps = Math.max(Math.abs(b.swept) / TAU, b.age / (this.level.lap * 1.2));
         if (laps > SHRINK_AFTER_LAPS) {
@@ -800,7 +868,8 @@ export class Game {
         if (a.halo || c.halo) {
           // A ball going round the same way slips past; a knock (a lob from below, a ball
           // the other way round) brings the halo ball down: no puff, it falls.
-          if (rel < KNOCK * mean) continue;
+          // Once the duel is over the halo is what the results card counts: it stays up.
+          if (rel < KNOCK * mean || this.state === 'done') continue;
           if (a.halo) this.knockDown(a);
           if (c.halo) this.knockDown(c);
           this.bump(a, c, dx, dy, d2);
@@ -858,8 +927,10 @@ export class Game {
     const laps = Math.abs(ball.swept) / TAU;
     const self = ball.owner === kid;
     const fullLaps = Math.floor(laps + 0.15);
+    const drop = !!ball.dropped;    // jumped into the halo: nobody's throw, whoever owned it
     let trick = null;
-    if (self) trick = fullLaps >= 2 ? 'DOUBLE RETURN' : 'RETURN TO SENDER';
+    if (drop) trick = 'HALO DROP';
+    else if (self) trick = fullLaps >= 2 ? 'DOUBLE RETURN' : 'RETURN TO SENDER';
     else if (ball.banked) trick = 'MOON BANK';
     else if (fullLaps >= 1) trick = 'AROUND THE WORLD';
     const f = this.frame(kid);
@@ -879,15 +950,18 @@ export class Game {
     }
     if (trick) this.emit('trick', { name: trick, kid, thrower: ball.owner });
     if (this.state !== 'play') return;
-    // Run stats (only real rounds count).
-    if (ball.owner.isPlayer && !kid.isPlayer) {
-      this.stats.hits++;
-      if (trick === 'AROUND THE WORLD') this.stats.atw++;
-      if (trick === 'MOON BANK') this.stats.bank++;
+    // Run stats (only real rounds count; a halo drop is nobody's hit).
+    if (drop) this.stats.haloDrops++;
+    else {
+      if (ball.owner.isPlayer && !kid.isPlayer) {
+        this.stats.hits++;
+        if (trick === 'AROUND THE WORLD') this.stats.atw++;
+        if (trick === 'MOON BANK') this.stats.bank++;
+      }
+      if (kid.isPlayer && self) this.stats.ownReturns++;
+      if (kid.isPlayer && trick === 'DOUBLE RETURN') this.stats.doubleReturns++;
+      if (!kid.isPlayer && self) this.stats.botReturns++;
     }
-    if (kid.isPlayer && self) this.stats.ownReturns++;
-    if (kid.isPlayer && trick === 'DOUBLE RETURN') this.stats.doubleReturns++;
-    if (!kid.isPlayer && self) this.stats.botReturns++;
     if (kid.isPlayer) this.endRound(false, trick);
     else if (this.bots.every((b) => b.ko)) this.endRound(true, trick);
   }
@@ -902,6 +976,15 @@ export class Game {
     this.stateT -= realDt;
 
     switch (this.state) {
+      case 'intro': {
+        // Never a still screen: waiting on the player for NUDGE_AFTER s brings the nudge.
+        const I = this.intro;
+        if (!I.ball && !this.player.locked) {
+          I.idleT += realDt;
+          if (!I.nudging && I.idleT >= NUDGE_AFTER) { I.nudging = true; this.emit('nudge', { on: true }); }
+        }
+        break;
+      }
       case 'joke':
         if (this.stateT < 2.6) this.targetScale = 1;
         if (this.stateT <= 0) this.startCard();
@@ -910,11 +993,12 @@ export class Game {
         if (this.stateT <= 0) this.startRound();
         break;
       case 'roundStart':
-        if (this.stateT <= 0) { this.setState('play'); this.graceT = RING_GRACE; this.quietT = 0; }
+        if (this.stateT <= 0) { this.setState('play'); this.graceT = RING_GRACE; this.quietT = 0; this.playerQuietT = 0; }
         break;
       case 'play':
         this.roundT -= realDt * this.timeScale;
         this.quietT += realDt * this.timeScale;
+        this.playerQuietT += realDt * this.timeScale;
         if (this.roundT <= 0) {
           this.roundT = 0;
           this.endRound(null, 'time');

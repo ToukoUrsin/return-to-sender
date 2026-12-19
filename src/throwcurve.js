@@ -12,6 +12,7 @@
 // anything else gets a short reason for the meter.
 
 import { classifyKepler } from './physics.js';
+import { MAX_IN_AIR } from './game.js';
 
 export const REACH = 0.45;              // full-power drag, as a fraction of min(w, h)
 export const BAND_U = [0.32, 0.78];     // where the orbit band sits on the drag (and meter)
@@ -157,6 +158,7 @@ export function whyNot(game, k) {
   if (k.locked) return { text: 'Hold on…', wait: null };
   if (k.duck) return { text: 'Not while ducking', wait: null };
   if (st === 'intro' && game.intro.ball) return { text: 'Watch your snowball', wait: null };
+  if (st === 'play' && k.isPlayer && game.inAir?.(k) >= MAX_IN_AIR) return { text: 'Two in the air: wait', wait: null };
   const wait = Math.max(k.cooldown, st === 'roundStart' ? game.stateT : 0);
   return { text: st === 'roundStart' ? 'Wait for GO' : 'Reloading…', wait };
 }
