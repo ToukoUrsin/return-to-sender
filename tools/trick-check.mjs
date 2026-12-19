@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const imp = (p) => import(pathToFileURL(path.join(root, p)));
-const { Game } = await imp('src/game.js');
+const { Game, KNOCK_CREDIT } = await imp('src/game.js');
 const { LEVELS } = await imp('src/levels.js');
 const { trickRows, TRICKS, pointRows, theirLine } = await imp('src/ui.js');
 
@@ -93,6 +93,31 @@ const bi = LEVELS.findIndex((L) => L.name === 'Big Slow');
     const s = g.stats;
     ok(s[side][cause] === 1 && sum(s.points) === g.score.player && sum(s.lost) === g.score.bot,
       `${name} decides the round: ${side}.${cause} = ${s[side][cause]}, points ${JSON.stringify(s.points)} add up to ${g.score.player}:${g.score.bot}`);
+  }
+  // A ball knocked into a kid by another within KNOCK_CREDIT s is the knocker's; one carried
+  // over from an earlier round (it was in the halo) is the halo's.
+  const knocked = [
+    ['their ball, knocked into them by yours', { player: true, halo: false }, false, 'hits'],
+    ['their ball, knocked into them by the halo', { player: false, halo: true }, false, 'halo'],
+    ['their ball, knocked into them by their own', { player: false, halo: false }, false, 'own'],
+    ['their ball, carried over from the last round', null, true, 'halo'],
+  ];
+  for (const [name, knock, carried, cause] of knocked) {
+    const g = inPlay(pi);
+    g.bot.cooldown = 0;
+    const f = g.frame(g.bot), ball = g.throwBall(g.bot, f.tx, f.ty, 5);
+    ball.cleared = true; ball.carried = carried;
+    if (knock) ball.knock = { ...knock, t: g.time - 0.3 };
+    g.onHit(ball, g.bot);
+    ok(g.stats.points[cause] === 1 && g.score.player === 1, `${name}: points.${cause} = ${g.stats.points[cause]} (${JSON.stringify(g.stats.points)})`);
+  }
+  {
+    const g = inPlay(pi);
+    g.bot.cooldown = 0;
+    const f = g.frame(g.bot), ball = g.throwBall(g.bot, f.tx, f.ty, 5);
+    ball.cleared = true; ball.knock = { player: true, halo: false, t: g.time - KNOCK_CREDIT - 0.1 };
+    g.onHit(ball, g.bot);
+    ok(g.stats.points.own === 1, `knocked more than ${KNOCK_CREDIT} s before: their own again (${JSON.stringify(g.stats.points)})`);
   }
   const rows = pointRows({ points: { hits: 1, own: 1, halo: 0 } });
   ok(rows.map((r) => r[0]).join('|') === 'Your hits|Their own snowballs|The halo' && rows.reduce((n, r) => n + r[1], 0) === 2,

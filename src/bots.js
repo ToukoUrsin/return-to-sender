@@ -69,8 +69,17 @@ const CAREFUL = 0.5;
 const OWN_CAREFUL = 0.97;   // chance to notice its own (or a teammate's) ball under pressure
 // The same throw again and again (#58): pressure from SPAM_FROM repeats in a row, full at
 // SPAM_FULL, and a ball of the player's is seen coming at least SPAM_NOTICE of the time.
-const SPAM_FROM = 2, SPAM_FULL = 3, SPAM_NOTICE = 0.85;
+const SPAM_FROM = 2, SPAM_FULL = 3, SPAM_NOTICE = 0.92;   // (#64: 0.85; the spammer's free rounds went too)
 const KEEP_APART = 2.5;     // surface units: a bot never walks nearer another kid than this
+// #64: ...nor nearer the player than this (a tester saw Mabel walk up to point blank on
+// Newton's Mountain): a duel is thrown across the moon, not handed over.
+const KEEP_FAR = 6;
+// #64: a bot whose knockout would end the round (the last one standing) always watches its
+// own and its teammates' balls come back, and plans the dodge (Bot.ownDodge): unearned rounds
+// (a tester won Pebble 2:0 with no hits, Mabel twice by her own) stay rare; a first bot
+// down on a two-bot moon still takes the funny ones.
+const LAST_OWN = 1;
+const LAST_LOOK = 1.6;      // s it looks ahead for them (others: THREAT_T)
 const HALO_LOOK = 1.2;     // s ahead a careful bot looks for a halo ball over it before a jump
 
 // Reading the player (see Bot.watch): bots facing a player who keeps moving try harder.
@@ -269,18 +278,35 @@ export class Bot {
       this.scanT = 0.05;
       this.scanThreats(diff);
     }
-    let act = null, hold = false;
+    let act = null, hold = false, plan = null, planMove = 0, planT = Infinity, actT = Infinity;
     for (const [id, d] of this.decided) {
       d.t -= dt;
       if (d.t < -1) { this.decided.delete(id); continue; }
       // A known ring ball coming: stand still for it, so it comes where we planned to duck.
-      if (d.ring && d.t > -0.5) hold = true;
-      if (d.act === 'jump' && d.t <= (d.early ? 0.45 : 0.2) && d.t > -0.2) act = d.early ? 'hop' : 'jump';
-      if (d.act === 'duck' && d.t <= (d.long ? 0.5 : 0.18) && d.t > (d.long ? -0.5 : -0.25)) act = act || 'duck';
-      if (d.act === 'walk' && d.t > -0.2 && !this.crowded(d.dir)) { c.move = d.dir; }
+      // (#64: the last bot's plan only for its last moments: still for longer, it is a target.)
+      if ((d.ring || (d.hold && d.t < Math.max(d.lead ?? 0, 0.5) + 0.1)) && d.t > -0.5) hold = true;
+      let a = null;
+      if (d.act === 'jump' && d.t <= (d.lead ?? (d.early ? 0.45 : 0.2)) && d.t > -0.2) a = d.early ? 'hop' : 'jump';
+      if (d.act === 'duck' && d.t <= (d.long ? 0.5 : 0.18) && d.t > (d.long ? -0.5 : -0.25)) a = 'duck';
+      if (d.act === 'walk' && d.t > -0.2) {
+        if (!this.crowded(d.dir)) { if (d.lastPlan) planMove = d.dir; else c.move = d.dir; }
+        // #64: the way out is blocked (a kid ahead): duck under it or jump it instead.
+        else if (d.t <= 0.2) a = d.high ? 'duck' : 'jump';
+      }
+      if (!a) continue;
+      // #64: the last bot's plan for its own side's ball beats a dodge of a ball that comes later.
+      if (d.lastPlan) { if (d.t < planT) { plan = a; planT = d.t; } }
+      else { if (a !== 'duck' || !act) act = a; actT = Math.min(actT, d.t); }
     }
+    if (plan && planT <= actT) act = plan;
+    if (planMove && !act) c.move = planMove;
     // Playing it straight, a bot doesn't jump into the halo: it ducks instead.
-    if (act === 'jump' && this.careful && this.haloOver()) act = 'duck';
+    // (#64: not instead of the last bot's planned jump over its own side's ball: that ball is
+    // sure, the halo maybe.)
+    if (act === 'jump' && !(plan && act === plan) && this.careful && this.haloOver()) act = 'duck';
+    // #64: nor does the last one standing jump or hop into a ball of its own side's overhead.
+    const last = !k.isPlayer && g.bots.every((o) => o === k || o.ko);
+    if ((act === 'jump' || act === 'hop') && !plan && last && this.ownOver(act === 'hop')) act = 'duck';
     if ((act === 'jump' || act === 'hop') && k.alt <= 0) { c.jump = true; c.hop = act === 'hop'; }   // Pip's far-too-early panic: a short low flinch
     if (act === 'duck') c.duck = true;
     if (act || c.move || hold) { k.windup = 0; return; }
@@ -293,7 +319,7 @@ export class Bot {
       const h = g.headPos(k);
       const near = g.balls.some((b) => !b.ghost && !b.title && !b.halo && b.owner !== k && !this.decided.has(b.id) &&
         (b.x - h.x) ** 2 + (b.y - h.y) ** 2 < 49);
-      if (near && this.hopT <= 0 && k.alt <= 0 && Math.random() < pl.hop * dt * 4) {
+      if (near && this.hopT <= 0 && k.alt <= 0 && Math.random() < pl.hop * dt * 4 && !(last && this.ownOver(true))) {
         c.jump = true; c.hop = true;      // short and low: a flinch, not a jump
         this.hopT = 0.6;
         g.emit('panic', { kid: k });
@@ -345,7 +371,7 @@ export class Bot {
     if (c.move && this.crowded(c.move)) c.move = 0;
     else if (!this.primed) {
       this.primed = true;
-      if (k.alt <= 0 && Math.random() < pl.preJump) { c.jump = true; c.hop = true; }
+      if (k.alt <= 0 && Math.random() < pl.preJump && !(last && this.ownOver(true))) { c.jump = true; c.hop = true; }
     }
     k.windup = this.throwT < wind ? Math.min(1, (wind - this.throwT) / (0.8 * wind)) : 0;
 
@@ -393,13 +419,17 @@ export class Bot {
     }
   }
 
-  /** Another kid standing on our moon within KEEP_APART (surface units) ahead of us, the way dir goes. */
+  /**
+   * Another kid standing on our moon ahead of us, the way dir goes, within KEEP_APART
+   * (surface units), or within KEEP_FAR if it is the player and we are a bot (#64).
+   */
   crowded(dir) {
     const g = this.game, k = this.kid, a = g.kidAngle(k), r = g.groundR(k);
     for (const o of g.kids) {
       if (o === k || o.ko || o.bi !== k.bi) continue;
       const d = angleDelta(a, g.kidAngle(o)) * r;
-      if (Math.sign(d) === Math.sign(dir) && Math.abs(d) < KEEP_APART) return true;
+      const near = o.isPlayer && !k.isPlayer ? KEEP_FAR : KEEP_APART;
+      if (Math.sign(d) === Math.sign(dir) && Math.abs(d) < near) return true;
     }
     return false;
   }
@@ -423,6 +453,54 @@ export class Bot {
     return false;
   }
 
+  /**
+   * #64: the last bot standing's dodge of its own (or a teammate's) ball, which meets our
+   * standing hitbox hitH over the snow: a long duck if ducking clears it; else a jump timed
+   * so we are high enough when it comes (lead: s before the hit to take off; a jump takes
+   * ~1 s to its top on Big Slow, so the usual 0.2 s lead met it on the way up); and we
+   * stand still for it (hold), so it comes when and where we planned. One coming down on us
+   * (steep) is walked out from under, back the way it came, if there is time.
+   */
+  ownDodge(hitT, hitH, ball, steep) {
+    const g = this.game, k = this.kid, b = g.bodyOf(k), r = ball.r;
+    // (Crossing our axis low, it is coming down on us too: the feet, after the head.)
+    if ((steep || hitH < 1.0) && hitT > 0.3) {
+      const f = g.frame(k), along = ball.vx * f.tx + ball.vy * f.ty;
+      let dir = along > 0 ? -1 : 1;
+      if (this.crowded(dir)) dir = -dir;
+      if (!this.crowded(dir)) return { act: 'walk', dir, t: hitT, high: false, lastPlan: true, steep: true };
+    }
+    // A ball over the ducked head (1.55 + r) is ducked; anything lower is jumped (a jump's
+    // 2.1 clears up to ~1.9, so between them both just work), timed to be high enough then.
+    if (hitH > KID.duckY + KID.duckR + r + 0.02) return { act: 'duck', t: hitT, long: true, hold: true, lastPlan: true };
+    const grav = b.gm / (g.groundR(k) ** 2), v0 = g.level.jumpV * Math.sqrt((b.gm / (b.r * b.r)) / g.level.g);
+    const top = (v0 * v0) / (2 * grav), need = Math.min(0.999 * top, hitH + r + 0.02 - (KID.bodyY - KID.bodyR));
+    const up = (v0 - Math.sqrt(v0 * v0 - 2 * grav * need)) / grav, apex = v0 / grav;
+    const down = apex + Math.sqrt((2 * (top - need)) / (KID.fallMul * grav));
+    return { act: 'jump', t: hitT, lead: (up + down) / 2, hold: true, lastPlan: true, hh: hitH };
+  }
+
+  /**
+   * #64: a ball of our side's (not the halo) passes over us within `ahead` s, where a jump
+   * would meet it: the last bot standing doesn't hop or jump into it.
+   */
+  ownOver(hop = false, ahead = 1.0) {
+    const g = this.game, k = this.kid, body = g.bodyOf(k), a = g.kidAngle(k), ground = g.groundR(k);
+    // Between what clears a standing head and what a jump (a hop: a quarter as high) reaches.
+    const lo = ground + KID.headY + KID.headR + BALL_R, hi = lo + (hop ? KID.hop * KID.hop : 1) * 2.1 + 0.2;
+    const p = (this.probe2 ||= new Probe());
+    for (const b of g.balls) {
+      if (b.halo || b.ghost || b.owner.isPlayer || this.decided.get(b.id)?.lastPlan) continue;   // (one we plan for is the plan's business)
+      p.x = b.x; p.y = b.y; p.vx = b.vx; p.vy = b.vy; p.ax = b.ax; p.ay = b.ay;
+      for (let t = 0; t < ahead; t += AIM_DT * 2) {
+        probeStep(p, g.bodies, AIM_DT * 2);
+        const x = p.x - body.x, y = p.y - body.y, d = Math.hypot(x, y);
+        if (d > lo && d < hi && Math.abs(angleDelta(a + (body.spin || 0) * t, Math.atan2(y, x))) * d < 1.2) return true;
+      }
+    }
+    return false;
+  }
+
   /** Predict each ball a little ahead; decide once per ball whether we notice it. */
   scanThreats(diff) {
     const g = this.game, k = this.kid;
@@ -436,16 +514,23 @@ export class Bot {
     // The circles ride the moon's spin (Spinner carries us ~4.5 units a second).
     for (const c of circles) { c.a = Math.atan2(c.y - body.y, c.x - body.x); c.d = Math.hypot(c.x - body.x, c.y - body.y); }
     const p = (this.probe ||= new Probe());
-    const careful = this.careful;
+    // #64: the last bot standing (its knockout ends the round) watches like a careful one.
+    const last = !k.isPlayer && g.bots.every((o) => o === k || o.ko);
+    const careful = this.careful || last;
     for (const b of g.balls) {
       if (b.halo || b.ghost) continue;   // the halo hits nobody
       const seen = this.decided.get(b.id);
       // Playing it straight, a ball of ours (or a teammate's) we let go is looked at again.
-      if (seen && !(careful && seen.act === 'none' && !b.owner.isPlayer)) continue;
+      // #64: the last one standing plans its own side's balls afresh on every scan (a plan
+      // made 1.6 s ahead goes stale: bumps, the moon's spin, our own steps).
+      if (seen && !(careful && seen.act === 'none' && !b.owner.isPlayer) && !(last && !b.owner.isPlayer)) continue;
       if (b.owner === k && !b.cleared) continue;
       p.x = b.x; p.y = b.y; p.vx = b.vx; p.vy = b.vy; p.ax = b.ax; p.ay = b.ay;
       let hitT = -1, hitH = 0;
-      for (let t = 0; t < THREAT_T; t += AIM_DT) {
+      // #64: the last bot standing looks further ahead for its own side's balls (a timed jump needs it).
+      const lastOwn = last && !b.owner.isPlayer;
+      const horizon = lastOwn ? LAST_LOOK : THREAT_T;
+      for (let t = 0; t < horizon; t += AIM_DT) {
         probeStep(p, g.bodies, AIM_DT);
         if (touchingBody(g.bodies, p.x, p.y, b.r * 0.6)) break;
         for (const c of circles) {
@@ -454,7 +539,28 @@ export class Bot {
         }
         if (hitT >= 0) break;
       }
-      if (hitT < 0) continue;
+      if (hitT < 0) {
+        // A plan for a ball that no longer comes at us goes (it was bumped away, or we moved).
+        if (lastOwn && seen?.lastPlan && seen.t > 0.3) this.decided.delete(b.id);
+        continue;
+      }
+      // #64: for the last bot's plan, the ball's height where it passes over our feet (it
+      // touches the standing hitbox first at its edge, often higher or lower than that).
+      let steep = false;
+      if (lastOwn) {
+        // Coming down on us more than across (a lob): no duck or jump gets under or over it.
+        const ux = (p.x - body.x), uy = (p.y - body.y), ul = Math.hypot(ux, uy) || 1;
+        const vr = (p.vx * ux + p.vy * uy) / ul, vt = (p.vx * -uy + p.vy * ux) / ul;
+        steep = vr < 0 && -vr > Math.abs(vt);
+        // (Closest in angle to our axis, within 0.5 s of first touching the hitbox.)
+        let best = Infinity;
+        for (let t = hitT; t < hitT + 0.5; t += AIM_DT) {
+          const off = Math.abs(angleDelta(circles[0].a + spin * t, Math.atan2(p.y - body.y, p.x - body.x)));
+          if (off < best) { best = off; hitH = Math.hypot(p.x - body.x, p.y - body.y) - ground; } else break;
+          probeStep(p, g.bodies, AIM_DT);
+          if (touchingBody(g.bodies, p.x, p.y, b.r * 0.6)) break;
+        }
+      }
       // Reaction: better bots notice more often. Own returning balls are noticed less
       // (they come from behind), which is where the funny self-hits come from.
       const own = b.owner === k;
@@ -466,12 +572,14 @@ export class Bot {
       let p0 = ring ? RING_NOTICE
         : Math.min(0.97, Math.max(0.1, (own ? 0.3 * pl.noticeOwn : NOTICE[0]) + (NOTICE[1] - NOTICE[0]) * diff + pl.notice - crowd));
       // Playing it straight (#58), a bot watches its own balls (and its teammates') come back.
-      if ((own || !b.owner.isPlayer) && this.careful) p0 = Math.max(p0, OWN_CAREFUL);
+      if ((own || !b.owner.isPlayer) && last) p0 = Math.max(p0, LAST_OWN);
+      else if ((own || !b.owner.isPlayer) && this.careful) p0 = Math.max(p0, OWN_CAREFUL);
       // ...and the player's same throw again is no surprise.
       else if (b.owner.isPlayer && !k.isPlayer) p0 = Math.max(p0, SPAM_NOTICE * this.spamRead);
       if (Math.random() > p0) { this.decided.set(b.id, { act: 'none', t: hitT }); continue; }
       let act;
-      if (ring && hitH > KID.duckY + KID.duckR + b.r) {
+      if (lastOwn) act = this.ownDodge(hitT, hitH, b, steep);
+      else if (ring && hitH > KID.duckY + KID.duckR + b.r) {
         // A ring ball back round at head height: duck under it, early and for long, as we
         // may be walking into it (and stand still for it: see update).
         act = { act: 'duck', t: hitT, long: true, ring: true };
@@ -488,7 +596,8 @@ export class Bot {
         // Plenty of time: walk out of the way, away from where it comes from.
         const f = g.frame(k);
         const along = b.vx * f.tx + b.vy * f.ty;
-        act = { act: 'walk', dir: along > 0 ? 1 : -1, t: hitT };
+        // (If the way is blocked, update falls back to a duck or a jump: `high`, #64.)
+        act = { act: 'walk', dir: along > 0 ? 1 : -1, t: hitT, high: hitH > KID.duckY + KID.duckR + b.r - 0.05 };
       } else if (hitH > KID.duckY + KID.duckR + b.r - 0.05) {
         act = { act: 'duck', t: hitT };
       } else {

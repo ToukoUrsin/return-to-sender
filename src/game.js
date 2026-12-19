@@ -27,6 +27,8 @@ export const KID = {
   playerCd: 0.8,
 };
 export const MAX_IN_AIR = 2;
+// #64: a knockout within this many s of a bump is the knocking ball's doing (the point's cause).
+export const KNOCK_CREDIT = 1.0;
 // Two of the player's throws are "the same throw" (#58: one tester won by repeating a drag)
 // within this many degrees, this share of speed, and this far round the moon (rad).
 export const REPEAT = { deg: 6, speed: 0.06, at: 0.15 };
@@ -1004,6 +1006,9 @@ export class Game {
     const push = (a.r + c.r - d) / 2 + 1e-3;
     a.x += nx * push; a.y += ny * push;
     c.x -= nx * push; c.y -= ny * push;
+    // #64: who knocked whom, for the point's cause if it hits someone soon after (onHit).
+    a.knock = { t: this.time, halo: !!(c.halo || c.carried), player: !!c.owner?.isPlayer };
+    c.knock = { t: this.time, halo: !!(a.halo || a.carried), player: !!a.owner?.isPlayer };
     for (const b of [a, c]) {
       gravity(this.bodies, b.x, b.y, b);      // verlet needs the acceleration at the new spot
       const k = this.classify(b.x, b.y, b.vx, b.vy);
@@ -1067,8 +1072,13 @@ export class Game {
       if (kid.isPlayer && trick === 'DOUBLE RETURN') this.stats.doubleReturns++;
       if (!kid.isPlayer && self) this.stats.botReturns++;
     }
-    // The point's cause (#64): a halo drop, a ball from the knocked-out kid's own side, or a hit.
-    const cause = drop ? 'halo' : ball.owner.isPlayer === kid.isPlayer ? 'own' : 'hits';
+    // The point's cause (#64): a halo drop, a ball from the knocked-out kid's own side, or a
+    // hit. A ball carried over from an earlier round has been in the halo: its hit is the
+    // halo's. A ball another one knocked into the kid within KNOCK_CREDIT s is put down to the
+    // knocker: a halo or carried ball (the halo), or that ball's side.
+    const kn = ball.knock && this.time - ball.knock.t < KNOCK_CREDIT ? ball.knock : null;
+    const side = kn ? kn.player : ball.owner.isPlayer;
+    const cause = drop || ball.carried || kn?.halo ? 'halo' : side === kid.isPlayer ? 'own' : 'hits';
     if (kid.isPlayer) this.endRound(false, trick, cause);
     else if (this.bots.every((b) => b.ko)) this.endRound(true, trick, cause);
   }

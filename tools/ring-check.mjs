@@ -28,7 +28,10 @@ import { Novice } from './novice.mjs';
 import { pathToFileURL } from 'url';
 
 const args = process.argv.slice(2);
-const N = Number(args.find((a) => /^\d+$/.test(a)) || 20);
+// #64: 60 novice duels per moon (was 20). Double Moon's halo at round 2's start has a median
+// of exactly 3 (its target) over 100 duels, with or without #64's bots: 20 or 40 duels gave
+// 2.5 or 3 by the luck of the sample.
+const N = Number(args.find((a) => /^\d+$/.test(a)) || 60);
 const WHY = args.includes('--why');
 const DT = 1 / 60;
 /** Median halo after two rounds, per moon (the issue's targets). */
