@@ -3,6 +3,7 @@ import * as THREE from '../vendor/three/three.module.js';
 import { KID } from './game.js';
 import { addRim, mat, buildKid, KID_STYLES, buildSnowman, buildPine, buildFlag, buildIgloo, buildPlanet, buildTitle } from './models.js';
 import { surfaceR } from './physics.js';
+import { CREW } from './crew.js';
 
 const ICE = new THREE.Color(0x8fd8ff);
 const WHITE = new THREE.Color(0xffffff);
@@ -760,7 +761,7 @@ export class Renderer {
     for (const k of game.kids) {
       let m = this.kidMeshes.get(k.id);
       if (!m) {
-        m = buildKid(k.isPlayer ? KID_STYLES.player : KID_STYLES.bot);
+        m = buildKid(k.isPlayer ? KID_STYLES.player : CREW[k.persona]?.style ?? KID_STYLES.bot);
         m.userData.lastTheta = k.theta;
         m.userData.stepDist = 0;
         m.userData.stepSide = 1;
@@ -894,6 +895,27 @@ export class Renderer {
 
   // ------------------------------------------------------------------ balls
 
+  /** Trail colour of a thrower: red for you, each bot its own (crew.js). Cached. */
+  trailColor(kid) {
+    if (kid.isPlayer || !kid.persona) return TRAIL_COLOR[kid.isPlayer ? 'player' : 'bot'];
+    this.crewTrail ||= {};
+    return (this.crewTrail[kid.persona] ||= new THREE.Color(CREW[kid.persona]?.trail ?? 0x5cc2ff));
+  }
+
+  /**
+   * Screen pixels of the point just above a kid (straight up the screen from the top of
+   * their hat, or their feet when upside down): where a speech bubble's tail points.
+   */
+  kidTopScreen(game, k) {
+    const feet = game.feetPos(k);
+    const ux = Math.cos(this.roll), uy = Math.sin(this.roll);
+    const tall = KID_TOP * this.kidScale();
+    const hx = feet.x + Math.cos(feet.a) * tall, hy = feet.y + Math.sin(feet.a) * tall;
+    const [bx, by] = hx * ux + hy * uy >= feet.x * ux + feet.y * uy ? [hx, hy] : [feet.x, feet.y];
+    const v = (this.tmpV ||= new THREE.Vector3()).set(bx + ux * 0.4, by + uy * 0.4, 0).project(this.camera);
+    return { x: (v.x + 1) / 2 * this.w, y: (1 - v.y) / 2 * this.h };
+  }
+
   syncBalls(game) {
     const alive = new Set();
     for (const b of game.balls) {
@@ -930,7 +952,7 @@ export class Renderer {
       h.copyWithin(2, 0, h.length - 2);
       h[0] = b.x; h[1] = b.y;
       const tp = m.trail.geometry.attributes.position, tc = m.trail.geometry.attributes.color;
-      const c = b.ghost ? GHOST_COLOR : TRAIL_COLOR[who];
+      const c = b.ghost ? GHOST_COLOR : this.trailColor(b.owner);
       const glow = b.ghost ? (b.title ? 0.45 : 0.75) : b.outcome === 'orbit' ? 0.8 : 0.6;
       // Ghost trails fade in over their first second, and out at the end of their life.
       const life = b.ghost ? Math.min(1, b.age / 0.6, Number.isFinite(b.life) ? (b.life - b.age) / 1.2 : 1) : 1;
@@ -1152,6 +1174,10 @@ export class Renderer {
             const pa2 = body.peak.angle + body.rot, pr = body.r + body.peak.h + kidM;
             add(body.x + Math.cos(pa2) * pr, body.y + Math.sin(pa2) * pr);
           }
+        }
+        // A kid flying higher than any jump (off the summit, over the slopes) stays in.
+        for (const k of game.kids) {
+          if (k.alt > 2.2) { const q = game.kidPoint(k, KID_TOP * this.kidScale() + 0.3); add(q.x, q.y); }
         }
         if (this.wideness() > 0) {
           const m = this.markerPos(game, rollTarget, 0.12);    // at the top of its bob

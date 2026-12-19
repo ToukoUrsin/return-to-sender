@@ -8,6 +8,7 @@ import {
   classifyKepler, orbitBand, simulate, keplerPeriod, keplerApsides,
 } from './physics.js';
 import { LEVELS, HAND } from './levels.js';
+import { CREW } from './crew.js';
 
 const TAU = Math.PI * 2;
 
@@ -84,9 +85,12 @@ export class Game {
     this.title = !!opts.title;
 
     this.kids = [];
+    let nb = 0;
     for (const s of L.spawns) {
       if (this.title && s.role !== 'player') continue;
-      const k = makeKid({ name: s.role, isPlayer: s.role === 'player', body: s.body });
+      const persona = s.role === 'bot' ? L.crew?.[nb++] ?? null : null;
+      const k = makeKid({ name: persona ? CREW[persona].name : s.role, isPlayer: s.role === 'player', body: s.body });
+      k.persona = persona;
       k.spawn = s;
       this.kids.push(k);
     }

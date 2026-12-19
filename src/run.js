@@ -1,6 +1,7 @@
 // A run: title -> five moons (a best-of-3 duel each, results card between) -> finish.
 // Pure logic: no DOM, no three.js. `storage` is localStorage or any { getItem, setItem }.
 import { Game } from './game.js';
+import { crewOfLevel } from './crew.js';
 import { Bot } from './bots.js';
 import { LEVELS } from './levels.js';
 
@@ -111,7 +112,7 @@ export class Run {
       if (e.type === 'returnToSender' && e.intro) { this.introDone = true; this.save(INTRO_KEY, true); }
       if (e.type === 'duelEnd' && this.state === 'moon') {
         const L = LEVELS[this.moonIndex];
-        const r = { index: this.moonIndex, name: L.name, won: e.won, score: e.score, stats: e.stats, multiBody: L.bodies.length > 1 };
+        const r = { index: this.moonIndex, name: L.name, won: e.won, score: e.score, stats: e.stats, multiBody: L.bodies.length > 1, crew: crewOfLevel(L) };
         this.results.push(r);
         this.state = 'results';
         this.emit('results', { result: r, last: this.moonIndex === LEVELS.length - 1, totals: this.totals() });

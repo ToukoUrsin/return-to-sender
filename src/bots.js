@@ -1,6 +1,7 @@
 // Bot brains. Pure logic on top of Game; runs under node.
 import { makeParticle, verlet, touchingBody, angleDelta, BALL_R } from './physics.js';
 import { KID } from './game.js';
+import { playOf } from './crew.js';
 
 const AIM_DT = 1 / 120;
 const AIM_T = 3.0;
@@ -22,7 +23,11 @@ export class Bot {
     this.scanT = 0;
     this.decided = new Map();   // ball id -> { act: 'jump'|'duck'|'none', at: hit time }
     this.duckT = 0;
+    this.hopT = 0;
   }
+
+  /** This bot's play style (crew.js): how it throws, dodges and fidgets. */
+  get play() { return playOf(this.kid); }
 
   /** The target kid (a kid, or a function returning one). */
   get tgt() { return typeof this.target === 'function' ? this.target() : this.target; }
@@ -34,6 +39,8 @@ export class Bot {
     this.throwT = 2.0 + Math.random() * 0.6 + this.index * 1.3;
     this.throws = 0;
     this.lobs = this.game.round === 1 ? (this.game.level.lobs ?? 1) : 0;
+    // A bot that doesn't lob gives the breather as time instead: ~1.6 s per lob.
+    if (!this.play.lobs) { this.throwT += 1.6 * this.lobs; this.lobs = 0; }
     this.kid.windup = 0;
     this.decided.clear();
     this.duckT = 0;
@@ -56,7 +63,7 @@ export class Bot {
     for (const [id, d] of this.decided) {
       d.t -= dt;
       if (d.t < -1) { this.decided.delete(id); continue; }
-      if (d.act === 'jump' && d.t <= 0.2 && d.t > -0.2) act = 'jump';
+      if (d.act === 'jump' && d.t <= (d.early ? 0.45 : 0.2) && d.t > -0.2) act = 'jump';
       if (d.act === 'duck' && d.t <= 0.18 && d.t > -0.25) act = act || 'duck';
       if (d.act === 'walk' && d.t > -0.2) { c.move = d.dir; }
     }
@@ -64,11 +71,24 @@ export class Bot {
     if (act === 'duck') c.duck = true;
     if (act || c.move) { k.windup = 0; return; }
 
+    // --- Nerves (Pip): little hops whenever a ball is close, and a yelp now and then.
+    const pl = this.play;
+    if (pl.hop > 0) {
+      this.hopT -= dt;
+      const h = g.headPos(k);
+      const near = g.balls.some((b) => !b.ghost && !b.title && b.owner !== k && Math.hypot(b.x - h.x, b.y - h.y) < 7);
+      if (near && this.hopT <= 0 && k.alt <= 0 && Math.random() < pl.hop * dt * 4) {
+        c.jump = true;
+        this.hopT = 0.6;
+        g.emit('panic', { kid: k });
+      }
+    }
+
     // --- Wander. On a mountain moon, head for the summit: it's the hill to hold.
     this.walkT -= dt;
     const peak = g.bodyOf(k).peak;
     if (this.walkT <= 0) {
-      this.walkDir = Math.random() < 0.45 ? 0 : (Math.random() < 0.5 ? -1 : 1);
+      this.walkDir = Math.random() < pl.still ? 0 : (Math.random() < 0.5 ? -1 : 1);
       if (peak && Math.random() < 0.35 + 0.4 * diff) {
         const toPeak = angleDelta(g.kidAngle(k), peak.angle + g.bodyOf(k).rot);
         this.walkDir = Math.abs(toPeak) < 0.06 ? 0 : Math.sign(toPeak);
@@ -82,7 +102,9 @@ export class Bot {
 
     // --- Throw (stand still for a beat first). Aiming runs a few ms per frame.
     if (this.throwT <= 0 && k.alt <= 0 && Math.abs(k.vTheta) < 0.05 && g.canThrow(k)) {
-      if (!this.aimJob) this.aimJob = this.aim(diff, this.throws < this.lobs);
+      // Round 1's first two throws are warm-ups: easy to see, loose on purpose.
+      const warmup = g.round === 1 && this.throws < 2;
+      if (!this.aimJob) this.aimJob = this.aim(diff, this.throws < this.lobs, warmup);
       const until = performance.now() + 2.5;
       let r;
       do r = this.aimJob.next(); while (!r.done && performance.now() < until);
@@ -91,7 +113,7 @@ export class Bot {
         if (r.value) g.throwBall(k, r.value.dx, r.value.dy, r.value.speed);
         this.throws++;
         k.windup = 0;
-        this.throwT = 3.0 - 1.5 * diff + Math.random() * 0.9;
+        this.throwT = (3.0 - 1.5 * diff + Math.random() * 0.9) * pl.gap;
       }
     }
   }
@@ -119,10 +141,14 @@ export class Bot {
       // Reaction: better bots notice more often. Own returning balls are noticed less
       // (they come from behind), which is where the funny self-hits come from.
       const own = b.owner === k;
-      const p0 = (own ? 0.3 : 0.45) + 0.45 * diff;
+      const pl = this.play;
+      const p0 = Math.min(0.97, (own ? 0.3 * pl.noticeOwn : 0.45) + 0.45 * diff + pl.notice);
       if (Math.random() > p0) { this.decided.set(b.id, { act: 'none', t: hitT }); continue; }
       let act;
-      if (hitT > 0.55) {
+      if (pl.dodge === 'jump') {
+        // Pip always jumps, whatever the height, and half the time far too early.
+        act = { act: 'jump', t: hitT, early: Math.random() < 0.5 };
+      } else if (hitT > 0.55 && pl.dodge !== 'duck') {
         // Plenty of time: walk out of the way, away from where it comes from.
         const f = g.frame(k);
         const along = b.vx * f.tx + b.vy * f.ty;
@@ -140,7 +166,7 @@ export class Bot {
    * Simulate candidate throws; pick the one that best meets the target's predicted head.
    * A generator: yields after every candidate so the work can be spread over frames.
    */
-  *aim(diff, lob = false) {
+  *aim(diff, lob = false, warmup = false) {
     const g = this.game, k = this.kid, tgt = this.tgt;
     if (!tgt || tgt.ko) return null;
     const rel = g.release(k);
@@ -153,16 +179,18 @@ export class Bot {
     // Sometimes go for a long flight (Around the World); those can come back on us.
     // On a summit, the long flat throw is the whole point.
     const onSummit = body.peak && Math.abs(angleDelta(g.kidAngle(k), body.peak.angle + body.rot)) < 0.12;
-    const showOff = !lob && Math.random() < (onSummit ? 0.6 : 0.3);
+    const pl = this.play;
+    const showOff = !lob && Math.random() < (onSummit ? Math.max(0.6, pl.showOff + 0.3) : pl.showOff);
     const maxT = showOff ? 6.5 : AIM_T;
     let best = null;
     for (const side of [-1, 1]) {
-      for (let deg = lob ? 45 : -4; deg <= 76; deg += showOff ? 3 : lob ? 4 : 7) {
+      const deg0 = lob ? 45 : showOff ? -4 : pl.minDeg, deg1 = lob ? 76 : pl.maxDeg;
+      for (let deg = deg0; deg <= deg1; deg += showOff ? 3 : lob ? 4 : 7) {
         if (showOff && deg > 14) break;
         const a = (deg * Math.PI) / 180;
         const dx = f.tx * side * Math.cos(a) + f.ux * Math.sin(a);
         const dy = f.ty * side * Math.cos(a) + f.uy * Math.sin(a);
-        const v0 = showOff ? vc * 0.98 : vc * 0.45;
+        const v0 = showOff ? vc * 0.98 : vc * pl.vMin;
         for (let v = v0; v <= vc * vTop; v += vc * (showOff ? 0.03 : 0.08)) {
           const p = makeParticle(rel.x, rel.y, rel.vx + dx * v, rel.vy + dy * v, g.bodies);
           let minD = Infinity, minT = 0, selfRisk = false, cleared = false;
@@ -186,7 +214,7 @@ export class Bot {
       }
     }
     if (!best) return null;
-    const err = 1 - diff;
+    const err = (1 - diff) * pl.aimErr * (warmup ? 2.2 : 1);
     const a = ((best.deg + gauss() * (1.5 + 6 * err)) * Math.PI) / 180;
     const v = best.v * (1 + gauss() * (0.015 + 0.05 * err));
     return {
