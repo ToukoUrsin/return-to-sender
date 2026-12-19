@@ -35,6 +35,9 @@ const BANK_MARGIN = 3.5;        // passing this close to another moon counts as 
 
 let nextId = 1;
 
+/** Distance without Math.hypot (which boxes its result in hot loops). */
+const dist = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); };
+
 function makeKid(opts) {
   return {
     id: nextId++,
@@ -140,12 +143,14 @@ export class Game {
 
   headPos(k) { return this.kidPoint(k, k.duck ? KID.duckY : KID.headY); }
 
-  /** Head position `t` seconds ahead if the kid keeps walking (bots aim at this). */
-  predictHead(k, t, lead = 0.7) {
+  /** Where kid k's head will be in t seconds if they keep going. `out` is reused if given. */
+  predictHead(k, t, lead = 0.7, out = { x: 0, y: 0 }) {
     const b = this.bodyOf(k);
     const a = this.kidAngle(k) + (k.vTheta + b.spin) * t * lead;
     const r = surfaceR(b, a) + KID.headY;
-    return { x: b.x + Math.cos(a) * r, y: b.y + Math.sin(a) * r };
+    out.x = b.x + Math.cos(a) * r;
+    out.y = b.y + Math.sin(a) * r;
+    return out;
   }
 
   /** Release point and inherited velocity for a throw by kid k. */
@@ -480,20 +485,20 @@ export class Game {
         }
         if (!b.cleared) {
           const h = this.headPos(b.owner);
-          if (Math.hypot(b.x - h.x, b.y - h.y) > CLEAR_DIST) b.cleared = true;
+          if (dist(b.x, b.y, h.x, h.y) > CLEAR_DIST) b.cleared = true;
         }
         // A pass close by a moon other than the thrower's own is a bank shot.
         if (!b.banked && bodies.length > 1) {
           for (const o of bodies) {
             if (o === this.bodyOf(b.owner)) continue;
-            if (Math.hypot(b.x - o.x, b.y - o.y) < o.r + BANK_MARGIN) b.banked = true;
+            if (dist(b.x, b.y, o.x, o.y) < o.r + BANK_MARGIN) b.banked = true;
           }
         }
       }
       // Ground.
       const body = touchingBody(bodies, b.x, b.y, b.r * 0.6);
       if (body) {
-        const d = Math.hypot(b.x - body.x, b.y - body.y);
+        const d = dist(b.x, b.y, body.x, body.y);
         const nx = (b.x - body.x) / d, ny = (b.y - body.y) / d;
         const sr = surfaceR(body, Math.atan2(ny, nx));
         this.emit('splat', {
@@ -503,7 +508,7 @@ export class Game {
         this.removeBall(b, 'land');
         continue;
       }
-      if (Math.hypot(b.x - C.x, b.y - C.y) > ESCAPE_R) { this.removeBall(b, 'escape'); continue; }
+      if (dist(b.x, b.y, C.x, C.y) > ESCAPE_R) { this.removeBall(b, 'escape'); continue; }
       if (!b.ghost && this.hitKids(b)) continue;
     }
     // Ball vs ball (ghosts pass through everything).

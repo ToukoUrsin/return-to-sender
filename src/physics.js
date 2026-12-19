@@ -188,7 +188,8 @@ export function simulate(x, y, vx, vy, bodies, opts = {}) {
     const ang = Math.atan2(p.y - center.y, p.x - center.x);
     swept += angleDelta(prevAng, ang);
     prevAng = ang;
-    const r = Math.hypot(p.x - center.x, p.y - center.y);
+    const cx = p.x - center.x, cy = p.y - center.y;
+    const r = Math.sqrt(cx * cx + cy * cy);   // not Math.hypot: this loop runs every frame while aiming
     if (r > maxR) maxR = r;
     if (t <= pointsT && i % every === 0) points.push(p.x, p.y);
     if (touchingBody(bodies, p.x, p.y, ballR)) { outcome = 'land'; points.push(p.x, p.y); break; }
