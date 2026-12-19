@@ -5,7 +5,7 @@
 // A duel is best of 3 rounds: you against every bot on the moon.
 import {
   DT, BALL_R, ESCAPE_R, makeParticle, verlet, touchingBody, angleDelta, surfaceR, isKeplerian,
-  classifyKepler, orbitBand, simulate, keplerPeriod, keplerApsides,
+  classifyKepler, orbitBand, simulate, keplerPeriod, keplerApsides, gravity,
 } from './physics.js';
 import { LEVELS, HAND } from './levels.js';
 import { CREW } from './crew.js';
@@ -26,12 +26,25 @@ export const ROUND_TIME = 60;
 export const WINS_NEEDED = 2;   // best of 3
 const MAX_ROUNDS = 5;           // time-outs don't loop forever
 const MAX_BALLS = 32;
-const SHRINK_AFTER_LAPS = 2;
+export const MAX_RING = 12;     // at most this many balls in orbit; the oldest puffs away
+export const RING_GRACE = 1.5;  // s after GO in which carried-over balls can't hit anyone
+// The halo: balls still in orbit when a round ends rise, during the next round's banner, into
+// a lane above every head (around the whole system), and each round's survivors stack a
+// little higher. Up there they are harmless until a bump knocks one down.
+const HALO_CLEAR = 3.35 + 0.6;  // lane base above the highest ground: kid height + a margin
+const HALO_STEP = 0.75;         // each round's survivors this much higher
+const HALO_STAGGER = 0.3;       // alternate balls within a round's lane, so they don't overlap
+const HALO_RISE = 1.2;          // s: the climb (inside the 1.3 s round banner)
+const SHRINK_AFTER_LAPS = 4;
 const SHRINK_RATE = 0.03;       // radius units per second once old
 const MIN_BALL_R = 0.1;
 const CLEAR_DIST = 2.2;         // a ball can't hit its thrower until it has been this far away
 const CARD_TIME = 2.8;
 const BANK_MARGIN = 3.5;        // passing this close to another moon counts as a bank
+// Two touching balls only destroy each other when they meet head-on: relative speed above
+// this fraction of their mean speed (for equal speeds, paths more than ~60 deg apart).
+// Slower meetings (balls in the same lane) bump and fly on, so a ring can form.
+const HEAD_ON = 1.0;
 
 let nextId = 1;
 
@@ -82,7 +95,9 @@ export class Game {
     this.acc = 0;
     this.round = 0;
     this.score = { player: 0, bot: 0 };
-    this.stats = { hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0, throws: 0 };
+    this.stats = { hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0, throws: 0, ring: 0 };
+    this.haloTier = 0;
+    this.graceT = 0;
     this.roundT = ROUND_TIME;
     this.stateT = 0;
     this.title = !!opts.title;
@@ -258,6 +273,7 @@ export class Game {
   /** The moon's name card, with its demo throw. */
   startCard() {
     this.clearBalls();
+    this.haloTier = 0;
     this.resetKids();
     for (const k of this.kids) k.locked = true;
     this.timeScale = this.targetScale = 1;
@@ -293,9 +309,95 @@ export class Game {
     return ball;
   }
 
+  /** Balls in orbit right now: the ring (ghosts don't count). */
+  ringCount() {
+    let n = 0;
+    for (const b of this.balls) if (!b.ghost && b.outcome === 'orbit') n++;
+    return n;
+  }
+
+  /** Puffs away the oldest orbiting balls until at most `max` are left. */
+  capRing(max = MAX_RING) {
+    let n = this.ringCount();
+    for (let i = 0; n > max && i < this.balls.length; i++) {
+      const b = this.balls[i];
+      if (b.ghost || b.outcome !== 'orbit') continue;
+      this.emit('puff', { x: b.x, y: b.y, size: 0.8 });
+      this.removeBall(b, 'cap');
+      i--; n--;
+    }
+  }
+
+  /** Halo lane radius for tier `tier` around the lap centre: above every head on every moon. */
+  haloLane(tier) {
+    const C = this.lapCenter;
+    let top = 0;
+    for (const b of this.bodies) top = Math.max(top, Math.hypot(b.x - C.x, b.y - C.y) + b.r + (b.peak ? b.peak.h : 0));
+    return top + HALO_CLEAR + tier * HALO_STEP;
+  }
+
+  /** Balls in the halo right now. */
+  haloCount() {
+    let n = 0;
+    for (const b of this.balls) if (b.halo && !b.ghost) n++;
+    return n;
+  }
+
+  /**
+   * Every ball in orbit that isn't in the halo yet starts rising into this round's lane,
+   * one step above the last round's. Emits 'halo' with the count that rose.
+   */
+  liftRing() {
+    const C = this.lapCenter, gm = this.bodies.reduce((a, b) => a + b.gm, 0);
+    const base = this.haloLane(this.haloTier);
+    let j = 0;
+    for (const b of this.balls) {
+      if (b.ghost || b.halo || b.outcome !== 'orbit') continue;
+      const dx = b.x - C.x, dy = b.y - C.y;
+      const dir = dx * b.vy - dy * b.vx >= 0 ? 1 : -1;
+      b.halo = { r0: Math.hypot(dx, dy), r: base + (j++ % 2) * HALO_STAGGER, a: Math.atan2(dy, dx), t: 0, dir, gm };
+      b.carried = true; b.cleared = true;
+    }
+    if (j) { this.haloTier++; this.emit('halo', { rose: j, count: this.haloCount() }); }
+    return j;
+  }
+
+  /** A halo ball's kinematic step: ease up (or down) into its lane while circling the centre. */
+  stepHalo(b, dt) {
+    const h = b.halo, C = this.lapCenter;
+    h.t += dt;
+    const u = Math.min(1, h.t / HALO_RISE), e = u * u * (3 - 2 * u);
+    const r = h.r0 + (h.r - h.r0) * e;
+    const w = h.dir * Math.sqrt(h.gm / (r * r * r));    // circular angular speed at this radius
+    h.a += w * dt;
+    const c = Math.cos(h.a), s = Math.sin(h.a);
+    b.x = C.x + c * r; b.y = C.y + s * r;
+    b.vx = -s * w * r; b.vy = c * w * r;
+    b.apo = r;
+  }
+
+  /** A bump knocks a ball out of the halo: from here on it flies (and can hit) like any other. */
+  knockDown(b) {
+    b.halo = null;
+    gravity(this.bodies, b.x, b.y, b);        // the climb was scripted: verlet needs a fresh one
+    const k = this.classify(b.x, b.y, b.vx, b.vy);
+    b.outcome = k.outcome; b.apo = k.apo;
+    this.emit('knockDown', { ball: b, x: b.x, y: b.y });
+  }
+
+  /**
+   * Balls still in orbit stay up into the next round of the same duel and rise into the
+   * halo; anything else still flying is cleared. Carried balls can't hit anyone until
+   * RING_GRACE s after GO.
+   */
   startRound() {
     this.round++;
-    this.clearBalls(true);
+    for (const b of this.balls.slice()) {
+      if (b.ghost) continue;
+      if (b.outcome !== 'orbit') this.removeBall(b, 'clear');
+    }
+    this.liftRing();
+    this.graceT = 0;              // starts at GO (see update)
     this.resetKids(0.25);
     this.roundT = ROUND_TIME;
     this.timeScale = this.targetScale = 1;
@@ -317,6 +419,8 @@ export class Game {
     const s = this.score;
     if (s.player >= WINS_NEEDED || s.bot >= WINS_NEEDED || this.round >= MAX_ROUNDS) {
       this.setState('done');
+      this.liftRing();
+      this.stats.ring = this.ringCount();
       this.emit('duelEnd', { won: s.player > s.bot, score: { ...s }, stats: { ...this.stats } });
     } else {
       this.startRound();
@@ -347,6 +451,7 @@ export class Game {
       outcome, apo, banked: false,
     };
     this.balls.push(ball);
+    if (outcome === 'orbit') this.capRing();
     const live = this.balls.filter((b) => !b.ghost);
     if (live.length > MAX_BALLS) this.removeBall(live[0], 'cap');
     k.cooldown = KID.throwCd;
@@ -469,7 +574,8 @@ export class Game {
       const b = this.balls[i];
       if (!b) continue;
       if (b.delay > 0) { b.delay -= dt; continue; }
-      verlet(b, bodies, dt);
+      if (b.halo) this.stepHalo(b, dt);
+      else verlet(b, bodies, dt);
       b.age += dt;
       const ang = Math.atan2(b.y - C.y, b.x - C.x);
       b.swept += angleDelta(b.prevAng, ang);
@@ -477,6 +583,8 @@ export class Game {
       if (this.intro.ball === b && b.age % (1 / 30) < dt) this.intro.path.push(b.x, b.y);
       if (b.ghost) {
         if (b.age > b.life) { this.emit('puff', { x: b.x, y: b.y, size: 0.6 }); this.removeBall(b, 'ghost'); continue; }
+      } else if (b.halo) {
+        continue;                 // up in the lane: no shrinking, no ground, no hits
       } else {
         const laps = Math.max(Math.abs(b.swept) / TAU, b.age / (this.level.lap * 1.2));
         if (laps > SHRINK_AFTER_LAPS) {
@@ -518,18 +626,54 @@ export class Game {
         if (a.ghost || c.ghost || a.age < 0.12 || c.age < 0.12) continue;
         const rr = a.r + c.r;
         const dx = a.x - c.x, dy = a.y - c.y;
-        if (dx * dx + dy * dy < rr * rr) {
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= rr * rr) continue;
+        if (a.halo && c.halo) continue;          // the lanes circle together
+        if (a.halo || c.halo) {                  // a knock from below: no puff, it falls
+          if (a.halo) this.knockDown(a);
+          if (c.halo) this.knockDown(c);
+          this.bump(a, c, dx, dy, d2);
+          continue;
+        }
+        const rvx = a.vx - c.vx, rvy = a.vy - c.vy;
+        const rel = Math.sqrt(rvx * rvx + rvy * rvy);
+        const mean = (Math.sqrt(a.vx * a.vx + a.vy * a.vy) + Math.sqrt(c.vx * c.vx + c.vy * c.vy)) / 2;
+        if (rel > HEAD_ON * mean) {
           this.emit('puff', { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2, size: 1.3, collide: true });
           this.removeBall(c, 'collide');
           this.removeBall(a, 'collide');
           i--;
           break;
         }
+        this.bump(a, c, dx, dy, d2);
       }
     }
   }
 
+  /**
+   * A grazing touch: equal snowballs swap their velocity along the line between them (an
+   * elastic bump), are pushed apart, and fly on. Outcomes are re-read from the new paths.
+   */
+  bump(a, c, dx, dy, d2) {
+    const d = Math.sqrt(d2) || 1e-6, nx = dx / d, ny = dy / d;
+    const vn = (a.vx - c.vx) * nx + (a.vy - c.vy) * ny;
+    if (vn >= 0) return;          // already moving apart
+    a.vx -= vn * nx; a.vy -= vn * ny;
+    c.vx += vn * nx; c.vy += vn * ny;
+    const push = (a.r + c.r - d) / 2 + 1e-3;
+    a.x += nx * push; a.y += ny * push;
+    c.x -= nx * push; c.y -= ny * push;
+    for (const b of [a, c]) {
+      gravity(this.bodies, b.x, b.y, b);      // verlet needs the acceleration at the new spot
+      const k = this.classify(b.x, b.y, b.vx, b.vy);
+      b.outcome = k.outcome; b.apo = k.apo;
+    }
+    this.emit('bump', { a, c, x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 });
+  }
+
   hitKids(b) {
+    if (b.halo || (b.carried && (this.state === 'roundStart' || this.graceT > 0))) return false;
+    if (this.state === 'roundEnd' || this.state === 'done') return false;   // decided: no more knockouts
     for (const k of this.kids) {
       if (k.ko || k.ghost) continue;
       if (k === b.owner && !b.cleared) continue;
@@ -600,7 +744,7 @@ export class Game {
         if (this.stateT <= 0) this.startRound();
         break;
       case 'roundStart':
-        if (this.stateT <= 0) this.setState('play');
+        if (this.stateT <= 0) { this.setState('play'); this.graceT = RING_GRACE; }
         break;
       case 'play':
         this.roundT -= realDt * this.timeScale;
@@ -614,6 +758,7 @@ export class Game {
         break;
     }
 
+    if (this.graceT > 0) this.graceT -= realDt * this.timeScale;
     this.acc += realDt * this.timeScale;
     let n = 0;
     while (this.acc >= DT && n < 60) {

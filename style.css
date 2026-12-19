@@ -42,6 +42,10 @@ html, body {
 #score .dot { width: .6em; height: .6em; border-radius: 50%; display: inline-block; }
 #score .dot.red { background: var(--red); }
 #score .dot.blue { background: var(--blue); }
+/* The ring readout: snowballs in orbit, faint, so the build-up gets noticed. */
+#score .ring { display: none; align-items: center; gap: .25em; margin-left: .5em; font-size: .62em; opacity: .55; font-weight: 700; }
+#score .ring.on { display: inline-flex; }
+#score .ring-o { width: .85em; height: .85em; border-radius: 50%; border: .16em solid #dff4ff; box-sizing: border-box; }
 
 #timer {
   position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + clamp(26px, 4.6vmin, 42px)); left: 50%;

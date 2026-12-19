@@ -1474,6 +1474,15 @@ export class Renderer {
         const wr = Math.min(cap, this.lastWideR || span + 3.8);
         for (let i = 0; i < 12; i++) { const q = (i / 12) * Math.PI * 2; add(C.x + Math.cos(q) * wr, C.y + Math.sin(q) * wr); }
       }
+      // The duel is over: pull back to show the halo the fight built, whole (no portrait cap).
+      if (game.state === 'done') {
+        let hr = 0;
+        for (const b of game.balls) if (b.halo) hr = Math.max(hr, b.halo.r);
+        if (hr > 0) {
+          for (let i = 0; i < 16; i++) { const q = (i / 16) * Math.PI * 2; add(C.x + Math.cos(q) * (hr + 1.2), C.y + Math.sin(q) * (hr + 1.2)); }
+          rate = 2.4;
+        }
+      }
     }
 
     // Bounding box in screen axes.

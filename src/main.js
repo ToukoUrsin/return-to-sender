@@ -191,6 +191,9 @@ function handle(e) {
       renderer.splat(e, game);
       if (!e.ghost) sound.splat(Math.min(1, e.size));
       break;
+    case 'knockDown':
+      renderer.puff(e.x, e.y, 6, 1.2);
+      break;
     case 'puff':
       renderer.puff(e.x, e.y, e.collide ? 22 : 8, e.collide ? 4 : 1.5);
       if (e.collide) sound.puff();
@@ -223,7 +226,7 @@ function handle(e) {
       break;
     case 'round':
       ui.hint('');
-      ui.stamp(`ROUND ${e.round}`, 'info', 900);
+      ui.stamp(`ROUND ${e.round}`, 'info', 900, game.ringCount() ? `RING OF ${game.ringCount()}` : '');
       ui.score(game.score);
       break;
     case 'state':
@@ -231,7 +234,8 @@ function handle(e) {
       if (e.state === 'play') ui.stamp('GO!', 'info', 600);
       break;
     case 'results':
-      setTimeout(() => ui.results(e.result, e.last, LEVELS.length), 1200);
+      // With a halo, the camera pulls back to show it for a beat before the card.
+      setTimeout(() => ui.results(e.result, e.last, LEVELS.length), e.result.stats.ring ? 2200 : 1200);
       break;
     case 'finish':
       ui.finish(e.totals, e.best, e.isBest, LEVELS.length);
@@ -337,6 +341,7 @@ function frame(now) {
   run.events.length = 0;
 
   ui.timer(game.roundT, game.state === 'play' || game.state === 'roundEnd');
+  ui.ring(game.ringCount());
 
   // Whistle: nearest flying ball to the player's head (not one just thrown, not demos).
   if (sound.ctx) {

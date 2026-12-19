@@ -152,8 +152,20 @@ export class UI {
   }
 
   score(s) {
-    this.scoreEl.innerHTML = `<span class="dot red"></span>${s.player}<span class="sep">:</span>${s.bot}<span class="dot blue"></span>`;
+    this.scoreEl.innerHTML = `<span class="dot red"></span>${s.player}<span class="sep">:</span>${s.bot}<span class="dot blue"></span>` +
+      `<span class="ring" title="Snowballs in orbit"><span class="ring-o"></span><span class="ring-n"></span></span>`;
+    this.ringN = -1;
     this.scoreEl.classList.add('show');
+  }
+
+  /** The faint ring readout next to the score: snowballs in orbit (touches the DOM only on change). */
+  ring(n) {
+    if (n === this.ringN) return;
+    this.ringN = n;
+    const el = this.scoreEl.querySelector('.ring');
+    if (!el) return;
+    el.querySelector('.ring-n').textContent = n;
+    el.classList.toggle('on', n > 0);
   }
 
   timer(t, visible) {
@@ -244,6 +256,7 @@ export class UI {
     const s = r.stats;
     const rows = [
       ['Hits', s.hits],
+      ['Ring', `${s.ring || 0} snowball${s.ring === 1 ? '' : 's'}`],
       ...trickRows(s, r.multiBody),
       ['Own returns taken', s.ownReturns],
     ];
