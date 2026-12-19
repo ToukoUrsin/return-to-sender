@@ -11,6 +11,7 @@ import { Renderer } from './render.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { UI } from './ui.js';
+import { Banter, CREW, crewOfLevel } from './crew.js';
 
 const params = new URLSearchParams(location.search);
 const ui = new UI();
@@ -116,13 +117,23 @@ input.onRelease = (dx, dy, len) => {
 const STAMP_LINES = { won: ['SPLAT!', 'BONK!', 'GOTCHA!'], lost: ['OOF!', 'SNOWED!', 'BRRR!'] };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
+// Rare speech bubbles from the bots (crew.js decides who says what, and when).
+const banter = new Banter();
+let bubbleKid = null;
+
 function handle(e) {
+  const said = banter.onEvent(e);
+  if (said) {
+    bubbleKid = said.kid;
+    ui.bubble(said.text, CREW[said.kid.persona].style.parka);
+  }
   switch (e.type) {
     case 'game':
       onGame(e.game);
       break;
     case 'card':
-      ui.nameCard(e.level.name, e.index + 1, LEVELS.length);
+      ui.nameCard(e.level.name, e.index + 1, LEVELS.length, crewOfLevel(e.level));
+      ui.hideBubble();
       sound.stamp(false);
       break;
     case 'hint':
@@ -265,6 +276,11 @@ function frame(now) {
   }
 
   renderer.frame(game, dt, clock);
+  banter.update(dt);
+  if (ui.bubbleOn && bubbleKid && game.kids.includes(bubbleKid)) {
+    const p = renderer.kidTopScreen(game, bubbleKid);
+    ui.placeBubble(p.x, p.y);
+  } else if (ui.bubbleOn) ui.hideBubble();
   requestAnimationFrame(frame);
 }
 

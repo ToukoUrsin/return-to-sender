@@ -2,6 +2,14 @@
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
+
+/** "vs ● Mabel & ● Dex", each dot in that kid's parka colour. crew: [{ name, color }]. */
+export function vsLine(crew = []) {
+  if (!crew.length) return '';
+  const names = crew.map((c) => `<span class="vs-kid"><span class="vs-dot" style="background:${hex(c.color)}"></span>${esc(c.name)}</span>`);
+  return `vs ${names.length > 1 ? `${names.slice(0, -1).join(', ')} &amp; ${names.at(-1)}` : names[0]}`;
+}
 
 /** Trick shots: stamp colour class and the line under the stamp. */
 export const TRICKS = {
@@ -113,6 +121,36 @@ export class UI {
     this.stamp(name, `big trick ${t.cls}`, 1900, sub, 2);
   }
 
+  /** A short speech bubble; `place` moves its tail to a screen point every frame. */
+  bubble(text, color = 0xffffff, ms = 1800) {
+    const el = (this.bubbleEl ||= $('bubble'));
+    el.textContent = text;
+    el.style.setProperty('--edge', hex(color));
+    el.className = '';
+    void el.offsetWidth;
+    el.className = 'show';
+    clearTimeout(this.bubbleTimer);
+    this.bubbleTimer = setTimeout(() => { el.className = ''; this.bubbleOn = false; }, ms);
+    this.bubbleOn = true;
+  }
+
+  placeBubble(x, y) {
+    const el = this.bubbleEl;
+    if (!el || !this.bubbleOn) return;
+    // Keep it on screen; the tail stays over the kid.
+    const w = el.offsetWidth || 120, vw = window.innerWidth;
+    const left = Math.max(8 + w / 2, Math.min(vw - 8 - w / 2, x));
+    el.style.left = `${left}px`;
+    el.style.top = `${Math.max(56, y)}px`;
+    el.style.setProperty('--tail', `${Math.max(-w / 2 + 14, Math.min(w / 2 - 14, x - left))}px`);
+  }
+
+  hideBubble() {
+    clearTimeout(this.bubbleTimer);
+    if (this.bubbleEl) this.bubbleEl.className = '';
+    this.bubbleOn = false;
+  }
+
   score(s) {
     this.scoreEl.innerHTML = `<span class="dot red"></span>${s.player}<span class="sep">:</span>${s.bot}<span class="dot blue"></span>`;
     this.scoreEl.classList.add('show');
@@ -150,10 +188,11 @@ export class UI {
   hud(show) { this.hudEl.classList.toggle('hidden', !show); }
 
   /** A moon's name card: "2 / 5" and the name, slammed in like a stamp, then gone. */
-  nameCard(name, n, total) {
+  nameCard(name, n, total, crew = []) {
     const el = this.namecardEl;
     el.querySelector('.nc-num').textContent = `${n} / ${total}`;
     el.querySelector('.nc-name').textContent = name;
+    el.querySelector('.nc-vs').innerHTML = vsLine(crew);
     el.className = '';
     void el.offsetWidth;
     el.className = 'show';
@@ -190,6 +229,7 @@ export class UI {
     this.openCard(`
       <div class="card-num">${r.index + 1} / ${total}</div>
       <div class="card-title">${esc(r.name)}</div>
+      <div class="card-vs">${vsLine(r.crew)}</div>
       <div class="card-stamp ${r.won ? 'won' : 'lost'}">${r.won ? 'WON' : 'LOST'} ${r.score.player}:${r.score.bot}</div>
       <table class="stats">${rows.map(statRow).join('')}</table>`,
     last ? 'Finish' : 'Next moon', () => this.onNext?.());
