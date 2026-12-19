@@ -1,0 +1,46 @@
+# Return to Sender
+
+A snowball fight on an ice moon so small that every throw goes into orbit.
+Miss, and your own snowball comes all the way round and hits you in the back
+of the head. Made for Winter GenJam 2026 (theme: "snowball").
+
+## Play
+
+It's a static site with no build step. Serve the folder with any static server:
+
+```sh
+python3 -m http.server 8000
+# open http://localhost:8000
+```
+
+(Opening `index.html` from `file://` won't work: browsers block ES modules there.)
+
+Controls: drag anywhere and release to throw (slingshot). A/D or arrows to
+walk, W/Space/↑ to jump, S/↓ to duck. On touch screens: drag to throw, on-screen
+buttons to walk and jump.
+
+`?skip` skips the scripted opening.
+
+## Checks (node, no browser)
+
+```sh
+node tools/orbit-check.mjs   # orbit period, energy drift, orbit bands
+node tools/intro-check.mjs   # plays the scripted opening headlessly
+node tools/bot-check.mjs     # bot rounds: hit rates, tricks, aim cost
+```
+
+## Layout
+
+- `src/physics.js`: gravity, Verlet integrator, analytic orbit classification (pure)
+- `src/levels.js`: moon definitions (pure)
+- `src/game.js`: rules, kids, balls, the scripted opening (pure)
+- `src/bots.js`: bot aiming and dodging (pure)
+- `src/render.js`: three.js scene
+- `src/input.js`, `src/audio.js`, `src/ui.js`, `src/main.js`: browser glue
+
+See [DESIGN.md](DESIGN.md) for the design and the numbers.
+
+## Credits
+
+- [three.js](https://threejs.org) r187, MIT License (`vendor/three/LICENSE`).
+- Everything else, including all sound, is made in code.
