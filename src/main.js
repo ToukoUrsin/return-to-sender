@@ -26,7 +26,7 @@ const BAND_DEMO_U = (BAND_U[0] + BAND_U[1]) / 2;
 const handDrag = (g, p) => { const f = g.frame(p); return { x: -f.tx * p.facing, y: -f.ty * p.facing }; };
 
 const params = new URLSearchParams(location.search);
-// ?film=S0..S12: the trailer's shots (film.js). Film mode owns the page: the game below
+// ?film=S1..S13: the trailer's shots (film.js). Film mode owns the page: the game below
 // never starts, and without ?film nothing of film.js is even loaded.
 if (params.has('film')) {
   const { boot } = await import('./film.js');

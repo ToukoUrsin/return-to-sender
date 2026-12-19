@@ -37,7 +37,7 @@ Built by AI agents (Claude) run by Touko Ursin, recorded with pylon: the agent s
 | `crew-check`, `music-check`, `motion-check`, `ui-check` | bot looks and lines, music per moon, reduced motion, title gone on the start frame, banners; the opening's nudge, the reload on the meter, the score on the hit's frame; a press or F skips the name card into an aim; pause |
 | `camera-check` | the camera is never NaN and keeps every kid in view, both orientations; the hint line, the corner round banner and the name card never cover a kid or your aim; name tags stay pinned to fast kids; your chevron never sits on the score |
 | `perf-check` | frame budget on every moon: CPU avg ≤ 2.5 ms, p95 ≤ 5 ms, ≤ 100 draw calls |
-| `film-check` | the trailer shots (`?film=S0`…`S12`) hit their marks and lengths |
+| `film-check` | the trailer shots (`?film=S1`…`S13`) hit their marks and lengths |
 
 Last run on this branch: all pass. In `aim-check`, a simulated novice aiming with the ring hits 3.1–4.7 times per 10 throws, against 1.1–1.6 without it. In `bot-check` (2 duels per moon per bot) a strong bot player won 34 of 100 duels, a simulated novice lost 0:2 in 93 of 300, a player standing still lost all 100 (first hit at a median 8.9 s, bots' own returns in 8 duels), and one repeating the same drag won 13% on Pebble. In `ring-check` a halo of 8 brings down 44–49% of jumps on the single moons, and rounds with a halo of 8+ end in a median 21 s.
 
@@ -54,12 +54,14 @@ To run it locally: `python3 -m http.server 8000` in this folder and open http://
 
 ## Film mode (the trailer)
 
-`?film=S0` … `?film=S12` plays one shot of the 69 s trailer, made from the game
+`?film=S1` … `?film=S13` plays one shot of the 67 s trailer, made from the game
 itself: the real scene through a director camera, with a clean feed (no HUD,
 buttons, hints, tags or chevron; stamps and speech bubbles only in the shots
 that use them). S11 is the exception: a real duel with the game's own HUD
 (score, timer, power meter, aim preview and target ring, name tags), and S12
-shows the game's own results card. Nothing of it loads without `?film`. The
+shows the game's own results card. S2, S13 and S9 speed up or slow down
+their clock; every frame that does carries a small label in the top-right
+corner ("4x", "0.3x"). Nothing of it loads without `?film`. The
 page doesn't run on its own clock; the host steps it:
 
 ```js
@@ -67,9 +69,9 @@ await page.waitForFunction(() => window.__film?.ready);
 const { frames } = await page.evaluate(() => window.__film);   // duration x 30
 for (let i = 0; i < frames; i++) {
   await page.evaluate((i) => window.__film.frame(i), i);        // exactly 1/30 s, then render
-  await page.screenshot({ path: `S0-${String(i).padStart(4, '0')}.png` });
+  await page.screenshot({ path: `S2-${String(i).padStart(4, '0')}.png` });
 }
-const { wav } = await page.evaluate(() => window.__film.audio('S0'));   // base64 WAV
+const { wav } = await page.evaluate(() => window.__film.audio('S2'));   // base64 WAV
 ```
 
 `frame(i)` goes forward only (reload to retake); every take is seeded, so it is
@@ -77,22 +79,22 @@ the same each time. Screenshot the page (not the canvas) to get the stamps,
 bubbles, HUD and card. `audio(shot)` renders the shot's music and effects offline
 with the game's own synth, aligned to frame 0 and exactly as long as the shot (it
 also gives a blob `url`). The music runs at 120 bpm, so laid end to end in the
-order below the shots' cuts and S8's peak all fall on a downbeat. `__film.shots`
-lists the shots in that order with their lengths and start times.
+order below the shots' cuts, S2's bonk (10 s), S8's peak (44 s) and S13's hit
+(52 s) all fall on a downbeat. `__film.shots` lists the shots in that order with
+their lengths and start times.
 
 | Shot | s | |
 |---|---|---|
-| S0 | 4 | Cold open: slow motion on the back of the head, the ball coming at it from the first frame; bonk, pratfall, RETURN TO SENDER |
-| S1 | 4 | Dawn on Pebble: the camera orbits, the sun rises behind the kid |
-| S2 | 6 | The throw: wind-up, a fast flat throw, the camera follows it round |
-| S3 | 6 | The lap: wide, the trail draws the lap; the kid turns the other way |
+| S1 | 4 | Dawn on Pebble: the kid on the moon from the first frame; the camera orbits, the sun rises behind the kid |
+| S2 | 10 | The joke in one take: a fast flat throw, the lap at 4x (its trail drawn, wide), the kid looks round, the ball comes back over the horizon behind them in slow motion; bonk, pratfall, RETURN TO SENDER |
 | S11 | 10 | A real duel with the HUD: drag to aim, the preview and the target ring on Mabel, release, the throw hits her from behind, 1:0, GO for round 2 |
 | S5 | 6 | Big Slow: Mabel's lazy lob across the aurora |
 | S6 | 4 | Spinner: the same throw twice from the same spot; one orbits, one drops |
 | S7 | 6 | Double Moon: the figure-eight; Dex ducks |
 | S8 | 8 | The halo: a real seeded duel; round 3 starts on the hit at 4 s and the ring rises |
-| S12 | 4 | Results: the real results card of S8's duel (its Ring count) over the moon wearing that halo |
-| S9 | 6 | Newton's Mountain: from the summit by the cannon, round past Pip and back |
+| S13 | 6 | Around the World: a real seeded duel; the player's flat throw goes round the moon (4x) and, in slow motion and close on Mabel, comes over the horizon and hits her from behind |
+| S12 | 4 | Results: the real results card of S8's duel, a win (2:1, its Ring count), over the moon wearing that halo |
+| S9 | 4 | Newton's Mountain: from the summit by the cannon, round past Pip (4x) and back |
 | S10 | 5 | End: pull back from the haloed moon, the title arc appears |
 
 ## Credits
