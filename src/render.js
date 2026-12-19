@@ -645,15 +645,23 @@ export class Renderer {
       u.wasAir = !grounded;
       if (u.landT > 0) { u.landT -= dt; const q = u.landT / 0.15; sy *= 1 - 0.18 * q; sx *= 1 + 0.12 * q; }
 
-      // KO: knocked flat with legs kicking and stars.
+      // KO: a cartoon pratfall. Flat on the back, front to the sky, legs up in a V
+      // kicking, arms flung out, a bounce on landing, stars circling.
+      let splay = 0.15;
       if (k.ko) {
         const kt = k.koT;
-        pose.rotation.z += (k.koDir * 1.5 - pose.rotation.z) * ease(14);
-        pose.position.y += (0.55 - pose.position.y) * ease(10);
-        armFa = -2.2 + Math.sin(t * 22) * (kt < 0.8 ? 0.6 : 0.1);
-        armBa = -2.0 + Math.cos(t * 19) * (kt < 0.8 ? 0.6 : 0.1);
-        hipA = 0.6 + Math.sin(t * 24) * (kt < 1 ? 0.5 : 0.05);
-        hipB = -0.2 + Math.cos(t * 21) * (kt < 1 ? 0.5 : 0.05);
+        const target = 1.55 * face;               // +x (front) rotates to point up
+        const overshoot = kt < 0.35 ? Math.sin((kt / 0.35) * Math.PI) * 0.25 * face : 0;
+        pose.rotation.z += (target + overshoot - pose.rotation.z) * ease(16);
+        const bounce = kt > 0.2 && kt < 0.6 ? Math.abs(Math.sin(((kt - 0.2) / 0.4) * Math.PI)) * 0.35 : 0;
+        pose.position.y += (0.78 + bounce - pose.position.y) * ease(18);
+        const flail = kt < 1.0 ? 1 : 0.15;
+        armFa = 1.5 + Math.sin(t * 21) * 0.5 * flail;
+        armBa = 1.2 + Math.cos(t * 17) * 0.5 * flail;
+        splay = 0.9;
+        hipA = 1.45 + Math.sin(t * 24) * 0.45 * flail;
+        hipB = 0.95 + Math.cos(t * 20) * 0.45 * flail;
+        if (kt < 0.25) { sx = 1.15; sy = 0.8; }      // squash on impact
         stars.visible = true;
         stars.children.forEach((s) => {
           const ph = s.userData.phase + t * 4.5;
@@ -674,6 +682,9 @@ export class Renderer {
       const armRate = k.throwAnim > 0 ? 60 : 18;
       armF.rotation.z += (armFa - armF.rotation.z) * ease(armRate);
       armB.rotation.z += (armBa - armB.rotation.z) * ease(18);
+      // Arms held a little away from the body (wide when knocked flat).
+      armF.rotation.x += (-splay - armF.rotation.x) * ease(14);   // -x rotation swings the +z arm outwards
+      armB.rotation.x += (splay - armB.rotation.x) * ease(14);
       hips[0].rotation.z += (hipA - hips[0].rotation.z) * ease(20);
       hips[1].rotation.z += (hipB - hips[1].rotation.z) * ease(20);
       tailPivot.rotation.z = -(0.25 + Math.sin(t * 7 + k.id) * 0.12 + (walking ? 0.45 : 0) + (grounded ? 0 : 0.7));

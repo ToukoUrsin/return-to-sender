@@ -82,11 +82,14 @@ export function buildKid(style) {
   }
 
   // Parka: a flared body with a fur hem and a zip line.
-  const body = mesh(new THREE.CylinderGeometry(0.5, 0.72, 1.12, 9), parka, 0, 1.0, 0);
-  const hem = mesh(new THREE.TorusGeometry(0.68, 0.11, 5, 12), white, 0, 0.47, 0);
+  // A tapered parka: wide flared hem, narrow shoulders, so it reads as a coat, not a barrel.
+  const profile = [[0, 0.42], [0.78, 0.44], [0.8, 0.53], [0.7, 0.78], [0.6, 1.08], [0.52, 1.34], [0.44, 1.52], [0.24, 1.64], [0, 1.66]]
+    .map(([x, y]) => new THREE.Vector2(x, y));
+  const body = mesh(new THREE.LatheGeometry(profile, 10), parka);
+  const hem = mesh(new THREE.TorusGeometry(0.77, 0.11, 5, 12), white, 0, 0.48, 0);
   hem.rotation.x = Math.PI / 2;
-  const zip = mesh(new THREE.BoxGeometry(0.06, 0.9, 0.06), parkaDark, 0.6, 1.0, 0);
-  zip.rotation.z = -0.18;
+  const zip = mesh(new THREE.BoxGeometry(0.06, 0.82, 0.06), parkaDark, 0.64, 1.02, 0);
+  zip.rotation.z = 0.32;
   model.add(body, hem, zip);
 
   // Scarf: a ring with a tail flapping behind.
