@@ -124,12 +124,15 @@ function handle(e) {
 
 // ------------------------------------------------------------------ frame loop
 
-let last = performance.now();
+let last = null;
 let clock = 0;
 let prevWhistleDist = null;
 
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  // rAF timestamps can be earlier than a performance.now() taken at load, so the
+  // first frame measures from itself, and dt is never negative.
+  if (last === null) last = now;
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)) || 0;
   last = now;
   clock += dt;
 

@@ -104,6 +104,8 @@ export class Renderer {
     this.focus = new THREE.Vector3();
     this.dist = 60;
     this.wideHold = 0;
+    this.lastWideR = 0;        // radius of the last wide shot (0 = none yet)
+    this.camWarned = false;
     this.aimPoints = null;     // set by main while the player drags
     this.kickOff = new THREE.Vector2();
     this.kickVel = new THREE.Vector2();
@@ -320,7 +322,8 @@ export class Renderer {
   }
 
   resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    // Never let a 0x0 viewport (possible while a page boots) give a NaN aspect.
+    const w = Math.max(1, window.innerWidth || 0), h = Math.max(1, window.innerHeight || 0);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -717,6 +720,7 @@ export class Renderer {
    * eases out to the whole orbit when you aim or anything is in the air.
    */
   updateCamera(game, dt) {
+    dt = Number.isFinite(dt) ? Math.min(0.1, Math.max(0, dt)) : 0;
     const p = game.player;
     let d = game.kidAngle(p) - this.roll;
     d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -768,8 +772,8 @@ export class Renderer {
       if (wideR > 0) this.wideHold = 1.4;
       else this.wideHold -= dt;
       if (wideR > 0 || this.wideHold > 0) {
-        this.lastWideR = wideR > 0 ? Math.min(MAX_WIDE_R, Math.max(R + 3.8, wideR + 1.2)) : this.lastWideR;
-        const wr = this.lastWideR;
+        if (wideR > 0) this.lastWideR = Math.min(MAX_WIDE_R, Math.max(R + 3.8, wideR + 1.2));
+        const wr = this.lastWideR || R + 3.8;
         for (let i = 0; i < 12; i++) { const q = (i / 12) * Math.PI * 2; add(Math.cos(q) * wr, Math.sin(q) * wr); }
       }
     }
@@ -789,6 +793,12 @@ export class Renderer {
     const shift = ((this.padBottom - this.padTop) / 2) * 2 * tanV * dist;
     const fx = cx * rx + (cy - shift) * ux, fy = cx * ry + (cy - shift) * uy;
 
+    // NaN guard: a non-finite target would poison the eased state forever.
+    // Keep the last good camera and say so once.
+    if (!Number.isFinite(fx) || !Number.isFinite(fy) || !Number.isFinite(dist)) {
+      this.warnCamera('target', { fx, fy, dist, halfW, halfH, aspect: this.camera.aspect });
+      return;
+    }
     const k = 1 - Math.exp(-dt * (dist > this.dist ? rate * 1.8 : rate));
     this.focus.x += (fx - this.focus.x) * k;
     this.focus.y += (fy - this.focus.y) * k;
@@ -802,12 +812,37 @@ export class Renderer {
     this.shake *= Math.exp(-dt * 8);
     const sx = (Math.random() - 0.5) * this.shake + this.kickOff.x;
     const sy = (Math.random() - 0.5) * this.shake + this.kickOff.y;
-    this.camera.position.set(this.focus.x + sx, this.focus.y + sy, this.dist);
+    const px = this.focus.x + sx, py = this.focus.y + sy;
+    if (![px, py, this.dist, ux, uy].every(Number.isFinite)) {
+      this.warnCamera('state', { px, py, dist: this.dist, roll: this.roll });
+      this.restoreCamera();
+      return;
+    }
+    this.camera.position.set(px, py, this.dist);
     this.camera.up.set(ux, uy, 0);
-    this.camera.lookAt(this.focus.x + sx, this.focus.y + sy, 0);
+    this.camera.lookAt(px, py, 0);
+    this.goodCam = { fx: this.focus.x, fy: this.focus.y, dist: this.dist, roll: this.roll };
+  }
+
+  warnCamera(what, info) {
+    if (this.camWarned) return;
+    this.camWarned = true;
+    console.warn(`[rts] camera: non-finite ${what}, keeping the last good camera`, info);
+  }
+
+  /** Back to the last finite camera state (or a safe default framing the whole moon). */
+  restoreCamera() {
+    const g = this.goodCam || { fx: 0, fy: 0, dist: 60, roll: Math.PI / 2 };
+    this.focus.set(g.fx, g.fy, 0);
+    this.dist = g.dist;
+    this.roll = g.roll;
+    this.kickOff.set(0, 0);
+    this.kickVel.set(0, 0);
+    this.shake = 0;
   }
 
   frame(game, dt, t) {
+    dt = Number.isFinite(dt) ? Math.min(0.1, Math.max(0, dt)) : 0;   // never negative or NaN
     this.updateCamera(game, dt);
     this.syncKids(game, dt, t);
     this.syncBalls(game);
