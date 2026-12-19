@@ -22,7 +22,8 @@
  *   preJump         chance of a hop just before the wind-up (Pip)
  *   ringOpen        a round's first this many throws are ring throws (flat, a little over
  *                   orbit speed, over every head but the thrower's: they build the halo,
- *                   and come between the aimed throws, not instead of them)
+ *                   and come between the aimed throws, not instead of them; a bot alone on
+ *                   its moon opens with more, and a longer breather: bots.js LONE_*)
  *   ringEarly/ring  chance a later throw is a ring throw, in a round's first 15 s / after.
  *                   (A stall-breaking throw in the round's breather is one too.)
  */
@@ -32,7 +33,7 @@ export const CREW = {
     style: { parka: 0x3fbf7f, accent: 0xffe08a, pants: 0x3a4a5b, boots: 0x5a3a2a },
     trail: 0x7fe0a8,
     glyph: 'lob',     // name tag icon: lob arc / flat arrow / jump marks (render.js syncTags)
-    play: { minDeg: 48, maxDeg: 80, vMin: 0.35, showOff: 0.04, gap: 1.4, aimErr: 1.0, notice: 0.12, noticeOwn: 1.0, dodge: 'walk', hop: 0, still: 0.6, lobs: true, windup: 1.1, ready: 0, preJump: 0, ringOpen: 2, ringEarly: 0.15, ring: 0.05 },
+    play: { minDeg: 48, maxDeg: 80, vMin: 0.35, showOff: 0.04, gap: 1.4, aimErr: 1.0, notice: 0.12, noticeOwn: 1.0, dodge: 'walk', hop: 0, still: 0.6, lobs: true, windup: 1.1, ready: 0, preJump: 0, ringOpen: 1, ringEarly: 0.1, ring: 0.05 },
     lines: {
       ownReturn: ['Oh, come ON.', 'That was a lob!', 'Who threw that?'],
       gotHit: ['Lucky.', 'Hey!', 'Rude.'],

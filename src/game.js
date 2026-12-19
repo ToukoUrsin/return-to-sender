@@ -181,6 +181,20 @@ export class Game {
     return [{ ...this.kidPoint(k, KID.bodyY), r: KID.bodyR }, { ...this.kidPoint(k, KID.headY), r: KID.headR }];
   }
 
+  /** A ball of radius rad at (x, y) touches kid k's hitbox (kidCircles, allocating nothing). */
+  touchesKid(k, x, y, rad) {
+    const b = this.bodyOf(k), a = this.kidAngle(k), base = this.groundR(k) + k.alt;
+    const c = Math.cos(a), s = Math.sin(a);
+    if (k.duck) {
+      const dx = x - b.x - c * (base + KID.duckY), dy = y - b.y - s * (base + KID.duckY), rr = KID.duckR + rad;
+      return dx * dx + dy * dy < rr * rr;
+    }
+    let dx = x - b.x - c * (base + KID.bodyY), dy = y - b.y - s * (base + KID.bodyY), rr = KID.bodyR + rad;
+    if (dx * dx + dy * dy < rr * rr) return true;
+    dx = x - b.x - c * (base + KID.headY); dy = y - b.y - s * (base + KID.headY); rr = KID.headR + rad;
+    return dx * dx + dy * dy < rr * rr;
+  }
+
   headPos(k) { return this.kidPoint(k, k.duck ? KID.duckY : KID.headY); }
 
   /** Where kid k's head will be in t seconds if they keep going. `out` is reused if given. */
@@ -819,6 +833,7 @@ export class Game {
       const k = this.classify(b.x, b.y, b.vx, b.vy);
       b.outcome = k.outcome; b.apo = k.apo;
     }
+    this.capRing();               // a bump can put a ball into orbit: the cap holds for it too
     this.emit('bump', { a, c, x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 });
   }
 
@@ -828,12 +843,9 @@ export class Game {
     for (const k of this.kids) {
       if (k.ko || k.ghost) continue;
       if (k === b.owner && !b.cleared) continue;
-      for (const c of this.kidCircles(k)) {
-        const rr = c.r + b.r;
-        if ((b.x - c.x) ** 2 + (b.y - c.y) ** 2 < rr * rr) {
-          this.onHit(b, k);
-          return true;
-        }
+      if (this.touchesKid(k, b.x, b.y, b.r)) {
+        this.onHit(b, k);
+        return true;
       }
     }
     return false;
