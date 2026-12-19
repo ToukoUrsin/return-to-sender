@@ -174,10 +174,10 @@ export class Renderer {
     core.scale.set(34, 34, 1);
     this.scene.add(glow, core);
 
-    // A big ringed planet peeking out on the other side.
+    // A small, dim ringed planet pinned to the top-right corner of the screen
+    // (placePlanet), well clear of the moon and the orbits.
     this.planet = buildPlanet();
-    this.planet.position.set(-sunDir.x * 70 + 20, -sunDir.y * 70, -430);
-    this.planet.scale.setScalar(38);
+    this.planetFade = 1;
     this.scene.add(this.planet);
   }
 
@@ -929,7 +929,74 @@ export class Renderer {
       }
       cloth.needsUpdate = true;
     }
-    this.planet.rotation.y += dt * 0.02;
+  }
+
+  /**
+   * Where the planet sits on screen, in pixels: centre and the ring's outer radius.
+   * Top-right, clear of the mute button, sized from the short side of the viewport.
+   */
+  planetScreen() {
+    const w = this.w || 1, h = this.h || 1;
+    const ring = 0.1 * Math.min(w, h);
+    return { x: w - ring - 56, y: 60 + ring * 0.75, r: ring };
+  }
+
+  /**
+   * Pins the planet to its screen corner, far behind everything, and fades it to a
+   * ghost whenever a ball or the aiming preview passes over it, so it never sits
+   * behind an orbit. Call after the camera has moved.
+   */
+  placePlanet(game, dt) {
+    const pl = this.planet;
+    if (!pl) return;
+    const c = this.camera;
+    const s = this.planetScreen();
+    const D = 1400;                                            // depth: behind every orbit
+    const tanV = Math.tan((c.fov * Math.PI) / 360);
+    const unit = (2 * D * tanV) / (this.h || 1);               // world units per pixel at D
+    c.updateMatrixWorld();
+    const e = c.matrixWorld.elements;                          // camera right, up, back axes
+    const x = (s.x - (this.w || 1) / 2) * unit, y = ((this.h || 1) / 2 - s.y) * unit;
+    pl.position.set(
+      c.position.x + e[0] * x + e[4] * y - e[8] * D,
+      c.position.y + e[1] * x + e[5] * y - e[9] * D,
+      c.position.z + e[2] * x + e[6] * y - e[10] * D);
+    pl.scale.setScalar((s.r / 2.1) * unit);                    // the ring's outer radius is 2.1
+    pl.quaternion.copy(c.quaternion);
+    pl.rotateZ(0.35);
+    pl.userData.spin = (pl.userData.spin || 0) + dt * 0.05;
+    pl.children[0].rotation.y = pl.userData.spin;
+
+    const target = this.planetCovered(game, s) ? 0.12 : 1;
+    this.planetFade += (target - this.planetFade) * (1 - Math.exp(-dt * 10));
+    pl.children[0].material.opacity = 0.75 * this.planetFade;
+    pl.children[1].material.opacity = 0.3 * this.planetFade;
+  }
+
+  /**
+   * True when the planet would sit behind play: a ball or preview dot inside its disk
+   * (plus a margin), or a moon's throwing band (surface + 4) reaching it. The last only
+   * happens on Double Moon, whose pair fills the screen in close shots.
+   */
+  planetCovered(game, s = this.planetScreen()) {
+    const v = new THREE.Vector3();
+    const toPx = (x, y) => {
+      v.set(x, y, 0).project(this.camera);
+      return [(v.x + 1) / 2 * this.w, (1 - v.y) / 2 * this.h];
+    };
+    const near = (x, y) => {
+      const [px, py] = toPx(x, y);
+      return Math.hypot(px - s.x, py - s.y) < s.r + 24;
+    };
+    for (const b of game.bodies || []) {
+      const [cx, cy] = toPx(b.x, b.y);
+      const [ex, ey] = toPx(b.x + (b.r + 4), b.y);
+      if (Math.hypot(s.x - cx, s.y - cy) < Math.hypot(ex - cx, ey - cy) + s.r) return true;
+    }
+    for (const b of game.balls || []) if (near(b.x, b.y)) return true;
+    const pts = this.aimPoints;
+    if (pts) for (let i = 0; i + 1 < pts.length; i += 2) if (near(pts[i], pts[i + 1])) return true;
+    return false;
   }
 
   // ------------------------------------------------------------------ camera
@@ -1103,6 +1170,7 @@ export class Renderer {
     }
     dt = Number.isFinite(dt) ? Math.min(0.1, Math.max(0, dt)) : 0;   // never negative or NaN
     this.updateCamera(game, dt);
+    this.placePlanet(game, dt);
     this.syncKids(game, dt, t);
     this.syncBalls(game);
     this.syncPuffs(dt);
