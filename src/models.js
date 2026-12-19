@@ -399,88 +399,104 @@ export function buildPlanet() {
  * opts.maxHalf: the widest the arc may open (radians either side of its middle); the
  * letters shrink to fit (narrow screens). userData.corners holds every glyph's box
  * corners (outline included) in the group's frame, [x0, y0, x1, y1, ...], so the
- * camera can frame the arc's real ends and top.
+ * camera can frame the arc's real ends and top; userData.cap is the letters' cap height
+ * (world units).
+ *
+ * The film's end title (film.js S10) sets the rest: opts.scale (the letters, outline,
+ * glow and rule that many times the game's size), opts.base (the baseline radius, world
+ * units) and opts.drop (the arc's centre that far below the moon's centre: a flatter arc
+ * over the moon), opts.sub ({ text, size }: a second line in the same type under the
+ * rule, size a share of the title's; its corners in userData.subCorners) and opts.k
+ * (canvas pixels per world unit).
  */
-export function buildTitle(R, { text = 'RETURN TO SENDER', maxHalf = Infinity } = {}) {
-  const k = 80;                                // canvas pixels per unit
-  const base = R + 7.4;                        // text baseline radius, world units
-  const radius = base * k;
+export function buildTitle(R, { text = 'RETURN TO SENDER', maxHalf = Infinity, scale = 1, base = R + 7.4, drop = 0, sub = null, k = 80 } = {}) {
+  const radius = base * k;                     // text baseline radius, canvas pixels
   const font = (px) => `900 ${px}px "Arial Black", "Arial Rounded MT Bold", system-ui, sans-serif`;
   const probe = document.createElement('canvas').getContext('2d');
-  let size = 1.9 * k;
-  const measure = () => {
+  const measure = (str, size) => {
     probe.font = font(size);
     const spacing = 0.06 * size;
-    const widths = [...text].map((ch) => probe.measureText(ch).width + spacing);
-    return { spacing, widths, total: widths.reduce((a, b) => a + b, 0) - spacing };
+    const widths = [...str].map((ch) => probe.measureText(ch).width + spacing);
+    return { str, size, spacing, widths, total: widths.reduce((a, b) => a + b, 0) - spacing };
   };
-  let m = measure();
-  if (m.total / 2 / radius > maxHalf) { size *= (maxHalf * 2 * radius) / m.total; m = measure(); }
-  const { spacing, widths, total } = m;
+  let m = measure(text, 1.9 * k * scale);
+  if (m.total / 2 / radius > maxHalf) m = measure(text, (m.size * maxHalf * 2 * radius) / m.total);
+  const lines = [{ ...m, radius }];
+  if (sub) {
+    const size = m.size * (sub.size ?? 0.36);
+    lines.push({ ...measure(sub.text, size), radius: radius - 0.75 * k * scale - 0.74 * size });
+  }
+  const { total } = m;
 
   // Each glyph's box in world units (group frame, +y = the arc's middle): the cap height
   // plus the outline and glow above the baseline, a little below it, half a width either side.
-  const pad = 0.3;                             // outline (0.14) and glow, world units
-  const up = (0.74 * size) / k + pad, down = pad, corners = [];
-  {
-    let acc = -total / 2;
+  const pad = 0.3 * scale;                     // outline (0.14) and glow, world units
+  const boxes = ({ widths, spacing, total: tot, size, radius: rp }) => {
+    const out = [], b = rp / k, up = (0.74 * size) / k + pad, down = pad;
+    let acc = -tot / 2;
     widths.forEach((w) => {
-      const th = (acc + (w - spacing) / 2) / radius;
+      const th = (acc + (w - spacing) / 2) / rp;
       const hw = (w - spacing) / 2 / k + pad;
       acc += w;
       const rx = Math.sin(th), ry = Math.cos(th);   // outwards
       const tx = Math.cos(th), ty = -Math.sin(th);  // along the arc, left to right
       for (const [a, h] of [[-hw, -down], [hw, -down], [-hw, up], [hw, up]]) {
-        corners.push(rx * (base + h) + tx * a, ry * (base + h) + ty * a);
+        out.push(rx * (b + h) + tx * a, ry * (b + h) + ty * a - drop);
       }
     });
-  }
+    return out;
+  };
+  const corners = boxes(lines[0]), subCorners = sub ? boxes(lines[1]) : [];
   // The canvas covers exactly the glyphs (plus a margin), whatever the arc's length.
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (let i = 0; i < corners.length; i += 2) {
-    x0 = Math.min(x0, corners[i]); x1 = Math.max(x1, corners[i]);
-    y0 = Math.min(y0, corners[i + 1]); y1 = Math.max(y1, corners[i + 1]);
+  for (const cs of [corners, subCorners]) {
+    for (let i = 0; i < cs.length; i += 2) {
+      x0 = Math.min(x0, cs[i]); x1 = Math.max(x1, cs[i]);
+      y0 = Math.min(y0, cs[i + 1]); y1 = Math.max(y1, cs[i + 1]);
+    }
   }
-  x1 = Math.max(Math.abs(x0), Math.abs(x1)) + 0.3; x0 = -x1;
-  y0 = Math.min(y0, base - 0.7) - 0.3; y1 += 0.3;
+  x1 = Math.max(Math.abs(x0), Math.abs(x1)) + 0.3 * scale; x0 = -x1;
+  y0 = Math.min(y0, base - drop - 0.7 * scale) - 0.3 * scale; y1 += 0.3 * scale;
   const W = Math.round((x1 - x0) * k), H = Math.round((y1 - y0) * k);
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
-  const cx = -x0 * k, cy = y1 * k;            // the moon's centre in canvas pixels
-  g.font = font(size);
+  const cx = -x0 * k, cy = (y1 + drop) * k;   // the arc's centre in canvas pixels
   g.textAlign = 'center';
   g.textBaseline = 'alphabetic';
-  const drawArc = (fn) => {
-    let acc = -total / 2;
-    [...text].forEach((ch, i) => {
-      const w = widths[i];
-      const th = (acc + (w - spacing) / 2) / radius;
-      acc += w;
-      g.save();
-      g.translate(cx + radius * Math.sin(th), cy - radius * Math.cos(th));
-      g.rotate(th);
-      fn(ch);
-      g.restore();
-    });
+  // The outline and glow go with each line's letters (the sub line's are thinner).
+  const drawArc = (fn, stroke) => {
+    for (const { str, size, widths, spacing, total: tot, radius: rp } of lines) {
+      g.font = font(size);
+      if (stroke) { g.lineWidth = 0.28 * k * scale * (size / m.size); g.shadowBlur = 0.5 * k * scale * (size / m.size); }
+      let acc = -tot / 2;
+      [...str].forEach((ch, i) => {
+        const w = widths[i];
+        const th = (acc + (w - spacing) / 2) / rp;
+        acc += w;
+        g.save();
+        g.translate(cx + rp * Math.sin(th), cy - rp * Math.cos(th));
+        g.rotate(th);
+        fn(ch);
+        g.restore();
+      });
+    }
   };
   // Soft glow, navy outline, snow-white letters.
   g.shadowColor = 'rgba(120,180,255,0.55)';
-  g.shadowBlur = 0.5 * k;
   g.lineJoin = 'round';
-  g.lineWidth = 0.28 * k;
   g.strokeStyle = '#0b1433';
-  drawArc((ch) => g.strokeText(ch, 0, 0));
+  drawArc((ch) => g.strokeText(ch, 0, 0), true);
   g.shadowBlur = 0;
   g.fillStyle = '#f6faff';
   drawArc((ch) => g.fillText(ch, 0, 0));
   // A thin postal-red rule under the arc, like a stamp's border.
   const half = total / 2 / radius;
   g.strokeStyle = '#d7263d';
-  g.lineWidth = 0.12 * k;
+  g.lineWidth = 0.12 * k * scale;
   g.lineCap = 'round';
   g.beginPath();
-  g.arc(cx, cy, radius - 0.45 * k, -Math.PI / 2 - half * 0.8, -Math.PI / 2 + half * 0.8);
+  g.arc(cx, cy, radius - 0.45 * k * scale, -Math.PI / 2 - half * 0.8, -Math.PI / 2 + half * 0.8);
   g.stroke();
 
   const tex = new THREE.CanvasTexture(c);
@@ -499,6 +515,8 @@ export function buildTitle(R, { text = 'RETURN TO SENDER', maxHalf = Infinity } 
   group.userData.halfAngle = total / 2 / radius;
   group.userData.radius = base;
   group.userData.corners = corners;
+  group.userData.subCorners = subCorners;
+  group.userData.cap = (0.74 * m.size) / k;
   return group;
 }
 

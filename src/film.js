@@ -662,8 +662,16 @@ export const SHOTS = [
   },
   {
     id: 'S10', title: 'End', dur: 5, tune: 'title',
-    titleAt: 2.2,
+    titleAt: 2.1,
+    titleIn: 0.3,        // s: the title's fade in (on the film's clock)
     settle: 6,           // s after S8's duel ends: its halo has long finished rising
+    // The film's name, big: models.js's title arc at film size (its cap height ~9.4% of
+    // the frame at the end, about 100 px at 1080p), flatter (its centre far below the
+    // moon) and over the halo, with a line in the same type under it. Built by boot().
+    name: {
+      scale: 3.3, base: 110, drop: 87.4, k: 48,
+      sub: { text: 'free in your browser', size: 0.36 },
+    },
     // The moon wearing the halo S8's duel really built (the one on S12's card; never more
     // than the game's ring cap), quiet again: the bots stop, the kids are back on their
     // spawns, only the halo is left in the sky.
@@ -688,15 +696,18 @@ export const SHOTS = [
       const g = take.game;
       if (at(take, this.titleAt)) {
         take.mark('title');
-        g.state = 'title';            // the renderer draws the title arc in the sky
+        take.nameFrom = take.f;
+        g.state = 'title';            // the game's title state: no tags, no chevron
         take.sound('stamp', true);
       }
     },
+    // From the kid on top back to the whole moon and halo, there before the title comes
+    // up, then held: the name over the halo for the last 2.5 s.
     camera(take, t) {
-      const k = keys([[0, { y: 10.5, dist: 26, yaw: 0.25, pitch: 0.05 }], [4.2, { y: 4.5, dist: 84, yaw: 0, pitch: 0 }], [5, { y: 4.5, dist: 85 }]], t);
+      const k = keys([[0, { y: 10.5, dist: 26, yaw: 0.25, pitch: 0.05 }], [2.3, { y: 5, dist: 88, yaw: 0, pitch: 0 }], [5, { y: 5, dist: 89 }]], t);
       return shotView({ x: 0, ...k, roll: UP });
     },
-    marks: { title: 66 },
+    marks: { title: 63 },
   },
 ];
 
@@ -957,6 +968,25 @@ export async function boot(id, opts = {}) {
     renderer.syncMarker = () => { renderer.marker.visible = false; };
     renderer.syncTags = () => {};
     renderer.syncEdgeMarkers = () => {};
+  }
+  // The end title (S10): models.js's title arc at film size in place of the game's, faded
+  // in on the film's clock from the frame the shot cues it.
+  if (shot.name) {
+    const { buildTitle } = await import('./models.js');
+    renderer.syncTitle = (g) => {
+      if (!renderer.titleText) {
+        renderer.titleText = buildTitle(g.R, shot.name);
+        renderer.scene.add(renderer.titleText);
+      }
+      // take.f - 1 is the frame on screen: the title is a little up on its own frame.
+      const T = renderer.titleText, from = take.nameFrom;
+      const a = from === undefined ? 0 : clamp01((take.f - from) / (shot.titleIn * FPS));
+      T.children[0].material.opacity = a;
+      T.visible = a > 0;
+      const b0 = g.bodies[0];
+      T.position.set(b0.x, b0.y, 0);
+      T.rotation.z = g.up - Math.PI / 2;
+    };
   }
   // The game's own UI (ui.js) for the HUD and the results card, fed as main.js feeds it.
   document.body.classList.toggle('film-hud', !!shot.hud);

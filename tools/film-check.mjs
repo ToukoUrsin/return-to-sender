@@ -17,7 +17,9 @@
 //    HUD is the game's own (ui.js's UI and render.js's preview, target ring, tags and
 //    chevron, nothing drawn by film.js); S12's card is ui.js's results card with the
 //    Ring count of the halo S8's duel built, drawn at about half the frame height (as
-//    it is on a phone), and S10 ends on that same halo.
+//    it is on a phone), and S10 ends on that same halo under the name: RETURN TO SENDER
+//    with its letters at least 9% of the frame height for the last 2.5 s, and "free in
+//    your browser" under it, all of it in the picture.
 import * as THREE from '../vendor/three/three.module.js';
 import { SHOTS, Take, FPS, BPM, SUN_AT, MUSIC_LEVEL, audioPlan, FILM_SECONDS } from '../src/film.js';
 import { KID, MAX_RING, Game } from '../src/game.js';
@@ -144,8 +146,7 @@ const framing = {
     if (f >= 120) {
       let all = true; for (const b of g.balls) if (b.halo) all &&= inFrame(b.x, b.y);
       r.halo = all;
-      // The title arc sits at radius ~17.4-19.5 over the top of the moon.
-      r.title = [-0.7, 0, 0.7].every((a) => inFrame(Math.cos(Math.PI / 2 + a) * 20, Math.sin(Math.PI / 2 + a) * 20));
+      // (The title's size and framing: part 5, on the title boot() builds.)
     }
     return r;
   },
@@ -294,9 +295,13 @@ for (const s of SHOTS) {
 
 // Stand-ins: a 2D canvas, the page's elements, WebGL, and an OfflineAudioContext that
 // gives silence of the right length.
+// measureText: about Arial Black's widths (a space a third of the font size, any other
+// glyph 0.8 of it, wider than its average capital), so the title's width is near the real one.
+let font = '';
+const glyphW = (t) => { const px = Number(/([\d.]+)px/.exec(font)?.[1] ?? 50); return [...String(t)].reduce((a, ch) => a + (ch === ' ' ? 0.333 : 0.8) * px, 0); };
 const ctx2d = new Proxy({}, {
-  get: (_, k) => (String(k).startsWith('create') ? () => ({ addColorStop() {} }) : k === 'measureText' ? (t) => ({ width: 40 * String(t).length }) : k === 'getImageData' ? () => ({ data: new Uint8ClampedArray(4) }) : () => {}),
-  set: () => true,
+  get: (_, k) => (String(k).startsWith('create') ? () => ({ addColorStop() {} }) : k === 'measureText' ? (t) => ({ width: glyphW(t) }) : k === 'getImageData' ? () => ({ data: new Uint8ClampedArray(4) }) : k === 'font' ? font : () => {}),
+  set: (_, k, v) => { if (k === 'font') font = String(v); return true; },
 });
 /** A page element: its classes are real (a Set), so the checks can read what the UI set. */
 const el = () => {
@@ -361,8 +366,33 @@ for (const s of SHOTS) {
       card: $('card').innerHTML, cardOn: $('card').classList.contains('show'),
     };
   };
+  // The end title (S10), as boot() built it, through the take's camera at 16:9: the
+  // letters' cap height as a share of the frame, every glyph box in the picture.
+  const names = [];
+  const nameProbe = (i) => {
+    const T = F.renderer.titleText;
+    if (!s.name || !T) return;
+    setView(F.take.view);
+    const u = T.userData, z = T.children[0].position.z, a = T.rotation.z, c = Math.cos(a), sn = Math.sin(a);
+    const w = (x, y) => [T.position.x + x * c - y * sn, T.position.y + x * sn + y * c];
+    const share = (h) => { const y0 = ndc(...w(0, u.radius - s.name.drop), z).y, y1 = ndc(...w(0, u.radius - s.name.drop + h), z).y; return (y1 - y0) / 2; };
+    let inside = true;
+    for (const cs of [u.corners, u.subCorners]) for (let j = 0; j < cs.length; j += 2) inside &&= inFrame(...w(cs[j], cs[j + 1]), z, 0.98);
+    names[i] = { cap: share(u.cap), sub: share(u.cap * s.name.sub.size), inside, opacity: T.visible ? T.children[0].material.opacity : 0 };
+  };
   let n = 0, err = null;
-  try { for (let i = 0; i < F.frames; i++) { F.frame(i); probe(i); n++; } } catch (e) { err = e.message; }
+  try { for (let i = 0; i < F.frames; i++) { F.frame(i); probe(i); nameProbe(i); n++; } } catch (e) { err = e.message; }
+  if (s.name) {
+    const hold = names.slice(F.frames - Math.round(2.5 * FPS));
+    const lo = (k) => Math.min(...hold.map((x) => x?.[k] ?? 0));
+    const T = F.renderer.titleText;
+    ok(hold.length === 75 && hold.every((x) => x && x.inside && x.opacity >= 0.999) && lo('cap') >= 0.09 && lo('sub') >= 0.03 && names[F.take.marks.title - 1]?.opacity === 0,
+      `?film=${s.id}: RETURN TO SENDER up from frame ${F.take.marks.title}; for the last 2.5 s fully up and in the picture, its letters ` +
+      `${(lo('cap') * 100).toFixed(1)}% of the frame height (${Math.round(lo('cap') * 1080)} px at 1080p, want >= 9%), ` +
+      `"${s.name.sub.text}" under it at ${(lo('sub') * 100).toFixed(1)}% (${Math.round(lo('sub') * 1080)} px)`);
+    ok(T?.userData.subCorners.length > 0 && T.children[0].material.map?.image.width <= 8192,
+      `?film=${s.id}: the title is models.js's title arc at film size (texture ${T?.children[0].material.map?.image.width}x${T?.children[0].material.map?.image.height})`);
+  }
   if (s.hud) {
     const t = F.take, rel = t.marks.release, hit = t.marks.hit, own = (k) => !Object.hasOwn(F.renderer, k);
     ok(body.contains('film-hud') && F.ui?.constructor.name === 'UI' && own('syncTags') && own('syncMarker') && own('syncEdgeMarkers') && own('syncAimMarks'),
