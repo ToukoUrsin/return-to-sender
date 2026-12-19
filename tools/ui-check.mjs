@@ -13,6 +13,8 @@
 //    reload and the balls in the air; the meter goes on release; the score changes on the
 //    hit's frame (a round-ending own return in the same update, a two-bot moon's knocked-out
 //    bot as a hollow dot at once).
+// 5. #58: a press or F on the name card skips it and the aim goes on through the banner;
+//    pause on P / Esc, with a button on phones.
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -204,6 +206,35 @@ function transitionEnds(t = '') {
     ok(same && hollow && /sound\.bonk\(\);[^]*?ui\.score\(game\.score, game\.bots\.map\(\(b\) => b\.ko\)\)/.test(main),
       `score on the hit frame: own return ends the round in the same update (${batch.join(' ')}); a bot's own return on Big Slow hollows its dot at once (${hollow})`);
   }
+}
+
+// 5. #58: a press on the name card skips it, and the aim it starts goes on: the drag's press
+//    (input.onPress) and F (any key) skip it, the keyboard aim runs through the banner, and a
+//    keyboard release in the banner is held for GO and thrown then. Pause: P or Esc, a button
+//    on phones, and the game stands still meanwhile.
+{
+  const { Game } = await import(pathToFileURL(path.join(root, 'src/game.js')));
+  const { ReleaseQueue, BUFFER } = await import(pathToFileURL(path.join(root, 'src/throwcurve.js')));
+  const main = read('src/main.js'), input = read('src/input.js');
+  ok(/this\.onPress\?\.\(\)/.test(input) && /input\.onPress = \(\) => \{[^}]*skipCard\(\)/.test(main), 'a press on the play field skips the name card (input.onPress)');
+  ok(/const canAim = [^;]*'roundStart'|const banner = game\.state === 'roundStart'/.test(main) && /if \(banner\) onReleaseResult\(releases\.release\(game, p, \{ key: t \}/.test(main) && /r\.drag\.key \|\|/.test(main),
+    'the keyboard aim runs through the round banner, its release through the release queue');
+  const g = new Game({ level: 0 });
+  while (g.state !== 'card') g.update(1 / 60);
+  const skipped = g.skipCard();
+  g.update(1 / 60);
+  const banner = g.state === 'roundStart' && !g.player.locked;
+  while (g.stateT > BUFFER - 0.1) g.update(1 / 60);
+  const q = new ReleaseQueue(), t = { dx: 0, dy: 1, speed: 1, key: true };
+  const r0 = q.release(g, g.player, { key: t }, 0);
+  let r1 = null, n = 0;
+  while (!r1 && n++ < 60) { g.update(1 / 60); r1 = q.tick(g, g.player, n / 60); }
+  ok(skipped && banner && r0.type === 'held' && r1?.type === 'throw' && r1.drag.key === t,
+    `skip, then a key release just before GO: card skipped ${skipped}, banner with your kid free ${banner}, ${r0.type} then ${r1?.type} at GO`);
+  ok(/k === 'p'\) this\.pauseQueued/.test(input) && /input\.takePause\(\) \|\| \(!keyAim\.active && input\.takeEscape\(\)\)/.test(main) && /if \(paused\) \{[^}]*return;/.test(main),
+    'P, or Esc when not key-aiming, pauses; a paused frame updates nothing');
+  const pb = Object.assign({}, ...rules('body.touch #pause'));
+  ok(/<button id="pause"/.test(read('index.html')) && pb.display === 'grid' && /id="pause-ui"/.test(read('index.html')), 'phones get a pause button beside mute, and a paused overlay');
 }
 
 console.log(fails ? `FAIL: ${fails}` : 'ui checks ok');

@@ -32,12 +32,16 @@
 
   <div id="title-ui">
     <p class="newton">Newton's cannonball (A Treatise of the System of the World, 1728): throw it fast enough and it falls around the world forever.</p>
-    <p class="keys">Keyboard: ← → walk · ↑ jump · ↓ duck · hold F to aim, arrows to adjust, let go to throw</p>
+    <p class="keys">Keyboard: ← → walk · ↑ jump · ↓ duck · hold F to aim, arrows to adjust, let go to throw · P pause</p>
     <button id="start" class="go">Tap to start</button>
   </div>
 
   <div id="card" role="dialog" aria-live="polite"></div>
 
+  <div id="pause-ui" role="dialog" aria-label="Paused"><div class="p-main">PAUSED</div><div class="p-sub"><span class="p-keys">Esc or P to play on</span><span class="p-tap">Tap to play on</span></div></div>
+  <button id="pause" aria-label="Pause" aria-pressed="false" title="Pause"><svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+  </svg></button>
   <button id="motion" aria-label="Reduce motion" aria-pressed="false" title="Reduce motion"><svg viewBox="0 0 24 24" aria-hidden="true">
     <path class="wave" d="M3 12c2.5-4 4.5-4 7 0s4.5 4 7 0 3-3 4-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
     <path class="flat" d="M3 12h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>

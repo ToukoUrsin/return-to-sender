@@ -437,6 +437,16 @@ export class UI {
     'Play again', () => this.onAgain?.());
   }
 
+  /** Paused (#58): the overlay up (a tap on it goes on), the pause button pressed. */
+  pause(on) {
+    this.paused = on;
+    $('pause-ui')?.classList.toggle('show', on);
+    const b = $('pause');
+    b?.setAttribute('aria-pressed', String(on));
+    b?.setAttribute('aria-label', on ? 'Resume' : 'Pause');
+    if (b) b.title = on ? 'Resume' : 'Pause';
+  }
+
   setMuted(m) {
     this.muteBtn.classList.toggle('muted', m);
     this.muteBtn.setAttribute('aria-label', m ? 'Unmute' : 'Mute');
