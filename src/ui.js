@@ -345,6 +345,8 @@ export class UI {
   title(show) {
     this.titleEl.classList.toggle('show', show);
     document.body.classList.toggle('on-title', show);
+    // A tapped start button keeps focus (and a phone's sticky hover); let it go with the title.
+    if (!show) this.startBtn?.blur?.();
   }
 
   hud(show) { this.hudEl.classList.toggle('hidden', !show); }

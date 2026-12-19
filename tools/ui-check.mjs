@@ -1,10 +1,11 @@
 // DOM overlay checks under node (no browser):  node tools/ui-check.mjs
-// 1. Leaving the title, the title UI (Newton line, keyboard help, start button) is hidden
-//    within 0.3 s: style.css fades #title-ui out and sets visibility: hidden by then, and
-//    nothing else delays it; UI.title(false) drops .show (and body.on-title) at once, and
+// 1. Leaving the title, the title UI (Newton line, keyboard help, start button) is hidden on
+//    the start frame (#58): style.css sets #title-ui display: none without .show, with no
+//    fade out, and nothing else delays it; UI.title(false) drops .show (and body.on-title) at once, and
 //    main.js calls it the moment start is pressed (not a frame later).
-// 2. The round banners (ROUND N, GO!, TIME) use the outlined banner stamp (opaque plate,
-//    dark outline on the letters), so they read on a pale moon.
+// 2. TIME uses the outlined banner stamp (opaque plate, dark outline on the letters), so it
+//    reads on a pale moon; ROUND N and GO!, up while you can aim, are the small opaque
+//    corner banner (#58).
 // 3. The title's Newton line has the right date: the cannonball figure was published in
 //    1728 (A Treatise of the System of the World); Newton died in 1727.
 // 4. #54 (round-3 judges): the opening never goes still (NUDGE_AFTER s without a throw
@@ -53,11 +54,13 @@ function transitionEnds(t = '') {
   const base = Object.assign({}, ...rules('#title-ui'));
   const shown = Object.assign({}, ...rules('#title-ui.show'));
   ok(base.visibility === 'hidden' && shown.visibility === 'visible', `#title-ui is visibility: hidden unless .show (got ${base.visibility} / ${shown.visibility})`);
-  const ends = transitionEnds(base.transition);
-  const opacityEnd = ends.opacity ?? 0, visEnd = ends.visibility ?? 0;
-  ok(opacityEnd <= 0.3 && visEnd <= 0.3, `the title UI is hidden ${Math.max(opacityEnd, visEnd).toFixed(2)} s after start (fade ${opacityEnd.toFixed(2)} s, visibility at ${visEnd.toFixed(2)} s; need <= 0.3)`);
+  // #58: gone on the start frame itself: display: none without .show, and no fade out.
+  ok(base.display === 'none' && shown.display && shown.display !== 'none', `#title-ui is display: none unless .show (got ${base.display} / ${shown.display})`);
+  const ends = transitionEnds(base.transition === 'none' ? '' : base.transition);
+  const outEnd = Math.max(0, ...Object.values(ends));
+  ok(outEnd === 0 && !base.animation, `the title UI is hidden on the start frame (fade out ${outEnd.toFixed(2)} s, animation ${base.animation || 'none'})`);
   // Nothing else (a reduced-motion rule, a child's own transition) keeps it around.
-  const extra = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /#title-ui(?!\.show)\b[^,]*$/.test(m[1].trim()) && m[1].trim() !== '#title-ui' && /(^|;)\s*(transition|visibility|opacity)\s*:/.test(m[2]) && !/\.(go|newton|keys)\b/.test(m[1]));
+  const extra = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /#title-ui(?!\.show)\b[^,]*$/.test(m[1].trim()) && m[1].trim() !== '#title-ui' && /(^|;)\s*(transition|visibility|opacity|display|animation)\s*:/.test(m[2]) && !/\.(go|newton|keys)\b/.test(m[1]));
   ok(!extra.length, `no other rule changes the title UI's fade${extra.length ? ` (found: ${extra.map((m) => m[1].trim()).join(' | ')})` : ''}`);
 }
 
@@ -80,11 +83,18 @@ function transitionEnds(t = '') {
   ok(!!start && /ui\.title\(false\)/.test(start[1]), 'startFromTitle hides the title UI itself (not a frame later)');
 }
 
-// 2. Round banners: the outlined stamp.
+// 2. Round banners: TIME uses the outlined stamp; ROUND N and GO!, up while you can aim, the
+//    small corner banner (#58), opaque too.
 {
   const main = read('src/main.js');
-  const kinds = ['ROUND', 'GO!', 'TIME'].map((t) => (main.match(new RegExp(`ui\\.stamp\\(\`?'?${t.replace('!', '\\!')}[^,]*,\\s*'([^']+)'`)) || [])[1]);
-  ok(kinds.every((k) => k && k.split(' ').includes('info')), `ROUND / GO! / TIME use the banner stamp (kinds: ${kinds.join(', ')})`);
+  const kind = (t) => (main.match(new RegExp(`ui\\.stamp\\(\`?'?${t.replace('!', '\\!')}[^,]*,\\s*'([^']+)'`)) || [])[1];
+  ok((kind('TIME') || '').split(' ').includes('info'), `TIME uses the banner stamp (kind: ${kind('TIME')})`);
+  const corner = ['ROUND', 'GO!'].filter((t) => new RegExp(`ui\\.banner\\(\`?'?${t.replace('!', '\\!')}`).test(main) && !kind(t));
+  ok(corner.length === 2, `ROUND N and GO! use the corner banner, not the big stamp (${corner.join(', ') || 'neither'})`);
+  const cb = Object.assign({}, ...rules('#banner'));
+  const vmax = parseFloat((cb['font-size'] || '').match(/([\d.]+)vmin/)?.[1] ?? 99), pxMax = parseFloat((cb['font-size'] || '').match(/,\s*([\d.]+)px\)/)?.[1] ?? 99);
+  ok(/^#[0-9a-f]{6}$/i.test(cb.background || '') && /left/.test(Object.keys(cb).join(' ')) && /top/.test(Object.keys(cb).join(' ')) && vmax <= 2.5 && pxMax <= 18,
+    `the corner banner is opaque, small (${cb['font-size']}) and pinned top-left`);
   const b = Object.assign({}, ...rules('#stamp.info .stamp-main'));
   const opaque = /^#[0-9a-f]{6}$/i.test(b.background || '') || /^#[0-9a-f]{3}$/i.test(b.background || '');
   ok(opaque && /-webkit-text-stroke/.test(Object.keys(b).join(' ')) && b['-webkit-mask-image'] === 'none', `the banner has an opaque plate and outlined letters (background ${b.background}, stroke ${b['-webkit-text-stroke']})`);

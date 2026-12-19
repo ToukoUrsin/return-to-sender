@@ -133,17 +133,14 @@ function hudRects(w, h, isTouch, spot = null) {
 }
 
 /**
- * #54: the round banner ("ROUND 3" over "RING OF 12", the longest it gets) as style.css
- * sets #stamp.info, centred on the spot: font clamp(20px, 4.6vmin, 44px), letters ~0.78 em
- * plus .3em spacing, padding .28em .5em, .09em rules; the sub line clamp(14px, 2.6vmin,
- * 22px), .2em spacing, .4em above; then the tilt it slams in at (up to 10 deg).
+ * #58: the round banner ("ROUND 3" over "RING OF 12", the longest it gets) as style.css sets
+ * #banner, in the top-left corner: font clamp(12px, 2vmin, 16px), letters ~0.75 em plus .2em
+ * spacing, padding .25em .7em, 2px border; the sub line .7 em with .15em spacing.
  */
-function bannerRect(w, h, spot) {
-  const vmin = Math.min(w, h) / 100;
-  const f = Math.min(44, Math.max(20, 4.6 * vmin)), sf = Math.min(22, Math.max(14, 2.6 * vmin));
-  const W = Math.max(7 * f * 1.08 + 1.18 * f, 10 * sf * 0.92), H = 1.74 * f + 1.6 * sf, t = (10 * Math.PI) / 180;
-  const hw = (W * Math.cos(t) + H * Math.sin(t)) / 2, hh = (H * Math.cos(t) + W * Math.sin(t)) / 2;
-  return { l: spot.x - hw, r: spot.x + hw, t: spot.y - hh, b: spot.y + hh };
+function bannerRect(w, h) {
+  const f = Math.min(16, Math.max(12, (2 * Math.min(w, h)) / 100));
+  const W = Math.max(7 * 0.95 * f, 10 * 0.87 * 0.7 * f) + 1.4 * f + 4, H = 1.2 * f + 1.2 * 0.7 * f + 0.5 * f + 4;
+  return { l: 12, r: 12 + W, t: 10, b: 10 + H };
 }
 const overlaps = (a, b) => a.r > b.l && a.l < b.r && a.b > b.t && a.t < b.b;
 
@@ -535,21 +532,17 @@ for (let li = 0; li < LEVELS.length; li++) {
         cardBad = cardBad || uiClear(r, g, box, 'name card');
         if (box.l < 0 || box.r > w || box.t < 0 || box.b > h) cardBad = cardBad || `name card off screen (${box.l.toFixed(0)}..${box.r.toFixed(0)} x ${box.t.toFixed(0)}..${box.b.toFixed(0)})`;
       }
-      // #54: the ROUND N / RING OF N banner (shown 0.9 s from the round's start, slammed in
-      // by 0.3 s) on none of the kids nor an aim preview held through the banner.
+      // #54/#58: the ROUND N / RING OF N banner (up 1.3 s from the round's start) and GO!
+      // (0.7 s into play), small in the top-left corner, on none of the kids nor on an aim
+      // preview you may hold meanwhile.
       const into = 1.3 - g.stateT;
-      if (g.state === 'roundStart' && [0.3, 0.6, 0.9].some((s) => Math.abs(into - s) < 0.5 / 60)) {
+      const roundUp = g.state === 'roundStart' && [0.3, 0.6, 0.9].some((s) => Math.abs(into - s) < 0.5 / 60);
+      const goUp = g.state === 'play' && [0.1, 0.4, 0.65].some((s) => Math.abs(g.stateT - s) < 0.5 / 60);
+      if (roundUp || goUp) {
         banners++;
-        // No hint in a duel; the spot as main.js gets it, with nothing held, then with each
-        // of the previews held (Renderer.aimPoints, as main.js sets it while you drag).
-        const hw = r.hintW;
-        r.hintW = 0;
         for (const pv of [null, ...bannerPreviews(g)]) {
-          r.aimPoints = pv ? pv.points : null;
-          bannerBad = bannerBad || uiClear(r, g, bannerRect(r.w, r.h, r.uiSpot(g)), `round ${g.round} banner${pv ? ` (holding ${pv.label})` : ''}`, pv ? [pv] : []);
+          bannerBad = bannerBad || uiClear(r, g, bannerRect(r.w, r.h), `round ${g.round} ${goUp ? 'GO!' : 'banner'}${pv ? ` (holding ${pv.label})` : ''}`, pv ? [pv] : []);
         }
-        r.aimPoints = null;
-        r.hintW = hw;
       }
     }
     if (worst) { console.log(`FAIL ${L.name} ${w}x${h}: ${worst}`); fails++; }
