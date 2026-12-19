@@ -14,6 +14,22 @@ export function vsLine(crew = []) {
   return `vs ${names.length > 1 ? `${names.slice(0, -1).join(', ')} &amp; ${names.at(-1)}` : names[0]}`;
 }
 
+/**
+ * A name card's lines as text (#58): { num, name, vs, dots, mittens, skip }, for the card
+ * itself and for Renderer.cardSpot (render.js cardBox sizes the card from them).
+ */
+export function cardLines(name, n, total, crew = [], mittens = null, retry = false, demo = false, touch = false) {
+  const names = crew.map((c) => c.name);
+  return {
+    num: `${n} / ${total}${retry ? ' · TRY AGAIN' : ''}`,
+    name,
+    vs: names.length ? `vs ${names.length > 1 ? `${names.slice(0, -1).join(', ')} & ${names.at(-1)}` : names[0]}` : '',
+    dots: names.length,
+    mittens: mittens != null,
+    skip: `${demo ? 'watch the throw · ' : ''}${touch ? 'tap' : 'click or press a key'} to skip`,
+  };
+}
+
 /** The run's lives as a row of mittens: `left` filled, the lost ones as empty outlines. */
 export function mittenRow(left, max = 3) {
   const m = [];
@@ -141,6 +157,17 @@ export class UI {
     el.className = `show ${kind}`;
     clearTimeout(this.stampTimer);
     this.stampTimer = setTimeout(() => el.classList.add('out'), ms);
+  }
+
+  /** ROUND N (over RING OF N) and GO! (#58): the small banner in the top-left corner, for ms. */
+  banner(text, sub = '', ms = 1200) {
+    const el = (this.bannerEl ||= $('banner'));
+    if (!el) return;
+    el.querySelector('.b-main').textContent = text;
+    el.querySelector('.b-sub').textContent = sub;
+    el.classList.add('show');
+    clearTimeout(this.bannerTimer);
+    this.bannerTimer = setTimeout(() => el.classList.remove('show'), ms);
   }
 
   /** A trick shot's stamp, in its own colour, with a short line under it. */
@@ -329,9 +356,12 @@ export class UI {
   nameCard(name, n, total, crew = [], mittens = null, retry = false, demo = false) {
     const el = this.namecardEl;
     const skip = el.querySelector('.nc-skip');
-    if (skip) skip.textContent = `${demo ? 'watch the throw · ' : ''}${document.body.classList.contains('touch') ? 'tap' : 'click or press a key'} to skip`;
-    el.querySelector('.nc-num').textContent = `${n} / ${total}${retry ? ' · TRY AGAIN' : ''}`;
+    // The card's lines (#58): Renderer.cardSpot sizes the card from them (cardBox).
+    this.card = cardLines(name, n, total, crew, mittens, retry, demo, document.body.classList.contains('touch'));
+    if (skip) skip.textContent = this.card.skip;
+    el.querySelector('.nc-num').textContent = this.card.num;
     el.querySelector('.nc-name').textContent = name;
+    el.style.setProperty('--nc-len', String(Math.max(1, name.length)));
     el.querySelector('.nc-vs').innerHTML = vsLine(crew);
     let mEl = el.querySelector('.nc-mittens');
     if (!mEl) { mEl = document.createElement('div'); mEl.className = 'nc-mittens'; el.appendChild(mEl); }
@@ -341,6 +371,15 @@ export class UI {
     el.className = 'show';
     clearTimeout(this.ncTimer);
     this.ncTimer = setTimeout(() => el.classList.add('out'), 2300);
+  }
+
+  /** Where the name card sits (#58): a screen point from Renderer.cardSpot. Touches the DOM on change. */
+  setCardSpot(x, y) {
+    const k = `${x | 0},${y | 0}`;
+    if (k === this.cardKey) return;
+    this.cardKey = k;
+    this.namecardEl.style.setProperty('--card-x', `${x | 0}px`);
+    this.namecardEl.style.setProperty('--card-y', `${y | 0}px`);
   }
 
   /** The name card goes now (the card was skipped). */

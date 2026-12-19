@@ -257,12 +257,13 @@ function handle(e) {
       break;
     case 'round':
       ui.hint('');
-      ui.stamp(`ROUND ${e.round}`, 'info', 900, game.ringCount() ? `RING OF ${game.ringCount()}` : '');
+      // Small, in the corner (#58): aiming is live under it.
+      ui.banner(`ROUND ${e.round}`, game.ringCount() ? `RING OF ${game.ringCount()}` : '', 1300);
       ui.score(game.score, game.bots.map((b) => b.ko));
       break;
     case 'state':
       // The banner's end, named: a release before it says "Wait for GO".
-      if (e.state === 'play') ui.stamp('GO!', 'info', 600);
+      if (e.state === 'play') ui.banner('GO!', '', 700);
       break;
     case 'results':
       // With a halo, the camera pulls back to show it for a beat before the card.
@@ -400,6 +401,8 @@ function frame(now) {
   // The hint line and the round banners sit over your moon (#54).
   const spot = renderer.uiSpot(game);
   ui.setSpot(spot.x, spot.y);
+  // The moon's name card on a spot where no kid stands (#58).
+  if (game.state === 'card' && ui.card) { const cs = renderer.cardSpot(game, ui.card); ui.setCardSpot(cs.x, cs.y); }
   // The opening's nudge: the hand drags back from your kid, the way a flat throw goes round.
   if (ui.nudgeOn) {
     const h = game.headPos(p), d = handDrag(game, p);

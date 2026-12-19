@@ -42,6 +42,9 @@ const { buildPlanet, buildKid, KID_STYLES } = await imp('src/models.js');
 const { KID } = await imp('src/game.js');
 const { MOTION } = await imp('src/motion.js');
 const { throwFor } = await imp('src/throwcurve.js');
+const { cardBox } = await imp('src/render.js');
+const { cardLines } = await imp('src/ui.js');
+const { crewOfLevel } = await imp('src/crew.js');
 
 // Deterministic duels (the Spinner still-camera window used to flake): a seeded
 // Math.random (mulberry32), reseeded per duel, and a counting clock in place of
@@ -177,6 +180,30 @@ function bannerPreviews(g) {
 }
 /** The hint line's width in these checks: a long hint ("Drag back from your kid to aim (or hold F)"). */
 const HINT_W = (w) => Math.min(w - 16, 600);
+/** #58: the score and the timer under it, from style.css (#score, #timer), with 7.5 em of score. */
+function scoreRect(w, h) {
+  const vmin = Math.min(w, h) / 100, f = Math.min(30, Math.max(18, 3.2 * vmin)), tf = Math.min(18, Math.max(13, 2.2 * vmin));
+  const b = Math.max(12 + 1.25 * f, 12 + Math.min(42, Math.max(26, 4.6 * vmin)) + 1.2 * tf);
+  return { l: w / 2 - 3.75 * f, r: w / 2 + 3.75 * f, t: 0, b };
+}
+/**
+ * #58: name tags pinned to their kids. A tag left behind by a fast kid trailed it by 50-100
+ * px. Every frame a kid moves on screen (> TAG_PIN.moving px), how far its tag sits behind
+ * it, along the way it moves (px; negative: ahead). Tags pushed aside by something in the way
+ * go either way; one that trails goes one way. Mean and 95% over the duel.
+ */
+// (A tag remembered by its screen spot, before #58: Big Slow on a phone trailed 7.5 px on
+// average, 95% within 54 px; remembered by its offset from the kid: 5.8 and 31.)
+const TAG_PIN = { moving: 0.4, mean: 6, p95: 40 };
+const lastAt = new Map();   // kid -> its hat's screen point last frame
+function tagGap(r, g, t) {
+  const tp = g.kidPoint(t.kid, r.kidTop(3.35)), b = toScreen(r, tp.x, tp.y), was = lastAt.get(t.kid);
+  lastAt.set(t.kid, { x: b.x, y: b.y });
+  if (!was) return null;
+  const vx = b.x - was.x, vy = b.y - was.y, v = Math.hypot(vx, vy);
+  if (v < TAG_PIN.moving) return null;
+  return -((t.x - b.x) * vx + (t.y - b.y) * vy) / v;
+}
 /** A tag with no free spot next to its kid is left out; at most this share of the time. */
 const MAX_HIDDEN_PCT = 10;
 
@@ -451,7 +478,8 @@ for (let li = 0; li < LEVELS.length; li++) {
     const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
     bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
     let t = 0, worst = null, offscreen = null, maxDist = 0, lastMiss = null, unshown = null, marked = 0, tagBad = null, bannerBad = null, banners = 0;
-    const tagStats = { n: 0, away: 0 };
+    const tagStats = { n: 0, away: 0 }, tagGaps = [];
+    let chevN = 0, chevBeside = 0, chevBad = null, cards = 0, cardBad = null;
     // Spinner: from 2.5 s (settled) the camera holds its position and roll.
     const still = L.spin ? { p: null, roll: 0, dp: 0, dr: 0, from: 2.5, to: 22.5 } : null;
     const pw = planetWatch();
@@ -481,8 +509,31 @@ for (let li = 0; li < LEVELS.length; li++) {
         maxDist = Math.max(maxDist, r.dist);
       }
       // Name tags, every 0.25 s of a wide shot during the duel.
-      if (Math.abs(t % 0.25) < 1 / 60 && t > 1.5 && ['card', 'roundStart', 'play'].includes(g.state) && r.wideness() > 0.01) {
+      const wide = t > 1.5 && ['card', 'roundStart', 'play'].includes(g.state) && r.wideness() > 0.01;
+      if (Math.abs(t % 0.25) < 1 / 60 && wide) {
         tagBad = tagBad || tagsOk(r, g, tagStats);
+      }
+      // #58: every frame, as the game lays them out, how far each tag sits from its own kid.
+      if (wide) {
+        r.camera.updateMatrixWorld();
+        // #58: your chevron never on the score or the timer (style.css, worked out here).
+        const ch = r.chevronRect(g);
+        if (ch) {
+          chevN++; if (ch.beside) chevBeside++;
+          const sr = scoreRect(w, h);
+          if (ch.x + ch.hw > sr.l && ch.x - ch.hw < sr.r && ch.y + ch.hh > sr.t && ch.y - ch.hh < sr.b) chevBad = chevBad || `your chevron at (${ch.x.toFixed(0)}, ${ch.y.toFixed(0)}) is on the score / timer (to y ${sr.b.toFixed(0)}), state ${g.state}`;
+        }
+        for (const tg of r.nameTags(g)) { const lag = tagGap(r, g, tg); if (lag !== null) tagGaps.push(lag); }
+      } else lastAt.clear();
+      // #58: the moon's name card (its lines as ui.js writes them; its box as style.css draws
+      // it, render.js cardBox) on none of the kids, wherever main.js puts it (cardSpot).
+      if (g.state === 'card' && t > 0.4 && Math.abs(t % 0.2) < 1 / 60) {
+        cards++;
+        const card = cardLines(L.name, li + 1, LEVELS.length, crewOfLevel(L), 3, false, true, touch);
+        const s = r.cardSpot(g, card), b = cardBox(w, h, card, s.x, s.y);
+        const box = { l: b.x - b.hw, r: b.x + b.hw, t: b.y - b.hh, b: b.y + b.hh };
+        cardBad = cardBad || uiClear(r, g, box, 'name card');
+        if (box.l < 0 || box.r > w || box.t < 0 || box.b > h) cardBad = cardBad || `name card off screen (${box.l.toFixed(0)}..${box.r.toFixed(0)} x ${box.t.toFixed(0)}..${box.b.toFixed(0)})`;
       }
       // #54: the ROUND N / RING OF N banner (shown 0.9 s from the round's start, slammed in
       // by 0.3 s) on none of the kids nor an aim preview held through the banner.
@@ -518,6 +569,17 @@ for (let li = 0; li < LEVELS.length; li++) {
       extra = `, still: ${still.dp.toFixed(2)} units / ${still.dr.toFixed(2)} deg over ${span.toFixed(0)} s`;
     }
     if (w < h) extra += `, edge markers on ${(marked / 60).toFixed(1)} s`;
+    // #58: tags pinned to their kids (they once trailed fast bots by 50-100 px).
+    tagGaps.sort((a, b) => a - b);
+    const gq = (q) => tagGaps[Math.min(tagGaps.length - 1, Math.floor(q * tagGaps.length))] ?? 0;
+    const gm = tagGaps.reduce((a, b) => a + b, 0) / Math.max(1, tagGaps.length);
+    if (gm > TAG_PIN.mean || gq(0.95) > TAG_PIN.p95) { console.log(`FAIL ${L.name} ${w}x${h}: name tags trail their moving kids by ${gm.toFixed(1)} px on average (95% within ${gq(0.95).toFixed(0)} px; need <= ${TAG_PIN.mean} / ${TAG_PIN.p95})`); fails++; }
+    extra += `, tags trail moving kids ${gm.toFixed(1)}/${gq(0.95).toFixed(0)} px (mean/95%, ${tagGaps.length} frames)`;
+    lastAt.clear();
+    if (chevBad) { console.log(`FAIL ${L.name} ${w}x${h}: ${chevBad}`); fails++; }
+    if (cardBad || cards < 5) { console.log(`FAIL ${L.name} ${w}x${h}: ${cardBad || `the name card checked only ${cards} times`}`); fails++; }
+    extra += `, name card clear of the kids ${cards} times`;
+    extra += `, chevron clear of the score ${chevN} frames (${chevBeside} beside the kid)`;
     const hidPct = (100 * (tagStats.hidden || 0)) / Math.max(1, tagStats.want);
     if (hidPct > MAX_HIDDEN_PCT) { console.log(`FAIL ${L.name} ${w}x${h}: ${hidPct.toFixed(0)}% of name tags left out (no free spot; most ${MAX_HIDDEN_PCT}%)`); fails++; }
     extra += `, tags ${tagStats.n} ok (${Math.round((100 * tagStats.away) / Math.max(1, tagStats.n))}% away from the moon, ${hidPct.toFixed(0)}% left out), banner clear ${banners} times`;
