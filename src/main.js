@@ -150,7 +150,7 @@ function frame(now) {
   if (drag && !p.ko && (game.state === 'intro' || game.state === 'play') && !p.locked) {
     const t = dragToThrow(drag.dx, drag.dy, drag.len);
     const pv = game.preview(p, t.dx, t.dy, t.speed);
-    renderer.setPreview(pv.points, pv.outcome, game.state !== 'intro');
+    renderer.setPreview(pv.points, pv.outcome, { fadeTail: game.state !== 'intro', dir: { x: t.dx, y: t.dy }, power: t.frac });
     const band = (game.state === 'intro' && showBand && pv.band) ? pv.band.map(speedToFrac) : null;
     ui.meter(true, speedToFrac(pv.speed), band, pv.outcome);
     p.windup = t.frac;

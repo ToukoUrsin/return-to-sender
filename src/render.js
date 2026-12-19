@@ -179,18 +179,68 @@ export class Renderer {
   }
 
   buildPools() {
-    // Trajectory preview dots.
+    // Trajectory preview: dots sized in world units that shrink along the path, coloured
+    // by outcome, with a dark outline ring so they read on white snow and on black sky.
     const pn = 400;
     const pg = new THREE.BufferGeometry();
     pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pn * 3), 3));
     pg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pn * 3), 3));
+    pg.setAttribute('size', new THREE.BufferAttribute(new Float32Array(pn), 1));
+    pg.setAttribute('alpha', new THREE.BufferAttribute(new Float32Array(pn), 1));
     pg.setDrawRange(0, 0);
-    this.preview = new THREE.Points(pg, new THREE.PointsMaterial({
-      size: 0.34, map: this.dot, vertexColors: true, transparent: true, depthWrite: false, depthTest: false,
-    }));
-    this.preview.renderOrder = 5;
+    this.previewMat = new THREE.ShaderMaterial({
+      uniforms: { uScale: { value: 500 } },
+      vertexShader: `
+        attribute float size;
+        attribute float alpha;
+        attribute vec3 color;
+        varying vec3 vColor;
+        varying float vAlpha;
+        uniform float uScale;
+        void main() {
+          vColor = color;
+          vAlpha = alpha;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = max(2.0, size * uScale / -mv.z);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        varying vec3 vColor;
+        varying float vAlpha;
+        void main() {
+          float d = length(gl_PointCoord - 0.5) * 2.0;
+          if (d > 1.0) discard;
+          float core = 1.0 - smoothstep(0.58, 0.68, d);
+          float edge = 1.0 - smoothstep(0.9, 1.0, d);
+          vec3 c = mix(vec3(0.04, 0.07, 0.18), vColor, core);
+          gl_FragColor = vec4(c, vAlpha * max(core, edge * 0.8));
+        }`,
+      transparent: true, depthWrite: false, depthTest: false,
+    });
+    this.preview = new THREE.Points(pg, this.previewMat);
+    this.preview.renderOrder = 6;
     this.preview.frustumCulled = false;
     this.scene.add(this.preview);
+
+    // Soft arrow at the start of the throw: direction, length by power.
+    const arrow = new THREE.Group();
+    const mk = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false });
+    const headShape = new THREE.Shape([new THREE.Vector2(0, -0.42), new THREE.Vector2(0.62, 0), new THREE.Vector2(0, 0.42)]);
+    const shaftGeo = new THREE.PlaneGeometry(1, 0.26).translate(0.5, 0, 0);
+    const headGeo = new THREE.ShapeGeometry(headShape);
+    this.arrowFill = mk(0xffffff, 0.85);
+    const outline = mk(0x0a1230, 0.55);
+    const shaftO = new THREE.Mesh(shaftGeo, outline), headO = new THREE.Mesh(headGeo, outline);
+    shaftO.scale.set(1, 1.7, 1); headO.scale.setScalar(1.35); headO.position.x = -0.12;
+    const shaft = new THREE.Mesh(shaftGeo, this.arrowFill), head = new THREE.Mesh(headGeo, this.arrowFill);
+    const shaftGroup = new THREE.Group(); shaftGroup.add(shaftO, shaft);
+    const headGroup = new THREE.Group(); headGroup.add(headO, head);
+    arrow.add(shaftGroup, headGroup);
+    arrow.traverse((o) => { o.renderOrder = 7; });
+    arrow.userData = { shaftGroup, headGroup };
+    arrow.visible = false;
+    this.arrow = arrow;
+    this.scene.add(arrow);
 
     // Snow puffs.
     const g = new THREE.BufferGeometry();
@@ -327,6 +377,10 @@ export class Renderer {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    // World-unit point sizes: pixels per unit at distance 1.
+    if (this.previewMat) {
+      this.previewMat.uniforms.uScale.value = (h * this.renderer.getPixelRatio()) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    }
     this.w = w; this.h = h;
     const touch = document.body.classList.contains('touch');
     // Keep the action clear of the score at the top and the touch buttons at the bottom.
@@ -475,21 +529,42 @@ export class Renderer {
     this.ring = null;
   }
 
-  setPreview(points, outcome, fadeTail = true) {
+  /**
+   * points: [x0, y0, x1, y1, ...] along the throw. dir: unit throw direction, power 0..1.
+   * fadeTail: fade towards the end (rounds); the intro's full lap stays solid.
+   */
+  setPreview(points, outcome, { fadeTail = true, dir = null, power = 0.5 } = {}) {
     const g = this.preview.geometry;
-    const pos = g.attributes.position, col = g.attributes.color;
-    const n = Math.min(points.length / 2, pos.count);
+    const pos = g.attributes.position, col = g.attributes.color, size = g.attributes.size, alpha = g.attributes.alpha;
+    // Skip dots hidden under the arrow.
+    const arrowLen = 1.3 + 2.4 * power;
+    let first = 0;
+    while (first < points.length / 2 - 1 &&
+      Math.hypot(points[first * 2] - points[0], points[first * 2 + 1] - points[1]) < arrowLen + 0.5) first++;
+    const n = Math.min(points.length / 2 - first, pos.count);
     const c = OUTCOME_COLOR[outcome] || WHITE;
     for (let i = 0; i < n; i++) {
-      pos.setXYZ(i, points[i * 2], points[i * 2 + 1], 0.6);
-      const f = fadeTail ? Math.max(0.15, 1 - i / n) : 1;
-      col.setXYZ(i, c.r * f, c.g * f, c.b * f);
+      const j = i + first;
+      const u = n > 1 ? i / (n - 1) : 0;
+      pos.setXYZ(i, points[j * 2], points[j * 2 + 1], 0.8);
+      col.setXYZ(i, c.r, c.g, c.b);
+      size.setX(i, 0.62 - 0.36 * u);
+      alpha.setX(i, fadeTail ? 1 - 0.75 * u : 1 - 0.3 * u);
     }
-    pos.needsUpdate = col.needsUpdate = true;
+    pos.needsUpdate = col.needsUpdate = size.needsUpdate = alpha.needsUpdate = true;
     g.setDrawRange(0, n);
+    if (dir && points.length >= 2) {
+      const a = this.arrow;
+      a.visible = true;
+      a.position.set(points[0], points[1], 0.9);
+      a.rotation.z = Math.atan2(dir.y, dir.x);
+      a.userData.shaftGroup.scale.x = arrowLen;
+      a.userData.headGroup.position.x = arrowLen;
+      this.arrowFill.color.copy(c);
+    }
   }
 
-  hidePreview() { this.preview.geometry.setDrawRange(0, 0); }
+  hidePreview() { this.preview.geometry.setDrawRange(0, 0); this.arrow.visible = false; }
 
   // ------------------------------------------------------------------ kids
 
