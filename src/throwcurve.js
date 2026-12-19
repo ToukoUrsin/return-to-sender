@@ -2,10 +2,13 @@
 // runs under node (tools/drag-check.mjs, tools/aim-check.mjs).
 //
 // Power curve. A drag of REACH x the short side of the screen is full power (a thumb's
-// comfortable reach on a phone). The drag fraction u (0..1) maps to throw speed piecewise:
-// the moon's orbit band (the speeds of a flat throw that go all the way round, from where
-// the kid stands) always takes u = BAND_U[0]..BAND_U[1], almost half the drag. Linear
-// power gave the band ~22% of a 0.3 x short-side drag: ~25 px on a 390 px phone.
+// comfortable reach on a phone), and never longer than MAX_DRAG px (#64: on a 720 px-high
+// desktop 0.45 x 720 = 324 px put the orbit band at 104-253 px, past an ordinary mouse
+// flick; capped, it sits at about 64-156 px there, and the phone is unchanged).
+// The drag fraction u (0..1) maps to throw speed piecewise: the moon's orbit band (the
+// speeds of a flat throw that go all the way round, from where the kid stands)
+// always takes u = BAND_U[0]..BAND_U[1], almost half the drag. Linear power gave the
+// band ~22% of a 0.3 x short-side drag: ~25 px on a 390 px phone.
 //
 // Releases. Every release either throws or says why not: a release up to BUFFER s before
 // a throw is allowed (cooldown, the round banner) is held and thrown as soon as it can be;
@@ -15,17 +18,18 @@ import { classifyKepler } from './physics.js';
 import { MAX_IN_AIR } from './game.js';
 
 export const REACH = 0.45;              // full-power drag, as a fraction of min(w, h)
+export const MAX_DRAG = 200;            // px: the longest full-power drag on any screen (#64)
 export const BAND_U = [0.32, 0.78];     // where the orbit band sits on the drag (and meter)
 export const BUFFER = 0.4;              // s: how early a release may come and still throw
 const MIN_BAND = 0.02;                  // a thinner band can't be hit or seen: the meter shows the flat one
 
 /** Drag length (px) to drag fraction u in 0..1. */
 export function dragFrac(len, w, h) {
-  return Math.max(0, Math.min(1, len / (REACH * Math.min(w, h))));
+  return Math.max(0, Math.min(1, len / fullDrag(w, h)));
 }
 
 /** Drag length (px) for full power on this screen. */
-export const fullDrag = (w, h) => REACH * Math.min(w, h);
+export function fullDrag(w, h) { return Math.min(MAX_DRAG, REACH * Math.min(w, h)); }
 
 /**
  * The curve's knots: speeds at u = 0, BAND_U[0], BAND_U[1], 1. band = [lo, hi] throw

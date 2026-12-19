@@ -82,13 +82,17 @@ Two consequences shape the play:
 | physics step | 1/240 s, velocity Verlet | energy drift 1e-14 over 50 laps |
 
 Drag length → power (`src/throwcurve.js`): full power at 45% of the smaller
-screen dimension, a thumb's comfortable reach. **Change after playtest 1:**
+screen dimension, a thumb's comfortable reach, but never more than 200 px.
+**Change after playtest 5 (#64):** at 1280x720 full power took 324 px, so the
+band started at 104 px and a tester's 60–95 px mouse flicks never orbited;
+capped, every 80–140 px flick orbits there (`tools/drag-check.mjs`) and the
+phone (175 px) is unchanged. **Change after playtest 1:**
 power used to be linear in drag length (full at 30%), which left the orbit
 band ~25 px of drag on a 390 px phone. Now the drag runs on a piecewise curve
 whose middle 32–78% is always the band of a flat throw from where the kid
 stands (towards the side you aim; spin, summits and Double Moon included,
-simulated where there is no formula). That is ≥ 74 px on a phone and ≈ 150 px
-on a 720 px-high desktop, on every moon. The keyboard power uses the same curve.
+simulated where there is no formula). That is ≥ 74 px on a phone and ≥ 93 px
+(64–156 px) on a 1280x720 desktop, on every moon. The keyboard power uses the same curve.
 
 ## Physics
 
