@@ -2020,7 +2020,8 @@ export class Renderer {
       const portrait = this.camera.aspect < 0.85;
       // Close on your kid only before the first throw of the opening (landscape). After
       // a miss the shot pulls out to the whole moon and the dummy bot.
-      const close = !portrait && game.state === 'intro' && !game.intro.ball && !game.intro.misses;
+      // (Nor once the bot shows the throw, #58: its kid and its lap are the shot.)
+      const close = !portrait && game.state === 'intro' && !game.intro.ball && !game.intro.misses && !game.intro.demo && !game.intro.demoDone;
       // Always: the player, with sky above them.
       add(feet.x - pc * 2.5, feet.y - ps * 2.5);
       add(feet.x + pc * 7.5, feet.y + ps * 7.5);

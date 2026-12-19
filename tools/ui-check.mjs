@@ -98,7 +98,7 @@ function transitionEnds(t = '') {
 
 // 4. #54, the judges' third round.
 {
-  const { Game, NUDGE_AFTER, MAX_IN_AIR } = await import(pathToFileURL(path.join(root, 'src/game.js')));
+  const { Game, NUDGE_AFTER, MAX_IN_AIR, DEMO_AFTER } = await import(pathToFileURL(path.join(root, 'src/game.js')));
   const { UI } = await import(pathToFileURL(path.join(root, 'src/ui.js')));
   const { BAND_U } = await import(pathToFileURL(path.join(root, 'src/throwcurve.js')));
   const main = read('src/main.js');
@@ -124,12 +124,16 @@ function transitionEnds(t = '') {
     let missAt = null;
     for (let i = 0; i < 600 && missAt === null; i++) { step(1 / 60); if (g.intro.misses) missAt = g.time; }
     const hint = ev.filter((e) => e.type === 'hint').at(-1);
-    step(NUDGE_AFTER - 0.2);
-    const quiet = nudges().length;
-    step(0.4);
-    const again = nudges().at(-1);
-    ok(early === 0 && first?.on === true && off?.on === false && missAt !== null && quiet === 2 && again?.on === true && again.at - missAt <= NUDGE_AFTER + 0.25 && hint?.showBand,
-      `opening: the nudge comes ${NUDGE_AFTER} s after the hint (none before), goes with the throw, and comes back ${again ? (again.at - missAt).toFixed(2) : '-'} s after the miss ("${hint?.text}")`);
+    // After the miss, the next prompt: the nudge again NUDGE_AFTER s on, or the bot's demo
+    // (#58) at DEMO_AFTER s into the opening, whichever is due first. Nothing goes still.
+    const due = Math.min(missAt + NUDGE_AFTER, DEMO_AFTER);
+    const next = () => ev.find((e) => e.at > missAt && ((e.type === 'nudge' && e.on) || (e.type === 'introDemo' && e.on)));
+    step(due - g.time - 0.2);
+    const quiet = next();
+    step(0.45);
+    const again = next();
+    ok(early === 0 && first?.on === true && off?.on === false && missAt !== null && !quiet && again && again.at <= due + 0.25 && hint?.showBand,
+      `opening: the nudge comes ${NUDGE_AFTER} s after the hint (none before), goes with the throw; after the miss ("${hint?.text}") the ${again?.type === 'introDemo' ? 'bot\'s demo' : 'nudge'} comes ${again ? (again.at - missAt).toFixed(2) : '-'} s on`);
   }
   // 4b. The nudge on screen: the meter stays up with the orbit band (BAND_U), the hand shows;
   //     main.js wires the event and places the hand every frame; off again with the throw.

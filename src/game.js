@@ -27,9 +27,19 @@ export const KID = {
   playerCd: 0.8,
 };
 export const MAX_IN_AIR = 2;
+// Two of the player's throws are "the same throw" (#58: one tester won by repeating a drag)
+// within this many degrees, this share of speed, and this far round the moon (rad).
+export const REPEAT = { deg: 6, speed: 0.06, at: 0.15 };
 // The opening (#54): no throw yet, or a miss, and NUDGE_AFTER s with nothing new: the meter
 // shows the orbit band again and a hand does the drag (a 'nudge' event), until a throw.
 export const NUDGE_AFTER = 4;
+// #58: DEMO_AFTER s into the opening with no orbit yet (and nothing in flight), the bot shows
+// it: a flat orbit from its head that comes round and bonks it. Then "Your turn"; one more
+// miss after that and the duel starts anyway.
+export const DEMO_AFTER = 8;
+const DEMO_WINDUP = 0.9;        // s the bot winds up before its demo throw
+const DEMO_REST = 1.8;          // s after the bonk before it gets up and it's your turn
+const DEMO_MAX = 9;             // s: the demo ends by then whatever happened
 
 export const ROUND_TIME = 60;
 export const WINS_NEEDED = 2;   // best of 3
@@ -137,6 +147,9 @@ export class Game {
     this.roundT = ROUND_TIME;
     this.quietT = 0;            // s of play since anyone last threw (bots break a stall: bots.js)
     this.playerQuietT = 0;      // s of play since the player last threw, or GO (bots' pressure: bots.js)
+    this.playerThrows = 0;      // the player's throws since GO (none yet: an idle player, bots.js)
+    this.playerRepeats = 0;     // the same throw again, so many times in a row (noteRepeat)
+    this.lastPlayerThrow = null;
     this.stateT = 0;
     this.title = !!opts.title;
     this.noDemo = !!opts.noDemo;
@@ -154,7 +167,8 @@ export class Game {
     this.player = this.kids.find((k) => k.isPlayer);
     this.bots = this.kids.filter((k) => !k.isPlayer);
     this.bot = this.bots[0] || null;
-    this.intro = { misses: 0, ball: null, path: [], slowmo: false, idleT: 0, nudging: false };
+    // t: s in the opening; demo: the bot's demo throw under way (#58), demoDone after it.
+    this.intro = { misses: 0, ball: null, path: [], slowmo: false, idleT: 0, nudging: false, t: 0, demo: null, demoDone: false };
 
     if (this.title) this.startTitle();
     else if (opts.intro && L.intro) this.startIntro();
@@ -673,13 +687,27 @@ export class Game {
     k.cooldown = this.throwCd(k);
     k.throwAnim = 1;
     this.quietT = 0;
-    if (k.isPlayer) this.playerQuietT = 0;
+    if (k.isPlayer) { this.playerQuietT = 0; this.playerThrows++; if (!intro) this.noteRepeat(k, dx, dy, speed); }
     const f = this.frame(k), side = dx * f.tx + dy * f.ty;
     if (Math.abs(side) > 0.2) k.facing = side > 0 ? 1 : -1;
     if (k.isPlayer && !intro) this.stats.throws++;
     this.emit('throw', { ball, kid: k, speed, power: (speed - this.level.vMin) / (this.level.vMax - this.level.vMin) });
     if (intro) this.onIntroThrow(ball);
     return ball;
+  }
+
+  /**
+   * The same throw again (#58): playerRepeats counts the player's throws in a row that match
+   * the one before (within REPEAT's angle, speed and spot), across rounds. Bots read it.
+   */
+  noteRepeat(k, dx, dy, speed) {
+    const f = this.frame(k), up = dx * f.ux + dy * f.uy, along = dx * f.tx + dy * f.ty;
+    const now = { deg: (Math.atan2(up, Math.abs(along)) * 180) / Math.PI, dir: Math.sign(along), speed, at: k.theta };    // the spot on the moon (it may spin)
+    const was = this.lastPlayerThrow;
+    const same = was && was.dir === now.dir && Math.abs(was.deg - now.deg) < REPEAT.deg &&
+      Math.abs(was.speed - now.speed) < REPEAT.speed * was.speed && Math.abs(angleDelta(was.at, now.at)) < REPEAT.at;
+    this.playerRepeats = same ? this.playerRepeats + 1 : 0;
+    this.lastPlayerThrow = now;
   }
 
   // ---------------------------------------------------------------- intro script
@@ -705,16 +733,87 @@ export class Game {
     I.ball = null;
     I.misses++;
     I.idleT = 0;
+    // After the bot's demo, one more miss and the duel starts anyway (#58).
+    if (I.demoDone) {
+      this.emit('hint', { text: '' });
+      this.emit('introDone', { skipped: true });
+      this.startCard();
+      return;
+    }
     const text = ball.outcome === 'land' ? 'A bit harder, and flatter'
       : ball.outcome === 'escape' ? 'A bit softer' : 'Try again';
     this.emit('hint', { text, showBand: true });
   }
 
+  /**
+   * The bot shows the throw (#58): you duck and wait; it winds up and throws a flat orbit
+   * from its head at the circular speed, which comes round over you and bonks it (RETURN TO
+   * SENDER, its own). Emits 'introDemo' { on }.
+   */
+  startIntroDemo() {
+    const I = this.intro, m = this.bot, p = this.player;
+    if (I.nudging) { I.nudging = false; this.emit('nudge', { on: false }); }
+    I.demo = { t: 0, ball: null, hitT: null };
+    p.locked = true; p.vTheta = 0; p.duck = true;
+    m.ghost = false; m.duck = false;
+    this.emit('hint', { text: `Watch ${m.name}` });
+    this.emit('introDemo', { on: true });
+  }
+
+  updateIntroDemo(dt) {
+    const I = this.intro, D = I.demo, m = this.bot, p = this.player;
+    D.t += dt;
+    p.duck = true;
+    if (!D.ball && D.hitT === null) {
+      m.windup = Math.min(1, D.t / DEMO_WINDUP);
+      if (D.t >= DEMO_WINDUP) D.ball = this.demoThrow(m);
+      return;
+    }
+    if (D.ball && D.hitT === null) {
+      // The last stretch of its lap in slow motion, like the opening's own joke.
+      if (Math.abs(D.ball.swept) > TAU * 0.86) this.targetScale = 0.35;
+      if (!this.balls.includes(D.ball)) { D.hitT = 0; this.targetScale = 1; }
+    } else if (D.hitT !== null) D.hitT += dt;
+    if ((D.hitT !== null && D.hitT >= DEMO_REST) || D.t >= DEMO_MAX) this.endIntroDemo();
+  }
+
+  /** The bot's demo ball: flat, at the circular speed from its head, round the way it faces. */
+  demoThrow(m) {
+    const rel = this.release(m, true), f = this.frame(m), b = this.bodyOf(m);
+    const v = Math.sqrt(b.gm / Math.hypot(rel.x - b.x, rel.y - b.y)), side = m.facing || 1;
+    const vx = f.tx * side * v, vy = f.ty * side * v;
+    const p = makeParticle(rel.x, rel.y, vx, vy, this.bodies);
+    const { outcome, apo } = this.classify(rel.x, rel.y, vx, vy);
+    const ball = {
+      id: nextId++, ...p, r: BALL_R, owner: m, age: 0, cleared: false,
+      swept: 0, prevAng: Math.atan2(rel.y - this.lapCenter.y, rel.x - this.lapCenter.x),
+      outcome, apo, banked: false, ring: false, moonSwept: null, moonAng: null, dropped: false, demoThrow: true,
+    };
+    this.balls.push(ball);
+    m.windup = 0; m.throwAnim = 1;
+    this.emit('throw', { ball, kid: m, speed: v, power: (v - this.level.vMin) / (this.level.vMax - this.level.vMin) });
+    return ball;
+  }
+
+  /** The bot gets up where it stood; your turn. */
+  endIntroDemo() {
+    const I = this.intro, m = this.bot, p = this.player;
+    if (I.demo?.ball && this.balls.includes(I.demo.ball)) this.removeBall(I.demo.ball, 'demo');
+    I.demo = null; I.demoDone = true; I.idleT = 0;
+    this.targetScale = 1;
+    m.ko = false; m.koT = 0; m.alt = 0; m.vAlt = 0; m.vTheta = 0; m.windup = 0; m.duck = false;
+    m.theta = (typeof m.spawn.a === 'function' ? m.spawn.a(this.up) : m.spawn.a) - this.bodyOf(m).rot; m.facing = 1;
+    m.ghost = true; m.locked = true;
+    p.locked = false; p.duck = false;
+    this.emit('introDemo', { on: false });
+    this.emit('hint', { text: 'Your turn', showBand: true });
+  }
+
   updateIntro() {
     const I = this.intro;
-    // The dummy bot ducks whenever anything comes near.
+    // The dummy bot ducks whenever anything comes near (not while it shows the throw).
     const h = this.headPos(this.bot);
-    this.bot.duck = this.balls.some((b) => Math.hypot(b.x - h.x, b.y - h.y) < 4);
+    if (!I.demo) this.bot.duck = this.balls.some((b) => Math.hypot(b.x - h.x, b.y - h.y) < 4);
     const ball = I.ball;
     if (!ball) return;
     if (ball.outcome === 'escape' && ball.age > 1.0) { this.removeBall(ball, 'escape'); return; }
@@ -979,10 +1078,14 @@ export class Game {
       case 'intro': {
         // Never a still screen: waiting on the player for NUDGE_AFTER s brings the nudge.
         const I = this.intro;
+        I.t += realDt;
         if (!I.ball && !this.player.locked) {
           I.idleT += realDt;
           if (!I.nudging && I.idleT >= NUDGE_AFTER) { I.nudging = true; this.emit('nudge', { on: true }); }
         }
+        // DEMO_AFTER s and no orbit yet: the bot shows it (once; never mid-throw or mid-jump).
+        if (!I.demo && !I.demoDone && !I.ball && I.t >= DEMO_AFTER && this.player.alt <= 0 && !this.player.locked) this.startIntroDemo();
+        if (I.demo) this.updateIntroDemo(realDt);
         break;
       }
       case 'joke':
@@ -993,7 +1096,7 @@ export class Game {
         if (this.stateT <= 0) this.startRound();
         break;
       case 'roundStart':
-        if (this.stateT <= 0) { this.setState('play'); this.graceT = RING_GRACE; this.quietT = 0; this.playerQuietT = 0; }
+        if (this.stateT <= 0) { this.setState('play'); this.graceT = RING_GRACE; this.quietT = 0; this.playerQuietT = 0; this.playerThrows = 0; }
         break;
       case 'play':
         this.roundT -= realDt * this.timeScale;

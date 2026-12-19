@@ -31,11 +31,14 @@ export const NOVICE = {
   DUCK: 0.5,             // chance the dodge is a duck (else a jump)
   // ring: true = aims with the target ring (#42), see wiggle().
   ring: false,
+  spam: false,           // true = repeats one drag (Novice.spam, bot-check's spam mode)
   WIGGLE: 24,            // drag positions tried before giving up and throwing anyway
   WIGGLE_DEG: 30,        // deg, the furthest it moves the angle from its rough aim
   WIGGLE_U: 0.25,        // drag fraction, the furthest it moves the power
 };
 const DUCK_HOLD = 0.7;   // s a duck is held
+// The spammer (spam: true, see Novice.spam): one drag, repeated.
+export const SPAM = { GAP: [2.5, 4.5], DEG: 2, U: 0.015 };
 
 const LINEAR_REACH = 0.3;
 const AIM_DT = 1 / 120;
@@ -118,6 +121,7 @@ export class Novice {
     const g = this.game, k = this.kid, c = k.ctrl;
     c.move = 0; c.duck = false; c.jump = false;
     if (g.state !== 'play' || k.ko) return;
+    if (this.p.spam) { this.spam(dt); return; }
     this.dodge(dt);
     this.t -= dt;
     if (this.t > 0 || !g.canThrow(k) || k.alt > 0) return;
@@ -151,6 +155,27 @@ export class Novice {
       if (hit && !hit.self) { this.ringed++; return { deg: d, u: uu }; }
     }
     return { deg, u };
+  }
+
+  /**
+   * The spammer (#58, bot-check's spam mode): the novice's first throw of the duel (its rough
+   * aim and its error), then that same drag again and again, a hair off each time
+   * (SPAM_DEG, SPAM_U), every SPAM_GAP s; it never dodges. One tester won Pebble 2:1 so.
+   */
+  spam(dt) {
+    const g = this.game, k = this.kid;
+    this.t -= dt;
+    if (this.t > 0 || !g.canThrow(k) || k.alt > 0) return;
+    this.t = between(SPAM.GAP);
+    if (!this.drag) {
+      const aim = this.intent();
+      if (!aim) return;
+      this.drag = { deg: aim.deg + gauss() * this.p.ANGLE_SD, u: aim.u + (gauss() * this.p.DRAG_SD) / this.reach, side: aim.side };
+    }
+    const d = this.drag;
+    const { dx, dy } = this.dir(Math.max(-30, Math.min(89, d.deg + gauss() * SPAM.DEG)), d.side);
+    const th = this.throwAt(dx, dy, d.u + gauss() * SPAM.U);
+    if (g.throwBall(k, th.dx, th.dy, th.speed)) this.throws++;
   }
 
   /** Rarely notices a ball coming, and jumps or ducks a beat late. */
