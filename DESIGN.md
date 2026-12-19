@@ -298,7 +298,24 @@ Throw whoosh (swept band-passed noise), splat (low-passed noise + thump),
 bonk (falling triangle + click), puff, jump blip, a whistle with Doppler for
 the nearest ball (fake speed of sound so the pitch drop is audible), stamp
 chord, and a small loop: I–vi–IV–V pads, pentatonic bells, sleigh-bell ticks,
-through a soft echo. Mute button top-right, remembered in localStorage.
+through a soft echo. Mute button top-right (music and effects), remembered in
+localStorage.
+
+Music (`src/music.js`, pure data): the same gentle loop in a key and tempo
+per moon, switched on the next bar line when the moon changes:
+
+| | Key | bpm | |
+|---|---|---|---|
+| Title | C | 76 | sparse bells, no sleigh bells |
+| Pebble | C | 96 | |
+| Big Slow | A♭ | 78 | sparse bells: lazy |
+| Spinner | D | 104 | brisk |
+| Double Moon | F | 90 | |
+| Newton's Mountain | B♭ | 86 | broad |
+
+The music ducks under every hit (to 45% for 0.4 s), under trick stings (to
+25% for 1.3 s) and under the opening's RETURN TO SENDER (to 20% for 2.6 s),
+then swells back over ~1 s.
 
 ## Tech
 

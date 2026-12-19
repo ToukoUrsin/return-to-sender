@@ -38,6 +38,7 @@ node tools/levels-check.mjs  # spawns, demo throws, spin and mountain physics
 node tools/run-check.mjs     # the five-moon run, cards, saved best and opening flag
 node tools/trick-check.mjs   # trick shots: names, counts, a real Around the World
 node tools/crew-check.mjs    # bot casting, colours, short lines, bubbles stay rare
+node tools/music-check.mjs   # keys and tempos per moon, bar-line switches, ducking, mute
 node tools/static-check.mjs  # imports, three.js names, builds the models
 node tools/camera-check.mjs  # camera never NaN, every kid in view, all moons, both orientations
 ```

@@ -1,6 +1,9 @@
 // Everything synthesised with WebAudio. The context is created on the first gesture.
 
+import { TUNES, stepNotes, stepTime } from './music.js';
+
 const MUTE_KEY = 'rts-muted';
+const MUSIC_LEVEL = 0.22;      // music bus gain: gentle, it plays for minutes
 
 export class Sound {
   constructor() {
@@ -23,7 +26,7 @@ export class Sound {
     this.sfx.gain.value = 0.9;
     this.sfx.connect(this.master);
     this.musicBus = ctx.createGain();
-    this.musicBus.gain.value = 0.22;
+    this.musicBus.gain.value = MUSIC_LEVEL;
     this.musicBus.connect(this.master);
 
     // Shared noise buffer.
@@ -274,14 +277,13 @@ export class Sound {
 
   // ------------------------------------------------------------ music
 
+  /**
+   * The music scheduler: looks 0.25 s ahead every 50 ms and plays the steps of the
+   * current tune (music.js). setTune() switches key and tempo on the next bar line.
+   */
   startMusic() {
     const ctx = this.ctx;
-    const bpm = 96, beat = 60 / bpm;
-    // I - vi - IV - V in C, voiced softly. Bells play a pentatonic figure.
-    const chords = [[261.63, 329.63, 392.0, 493.88], [220.0, 261.63, 329.63, 392.0], [174.61, 220.0, 261.63, 329.63], [196.0, 246.94, 293.66, 392.0]];
-    const bass = [130.81, 110.0, 87.31, 98.0];
-    const penta = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
-    const figure = [0, 2, 4, 3, 2, -1, 1, 2, 5, 4, 2, -1, 3, 2, 0, -1];
+    this.tune = this.tune || TUNES.title;
     let step = 0;
     let next = ctx.currentTime + 0.1;
     const pad = (f, t, dur) => {
@@ -327,20 +329,38 @@ export class Sound {
     };
     const tick = () => {
       while (next < ctx.currentTime + 0.25) {
-        const bar = Math.floor(step / 8) % 4;
-        const half = beat / 2;
-        if (step % 8 === 0) {
-          for (const f of chords[bar]) pad(f, next, beat * 4);
-          pad(bass[bar], next, beat * 4);
-        }
-        const fi = figure[step % 16];
-        if (fi >= 0 && (step % 32 < 16 || step % 2 === 0)) bell(penta[(fi + bar) % penta.length], next);
-        if (step % 2 === 1) jingle(next);
-        next += half;
+        // A new tune waits for the bar line, then starts its loop from the top.
+        if (this.pendingTune && step % 8 === 0) { this.tune = this.pendingTune; this.pendingTune = null; step = 0; }
+        const n = stepNotes(this.tune, step);
+        for (const f of n.pads) pad(f, next, n.dur);
+        if (n.bass) pad(n.bass, next, n.dur);
+        if (n.bell) bell(n.bell, next);
+        if (n.jingle) jingle(next);
+        next += stepTime(this.tune);
         step++;
       }
     };
     this.musicTimer = setInterval(tick, 50);
     tick();
+  }
+
+  /** Switch the tune (a moon's key and tempo, or the title's) from the next bar line. */
+  setTune(tune) {
+    if (!tune || tune === (this.pendingTune || this.tune)) return;
+    if (!this.ctx) { this.tune = tune; return; }
+    this.pendingTune = tune;
+  }
+
+  /**
+   * Dip the music under a hit or a trick sting, then let it swell back.
+   * depth: fraction of the music level kept; hold: seconds at the bottom.
+   */
+  duck(depth = 0.35, hold = 0.6) {
+    if (!this.ctx) return;
+    const g = this.musicBus.gain, t = this.t;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.setTargetAtTime(MUSIC_LEVEL * depth, t, 0.03);
+    g.setTargetAtTime(MUSIC_LEVEL, t + hold, 0.45);
   }
 }
