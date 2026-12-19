@@ -164,10 +164,17 @@ export class UI {
     this.timerEl.classList.toggle('low', s <= 10);
   }
 
-  /** frac in 0..1; band = [lo, hi] fractions or null. */
-  meter(visible, frac = 0, band = null, outcome = 'land') {
-    this.meterEl.classList.toggle('show', visible);
+  /**
+   * frac in 0..1; band = [lo, hi] fractions or null (the "goes all the way round" zone).
+   * wait: greyed, the throw can't go yet (it will be held and thrown when it can).
+   * A refusal from meterNo() keeps the meter up until it has been read.
+   */
+  meter(visible, frac = 0, band = null, outcome = 'land', wait = false) {
+    const no = performance.now() < (this.meterNoUntil || 0);
+    if (!no && this.meterEl.classList.contains('no')) this.meterEl.classList.remove('no');
+    this.meterEl.classList.toggle('show', visible || no);
     if (!visible) return;
+    this.meterEl.classList.toggle('wait', wait);
     this.meterFill.style.width = `${(frac * 100).toFixed(1)}%`;
     this.meterFill.dataset.outcome = outcome;
     if (band) {
@@ -177,6 +184,20 @@ export class UI {
     } else {
       this.meterBand.style.display = 'none';
     }
+  }
+
+  /** A release that didn't throw: the meter shakes, greys and says why for a moment. */
+  meterNo(text) {
+    if (!this.meterMsg) {
+      this.meterMsg = document.createElement('div');
+      this.meterMsg.id = 'meter-msg';
+      this.meterEl.appendChild(this.meterMsg);
+    }
+    this.meterMsg.textContent = text;
+    this.meterEl.classList.remove('no');
+    void this.meterEl.offsetWidth;          // restart the shake
+    this.meterEl.classList.add('no', 'show');
+    this.meterNoUntil = performance.now() + 1100;
   }
 
   /** The quiet title overlay: one line about Newton, one button. */

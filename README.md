@@ -47,6 +47,7 @@ node tools/trick-check.mjs   # trick shots: names, counts, a real Around the Wor
 node tools/crew-check.mjs    # bot casting, colours, short lines, bubbles stay rare
 node tools/music-check.mjs   # keys and tempos per moon, bar-line switches, ducking, mute
 node tools/aim-check.mjs     # keyboard aiming: opening with keys only, every throw reachable
+node tools/drag-check.mjs    # throw curve: orbit window in px (phone, desktop), no silent releases
 node tools/motion-check.mjs  # reduced motion: setting, what it changes, gameplay untouched
 node tools/perf-check.mjs    # frame budget: CPU, draw calls, allocations, every moon, both sizes
 node tools/static-check.mjs  # imports, three.js names, builds the models

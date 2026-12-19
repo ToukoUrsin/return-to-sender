@@ -16,6 +16,7 @@ import { tuneFor } from './music.js';
 import { PerfMeter, perfLine } from './perf.js';
 import { MotionSetting } from './motion.js';
 import { KeyAim, AIM_KEYS, aimToWorld } from './aim.js';
+import { dragFrac, throwFor, curveFrac, orbitBandFor, whyNot, ReleaseQueue } from './throwcurve.js';
 
 const params = new URLSearchParams(location.search);
 const ui = new UI();
@@ -41,13 +42,13 @@ const run = new Run({
   skipIntro: params.has('skip'),
 });
 let game = run.game;
-let showBand = false;
+let releases = null;        // the release queue (set up with the throwing code below)
 
 function onGame(g) {
   game = g;
   renderer.setLevel(g.level, g);
   renderer.hidePreview();
-  showBand = false;
+  releases?.cancel();
   ui.hint('');
   ui.score(g.score);
   ui.title(g.state === 'title');
@@ -105,39 +106,52 @@ function startFromTitle() {
   sound.stamp(false);
   run.start();
 }
-input.onTap = startFromTitle;
 ui.onStart = startFromTitle;
 ui.onNext = () => { ui.hideCards(); run.next(); };
 ui.onAgain = () => { ui.hideCards(); run.start(); };
 
 // ------------------------------------------------------------------ throwing
 
-/** Converts a screen drag (end - start) into a throw: opposite direction, power by length. */
+/** A screen drag (end - start) as a throw: opposite direction, power on the throw curve. */
 function dragToThrow(dx, dy, len) {
-  const minDim = Math.min(renderer.w, renderer.h);
-  const frac = Math.min(1, len / (0.3 * minDim));
   const w = renderer.screenToWorldDir(-dx, -dy);
   const l = Math.hypot(w.x, w.y) || 1;
-  const L = game.level;
-  return { dx: w.x / l, dy: w.y / l, speed: L.vMin + frac * (L.vMax - L.vMin), frac };
+  return throwFor(game, game.player, w.x / l, w.y / l, dragFrac(len, renderer.w, renderer.h));
 }
 
-/** A keyboard aim as a throw (same shape as dragToThrow). */
+/** A keyboard aim as a throw (same shape and same curve as dragToThrow). */
 function keyAimToThrow(aim, f, rightIsPlus) {
   const w = aimToWorld(aim.deg, f, rightIsPlus);
-  const L = game.level;
-  return { dx: w.x, dy: w.y, speed: L.vMin + aim.power * (L.vMax - L.vMin), frac: aim.power };
+  return throwFor(game, game.player, w.x, w.y, aim.power);
 }
 
 const keyAim = new KeyAim();
 const touchUI = document.body.classList.contains('touch');
 
-const speedToFrac = (v) => (v - game.level.vMin) / (game.level.vMax - game.level.vMin);
+// Releases that come a little early (cooldown, the round banner) are held and thrown as
+// soon as they can be; any other refused release says why on the meter.
+releases = new ReleaseQueue();
+function onReleaseResult(r) {
+  if (!r) return;
+  if (r.type === 'throw') {
+    const t = dragToThrow(r.drag.dx, r.drag.dy, r.drag.len);
+    if (!game.throwBall(game.player, t.dx, t.dy, t.speed)) ui.meterNo('Can’t throw now');
+  } else if (r.type === 'no') ui.meterNo(r.text);
+}
+const playing = () => game.state === 'intro' || game.state === 'play' || game.state === 'roundStart';
 
 input.onRelease = (dx, dy, len) => {
   if (run.state === 'title') { startFromTitle(); return; }
-  const t = dragToThrow(dx, dy, len);
-  game.throwBall(game.player, t.dx, t.dy, t.speed);
+  if (!playing()) {
+    // The name card, between rounds: no throw, but not in silence either.
+    if (game.state === 'card' || game.state === 'roundEnd') ui.meterNo(whyNot(game, game.player).text);
+    return;
+  }
+  onReleaseResult(releases.release(game, game.player, { dx, dy, len }, clock));
+};
+input.onTap = (len) => {
+  if (run.state === 'title') { startFromTitle(); return; }
+  if (playing() && !game.player.ko) ui.meterNo(len > 4 ? 'Drag further back' : 'Drag back, then let go');
 };
 
 // ------------------------------------------------------------------ events
@@ -167,7 +181,6 @@ function handle(e) {
     case 'hint':
       // Keyboard players get their way of throwing named in the opening's first hint.
       ui.hint(!touchUI && /^Drag back/.test(e.text) ? `${e.text} (or hold F)` : e.text);
-      if (e.showBand) showBand = true;
       break;
     case 'throw':
       sound.throw(e.power);
@@ -209,10 +222,13 @@ function handle(e) {
       }
       break;
     case 'round':
-      showBand = false;
       ui.hint('');
       ui.stamp(`ROUND ${e.round}`, 'info', 900);
       ui.score(game.score);
+      break;
+    case 'state':
+      // The banner's end, named: a release before it says "Wait for GO".
+      if (e.state === 'play') ui.stamp('GO!', 'info', 600);
       break;
     case 'results':
       setTimeout(() => ui.results(e.result, e.last, LEVELS.length), 1200);
@@ -290,14 +306,19 @@ function frame(now) {
   input.aiming = keyAim.active;
   if (keyAim.active) { p.ctrl.move = 0; p.ctrl.duck = false; }
 
-  // Aiming preview (a drag, or the keyboard aim).
+  // Aiming preview (a drag, or the keyboard aim). Also during the round banner, greyed:
+  // a release then is held and thrown on GO.
   const drag = input.dragVector;
-  if ((drag || keyThrow) && !p.ko && (game.state === 'intro' || game.state === 'play') && !p.locked) {
+  if ((drag || keyThrow) && !p.ko && playing() && !p.locked) {
     const t = keyThrow || dragToThrow(drag.dx, drag.dy, drag.len);
     const pv = game.preview(p, t.dx, t.dy, t.speed);
     renderer.setPreview(pv.points, pv.outcome, { fadeTail: game.state !== 'intro', dir: { x: t.dx, y: t.dy }, power: t.frac });
-    const band = (game.state === 'intro' && showBand && pv.band) ? pv.band.map(speedToFrac) : null;
-    ui.meter(true, speedToFrac(pv.speed), band, pv.outcome);
+    // The orbit band for this direction on the meter, on every moon. Simulated on Double
+    // Moon and the Mountain, so there only near flat (where the orbits are).
+    const steep = Math.abs(t.dx * f.ux + t.dy * f.uy) > 0.5;
+    const vb = game.keplerian || !steep ? orbitBandFor(game, p, t.dx, t.dy, { scripted: game.state === 'intro' }) : null;
+    const band = vb ? vb.map((v) => curveFrac(v, t.curve)) : null;
+    ui.meter(true, curveFrac(pv.speed, t.curve), band, pv.outcome, !!whyNot(game, p));
     p.windup = t.frac;
     renderer.aimPoints = pv.points;
     // Turn to face the throw.
@@ -311,6 +332,7 @@ function frame(now) {
   }
 
   run.update(dt);
+  onReleaseResult(releases.tick(game, game.player, clock));
   for (const e of run.events) handle(e);
   run.events.length = 0;
 

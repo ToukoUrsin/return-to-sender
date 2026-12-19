@@ -97,6 +97,19 @@ html, body {
 #meter-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; background: #fff; }
 #meter-fill[data-outcome="orbit"] { background: var(--ice); box-shadow: 0 0 10px var(--ice); }
 #meter-fill[data-outcome="escape"] { background: #ff5a5a; }
+#meter.wait #meter-fill, #meter.no #meter-fill { background: #9aa3b5; box-shadow: none; }
+#meter.wait #meter-band, #meter.no #meter-band { opacity: .4; }
+#meter.no { animation: meter-shake .35s ease; }
+#meter-msg {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); white-space: nowrap;
+  font-size: 15px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px #000a; opacity: 0; transition: opacity .15s;
+}
+#meter.no #meter-msg { opacity: 1; }
+@keyframes meter-shake {
+  0%, 100% { transform: translateX(-50%); } 20% { transform: translateX(calc(-50% - 7px)); }
+  40% { transform: translateX(calc(-50% + 6px)); } 60% { transform: translateX(calc(-50% - 4px)); } 80% { transform: translateX(calc(-50% + 2px)); }
+}
+body.reduced-motion #meter.no { animation: none; }
 
 /* Buttons. */
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }

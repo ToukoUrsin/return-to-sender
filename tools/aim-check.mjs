@@ -7,6 +7,7 @@
 import { Game } from '../src/game.js';
 import { LEVELS } from '../src/levels.js';
 import { KeyAim, aimToWorld } from '../src/aim.js';
+import { throwFor, dragFrac, fullDrag, BAND_U } from '../src/throwcurve.js';
 
 let bad = 0;
 const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) bad++; };
@@ -60,7 +61,7 @@ function opening(label, setup) {
       const r = aim.release();
       const f = g.frame(g.player);
       const w = aimToWorld(r.deg, f, rightIsPlus);
-      g.throwBall(g.player, w.x, w.y, g.level.vMin + r.power * (g.level.vMax - g.level.vMin));
+      g.throwBall(g.player, w.x, w.y, throwFor(g, g.player, w.x, w.y, r.power).speed);
       throws++;
     }
     g.update(1 / 60); t += 1 / 60;
@@ -95,6 +96,20 @@ for (const [i, L] of LEVELS.entries()) {
     if (Math.hypot(w.x - dir.x, w.y - dir.y) > 0.03 || Math.abs(k.power - power) > 0.02) miss++;
   }
   ok(miss === 0, `${L.name}: 200 random throws all reachable by keyboard${miss ? ` (${miss} missed)` : ''}`);
+}
+
+// 4. Keyboard power runs on the drag's curve: the same power as a drag of that fraction
+//    of the full drag gives the same speed, and the first aim (60%) is in the orbit band.
+for (const [i, L] of LEVELS.entries()) {
+  const g = new Game({ level: i, up: L.up ? L.up(false) : Math.PI / 2 });
+  const f = g.frame(g.player);
+  let same = true;
+  for (let n = 0; n <= 20; n++) {
+    const u = n / 20, len = u * fullDrag(390, 844);
+    if (Math.abs(throwFor(g, g.player, f.tx, f.ty, u).speed - throwFor(g, g.player, f.tx, f.ty, dragFrac(len, 390, 844)).speed) > 1e-9) same = false;
+  }
+  const first = new KeyAim().power;
+  ok(same && first > BAND_U[0] && first < BAND_U[1], `${L.name}: keyboard power and drag share the throw curve; first aim ${first} is in the band ${BAND_U.join('..')}`);
 }
 
 console.log(bad ? `FAIL: ${bad}` : 'aim checks ok');
