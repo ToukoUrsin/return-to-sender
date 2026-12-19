@@ -1,7 +1,7 @@
 // three.js view of the game. Reads Game state, never writes it.
 import * as THREE from '../vendor/three/three.module.js';
 import { KID } from './game.js';
-import { addRim, mat, buildKid, KID_STYLES, buildSnowman, buildPine, buildFlag, buildIgloo, buildPlanet, buildTitle, mergeInto } from './models.js';
+import { addRim, mat, buildKid, KID_STYLES, buildSnowman, buildPine, buildFlag, buildIgloo, buildPlanet, buildTitle, mergeInto, buildTag } from './models.js';
 import { surfaceR } from './physics.js';
 import { CREW } from './crew.js';
 import { MOTION } from './motion.js';
@@ -20,6 +20,11 @@ const MAX_PRINTS = 50;
 const KEY_DIR = new THREE.Vector3(-0.75, 0.45, 0.5).normalize();   // low warm sun, from the sun sprite's side
 const MAX_WIDE_R = 24;          // never frame more than this radius
 const KID_TOP = 3.35;           // top of a kid's hat above their feet, at scale 1
+const KID_PIVOT = 1.2;          // kids grow about this height (chest), so the drawn head stays on its hitbox
+const KID_MAX = 1.5;            // the most a kid is scaled up, in the widest shots
+export const TAG_H = 20;        // name tag height, screen px
+/** A name tag's width in screen px (buildTag draws into the same box). */
+export const tagWidth = (name) => Math.round(30 + 7.6 * name.length);
 
 /** 0 below a, 1 above b, smooth in between. */
 function smooth(a, b, x) {
@@ -280,11 +285,40 @@ export class Renderer {
     }
   }
 
-  /** Kids are drawn up to 35% bigger as the camera pulls out (looks only; hitboxes stay). */
-  kidScale(dist = this.dist) { return 1 + 0.35 * smooth(50, 90, dist); }
+  /** A kid's height on screen at scale 1, in px. */
+  kidPx(dist = this.dist) { return KID_TOP * this.pxPerUnit(dist); }
 
-  /** 0 in close shots, 1 when the camera is wide: drives the "that's you" chevron. */
-  wideness(dist = this.dist) { return smooth(62, 85, dist); }
+  /**
+   * Kids are drawn up to 1.5x bigger as they shrink on screen (looks only; hitboxes stay).
+   * Keyed to their size in pixels, not the distance, so a near shot on a tall window
+   * stays 1x and every whole-moon duel shot (Spinner's still one too) reaches 1.5x.
+   */
+  kidScale(dist = this.dist) { return 1 + (KID_MAX - 1) * smooth(115, 80, this.kidPx(dist)); }
+
+  /**
+   * A height above the feet as drawn: kids grow about KID_PIVOT (chest height), so the
+   * drawn head stays within 0.5 of its hitbox. The hat (KID_TOP) or a knocked-out kid (1.6).
+   */
+  kidTop(h = KID_TOP, dist = this.dist) { return KID_PIVOT + (h - KID_PIVOT) * this.kidScale(dist); }
+
+  /**
+   * Places a kid's mesh with its feet at `feet` (up = feet.a), scaled by s about the
+   * pivot. The legs stretch back down part of the way; the rest stands in the snow.
+   */
+  placeKid(m, feet, s) {
+    const sink = KID_PIVOT * (s - 1), c = Math.cos(feet.a), sn = Math.sin(feet.a);
+    m.position.set(feet.x - c * sink, feet.y - sn * sink, 0);
+    m.rotation.z = feet.a - Math.PI / 2;
+    m.scale.setScalar(s);
+    // Hips at 0.62, boot soles 0.65 below them: stretch to reach the surface, but never
+    // squash the legs below 0.6 (flat boots read worse than a little snow).
+    const hipY = KID_PIVOT + (0.62 - KID_PIVOT) * s;
+    const legs = Math.min(1, Math.max(0.6, hipY / (0.65 * s)));
+    for (const hip of m.userData.hips || []) hip.scale.y = legs;
+  }
+
+  /** 0 in close shots, 1 when the camera is wide (kids small): the chevron and the name tags. */
+  wideness(dist = this.dist) { return smooth(125, 90, this.kidPx(dist)); }
 
   /** Screen pixels per world unit on the play plane. */
   pxPerUnit(dist = this.dist) {
@@ -293,11 +327,11 @@ export class Renderer {
 
   /**
    * The chevron over your kid, in world units: gap above the head and its size.
-   * Constant on screen (a gap of 6 px, 20 px wide), so it reads the same at every zoom.
+   * Constant on screen (a gap of 6 px, 26 px wide), so it reads the same at every zoom.
    */
   markerSize(dist = this.dist) {
     const u = 1 / this.pxPerUnit(dist);
-    return { gap: 6 * u, size: 20 * u };
+    return { gap: 6 * u, size: 26 * u };
   }
 
   buildMarker() {
@@ -328,7 +362,7 @@ export class Renderer {
     const p = game.player;
     const feet = game.feetPos(p);
     const ux = Math.cos(roll), uy = Math.sin(roll);
-    const tall = (p.ko ? 1.6 : KID_TOP) * this.kidScale();
+    const tall = this.kidTop(p.ko ? 1.6 : KID_TOP);
     const hx = feet.x + Math.cos(feet.a) * tall, hy = feet.y + Math.sin(feet.a) * tall;
     const [bx, by] = hx * ux + hy * uy >= feet.x * ux + feet.y * uy ? [hx, hy] : [feet.x, feet.y];
     const { gap, size } = this.markerSize();
@@ -351,6 +385,141 @@ export class Renderer {
     mk.scale.setScalar(m.size);
     mk.children[1].material.opacity = op;
     mk.children[0].material.opacity = op * 0.55;
+  }
+
+  // ------------------------------------------------------------------ name tags
+
+  /** Screen px of a world point on the play plane. */
+  toScreen(x, y) {
+    const v = (this.tmpS ||= new THREE.Vector3()).set(x, y, 0).project(this.camera);
+    return { x: (v.x + 1) / 2 * this.w, y: (1 - v.y) / 2 * this.h };
+  }
+
+  /**
+   * Where name tags may sit, in screen px: inside the band between the HUD pads (clear of
+   * the score and the touch buttons), and inside the strip the edge markers use.
+   */
+  tagBand() {
+    const w = this.w || 1, h = this.h || 1;
+    return { l: 32, r: w - 32, t: this.padTop * h + 24, b: h - this.padBottom * h - 24 };
+  }
+
+  /** Your chevron's box in screen px (over its whole bob), or null when it isn't showing. */
+  chevronRect(game) {
+    if (!game.player || this.wideness() <= 0.01) return null;
+    const m = this.markerPos(game, this.roll, 0);
+    const c = this.toScreen(m.x, m.y);
+    return { x: c.x, y: c.y, hw: 18, hh: 21 };
+  }
+
+  /**
+   * The bots' name tags laid out in screen px: [{ kid, name, glyph, color, x, y, w, h }],
+   * (x, y) the centre. Each starts just past its kid on the side away from the moon (above
+   * a kid standing on top, below one upside down at the bottom), then the tags are nudged
+   * apart, off your chevron and off every kid, and kept inside tagBand(). Pure: reads the
+   * camera, writes nothing. Shown only in wide shots (syncTags fades them with wideness()).
+   */
+  nameTags(game) {
+    const out = [];
+    if (!game.kids || !this.w) return out;
+    this.camera.updateMatrixWorld();
+    const s = this.kidScale(), half = 0.75 * s * this.pxPerUnit();   // half a kid's width, px
+    const kids = [];
+    for (const k of game.kids) {
+      const f = this.toScreen(game.feetPos(k).x, game.feetPos(k).y);
+      const tp = game.kidPoint(k, this.kidTop(k.ko ? 1.6 : KID_TOP));
+      const t = this.toScreen(tp.x, tp.y);
+      kids.push({ x: (f.x + t.x) / 2, y: (f.y + t.y) / 2, hw: Math.abs(f.x - t.x) / 2 + half, hh: Math.abs(f.y - t.y) / 2 + half });
+      const crew = CREW[k.persona];
+      if (k.isPlayer || !crew) continue;
+      let dx = t.x - f.x, dy = t.y - f.y;
+      const len = Math.hypot(dx, dy);
+      if (len > 1e-6) { dx /= len; dy /= len; } else { dx = 0; dy = -1; }
+      const w = tagWidth(crew.name), h = TAG_H;
+      const ext = Math.abs(dx) * w / 2 + Math.abs(dy) * h / 2 + 5;
+      out.push({ kid: k, name: crew.name, glyph: crew.glyph, color: crew.trail, x: t.x + dx * ext, y: t.y + dy * ext, w, h });
+    }
+    const band = this.tagBand();
+    const chev = this.chevronRect(game);
+    const boxes = chev ? [chev, ...kids] : kids;
+    const clamp = (a) => {
+      a.x = Math.min(band.r - a.w / 2, Math.max(band.l + a.w / 2, a.x));
+      a.y = Math.min(band.b - a.h / 2, Math.max(band.t + a.h / 2, a.y));
+    };
+    // Push a out of a box (hw, hh half sizes) along the shorter way; `share` of the move.
+    const push = (a, bx, by, bhw, bhh, share) => {
+      const ox = a.w / 2 + bhw + 2 - Math.abs(a.x - bx), oy = a.h / 2 + bhh + 2 - Math.abs(a.y - by);
+      if (ox <= 0 || oy <= 0) return 0;
+      if (ox < oy) a.x += (a.x >= bx ? 1 : -1) * ox * share;
+      else a.y += (a.y >= by ? 1 : -1) * oy * share;
+      return 1;
+    };
+    out.forEach(clamp);
+    for (let it = 0; it < 16; it++) {
+      let moved = 0;
+      // Obstacles first (the chevron must win; kids are best effort), then each other.
+      for (const a of out) for (const b of boxes) moved += push(a, b.x, b.y, b.hw, b.hh, 1);
+      for (let i = 0; i < out.length; i++) {
+        for (let j = i + 1; j < out.length; j++) {
+          const a = out[i], b = out[j];
+          const ax = a.x, ay = a.y;
+          if (push(a, b.x, b.y, b.w / 2, b.h / 2, 0.5)) { moved++; b.x -= a.x - ax; b.y -= a.y - ay; }
+        }
+      }
+      if (chev) for (const a of out) push(a, chev.x, chev.y, chev.hw, chev.hh, 1);
+      out.forEach(clamp);
+      if (!moved) break;
+    }
+    // Pinned against the band's edge, a tag can end up back on the chevron (or a pair can
+    // stay stuck): move it to the nearest free spot around the chevron or its own spot.
+    const hits = (a, b, bhw, bhh) => Math.abs(a.x - b.x) < a.w / 2 + bhw && Math.abs(a.y - b.y) < a.h / 2 + bhh;
+    const clash = (a) => (chev && hits(a, chev, chev.hw, chev.hh)) || out.some((b) => b !== a && hits(a, b, b.w / 2, b.h / 2));
+    for (const a of out) {
+      if (!clash(a)) continue;
+      const cands = [];
+      for (const o of chev ? [chev, a] : [a]) {
+        const ow = o === chev ? chev.hw : 0, oh = o === chev ? chev.hh : 0;
+        for (let k = 1; k <= 3; k++) {
+          const sx = (ow + a.w / 2 + 3) * (o === chev ? 1 : k * 0.5), sy = (oh + a.h / 2 + 3) * (o === chev ? 1 : k);
+          cands.push([o.x, o.y - sy * k], [o.x, o.y + sy * k], [o.x - sx * k, o.y], [o.x + sx * k, o.y]);
+        }
+      }
+      let best = null, bestD = Infinity;
+      const x0 = a.x, y0 = a.y;
+      for (const [x, y] of cands) {
+        a.x = x; a.y = y; clamp(a);
+        const d = Math.hypot(a.x - x0, a.y - y0);
+        if (!clash(a) && d < bestD) { best = [a.x, a.y]; bestD = d; }
+      }
+      [a.x, a.y] = best || [x0, y0];
+    }
+    return out;
+  }
+
+  /** Draws nameTags(): one screen-upright, constant-size mesh per bot, in its colour. */
+  syncTags(game) {
+    const tags = (this.tagMeshes ||= new Map());   // persona -> mesh
+    const show = game.state !== 'title' && !(game.state === 'intro' && game.intro?.slowmo);
+    const op = show ? this.wideness() : 0;
+    const list = op > 0.01 ? this.nameTags(game) : [];
+    for (const m of tags.values()) m.visible = false;
+    if (!list.length) return;
+    const c = this.camera, px = this.pxPerUnit(c.position.z);
+    const ux = Math.cos(this.roll), uy = Math.sin(this.roll), rx = uy, ry = -ux;
+    for (const t of list) {
+      let m = tags.get(t.kid.persona);
+      if (!m) {
+        m = buildTag(t.name, t.color, t.glyph, t.w, t.h);
+        tags.set(t.kid.persona, m);
+        this.scene.add(m);
+      }
+      const ox = (t.x - this.w / 2) / px, oy = (this.h / 2 - t.y) / px;
+      m.position.set(c.position.x + rx * ox + ux * oy, c.position.y + ry * ox + uy * oy, 0);   // on the play plane, so px map exactly
+      m.rotation.z = this.roll - Math.PI / 2;     // local +y = screen up: always upright
+      m.scale.set(t.w / px, t.h / px, 1);
+      m.material.opacity = op;
+      m.visible = true;
+    }
   }
 
   buildPools() {
@@ -937,9 +1106,7 @@ export class Renderer {
       const { pose, lean, mirror, hips, armF, armB, tailPivot, eyes, held, stars } = u;
       const feet = game.feetPos(k);
       const a = feet.a;
-      m.position.set(feet.x, feet.y, 0);
-      m.rotation.z = a - Math.PI / 2;
-      m.scale.setScalar(this.kidScale());
+      this.placeKid(m, feet, this.kidScale());
       const ease = (rate) => 1 - Math.exp(-dt * rate);
 
       // Facing: flip like a paper cut-out.
@@ -1074,7 +1241,7 @@ export class Renderer {
   kidTopScreen(game, k) {
     const feet = game.feetPos(k);
     const ux = Math.cos(this.roll), uy = Math.sin(this.roll);
-    const tall = KID_TOP * this.kidScale();
+    const tall = this.kidTop();
     const hx = feet.x + Math.cos(feet.a) * tall, hy = feet.y + Math.sin(feet.a) * tall;
     const [bx, by] = hx * ux + hy * uy >= feet.x * ux + feet.y * uy ? [hx, hy] : [feet.x, feet.y];
     const v = (this.tmpV ||= new THREE.Vector3()).set(bx + ux * 0.4, by + uy * 0.4, 0).project(this.camera);
@@ -1420,7 +1587,7 @@ export class Renderer {
       // Balls flying further out show as edge markers (syncEdgeMarkers).
       const b = game.bodies[0];
       const { gap, size } = this.markerSize();
-      const m = b.r + KID_TOP * this.kidScale() + 0.55 + gap + size * 1.25;
+      const m = b.r + this.kidTop() + 0.55 + gap + size * 1.25;
       for (let i = 0; i < 16; i++) { const q = (i / 16) * Math.PI * 2; add(b.x + Math.cos(q) * m, b.y + Math.sin(q) * m); }
     } else {
       const portrait = this.camera.aspect < 0.85;
@@ -1435,7 +1602,7 @@ export class Renderer {
       if (!close) {
         // Every moon in full, with a kid-height margin (kids grow when wide), so no kid
         // is ever off-screen. Your chevron is framed as one extra point.
-        const kidM = KID_TOP * this.kidScale() + 0.55;
+        const kidM = this.kidTop() + 0.55;
         for (const body of game.bodies) {
           const m = body.r + kidM;
           for (let i = 0; i < 16; i++) { const q = (i / 16) * Math.PI * 2; add(body.x + Math.cos(q) * m, body.y + Math.sin(q) * m); }
@@ -1446,7 +1613,7 @@ export class Renderer {
         }
         // A kid flying higher than any jump (off the summit, over the slopes) stays in.
         for (const k of game.kids) {
-          if (k.alt > 2.2) { const q = game.kidPoint(k, KID_TOP * this.kidScale() + 0.3); add(q.x, q.y); }
+          if (k.alt > 2.2) { const q = game.kidPoint(k, this.kidTop() + 0.3); add(q.x, q.y); }
         }
         if (this.wideness() > 0) {
           const m = this.markerPos(game, rollTarget, 0.12);    // at the top of its bob
@@ -1558,6 +1725,7 @@ export class Renderer {
     this.placePlanet(game, dt);
     this.syncKids(game, dt, t);
     this.syncMarker(game, t);
+    this.syncTags(game);
     this.syncBalls(game);
     this.syncEdgeMarkers(game);
     this.syncPuffs(dt);

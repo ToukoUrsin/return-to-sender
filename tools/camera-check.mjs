@@ -29,7 +29,8 @@ const { Renderer } = await imp('src/render.js');
 const { Game } = await imp('src/game.js');
 const { Bot } = await imp('src/bots.js');
 const { LEVELS } = await imp('src/levels.js');
-const { buildPlanet } = await imp('src/models.js');
+const { buildPlanet, buildKid, KID_STYLES } = await imp('src/models.js');
+const { KID } = await imp('src/game.js');
 const { MOTION } = await imp('src/motion.js');
 
 const warnings = [];
@@ -43,7 +44,7 @@ function cameraRig(w, h, game = null) {
   Object.assign(r, {
     camera: new THREE.PerspectiveCamera(32, 1, 1, 3000), roll: Math.PI / 2, focus: new THREE.Vector3(), dist: 60,
     wideHold: 0, lastWideR: 0, camWarned: false, aimPoints: null, kickOff: new THREE.Vector2(), kickVel: new THREE.Vector2(),
-    shake: 0, motion: MOTION.full, padTop: 0.07, padBottom: 0.04, R: 10, renderer: { setSize() {}, getPixelRatio: () => 1, info: { render: { calls: 1 } } },
+    shake: 0, motion: MOTION.full, scene: new THREE.Scene(), padTop: 0.07, padBottom: 0.04, R: 10, renderer: { setSize() {}, getPixelRatio: () => 1, info: { render: { calls: 1 } } },
   });
   r.bodyGroups = (game ? game.bodies : [{ x: 0, y: 0, r: 10 }]).map((b) => ({ position: new THREE.Vector3(b.x, b.y, 0), userData: { r: b.r } }));
   r.moon = {};
@@ -84,7 +85,7 @@ function kidsInView(r, g) {
   r.camera.updateMatrixWorld();
   for (const k of g.kids) {
     // Feet, the top of the (scaled-up when wide) hat, and the top of your chevron.
-    const top = 3.35 * r.kidScale();
+    const top = r.kidTop();
     const pts = [0, top].map((h) => g.kidPoint(k, h));
     if (k.isPlayer && r.wideness() > 0.01) {
       const m = r.markerPos(g, r.roll, 0.12);
@@ -192,7 +193,7 @@ for (const [w, h] of [[1280, 720], [390, 844]]) {
         r.camera.updateMatrixWorld();
         const b = g.bodies[0], pts = [];
         for (let i = 0; i < 24; i++) { const q = (i / 24) * Math.PI * 2; pts.push([b.x + Math.cos(q) * b.r, b.y + Math.sin(q) * b.r, 'moon rim']); }
-        for (const hh of [0, 3.35 * r.kidScale()]) { const p = g.kidPoint(g.bot, hh); pts.push([p.x, p.y, 'dummy bot']); }
+        for (const hh of [0, r.kidTop()]) { const p = g.kidPoint(g.bot, hh); pts.push([p.x, p.y, 'dummy bot']); }
         for (const [x, y, what] of pts) {
           const { ndc } = toScreen(r, x, y);
           if (Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) { bad = `${what} out of frame ${(t - missT).toFixed(1)} s after the miss (ndc ${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)}, dist ${r.dist.toFixed(0)})`; break; }
@@ -225,7 +226,67 @@ function ballsShown(r, g) {
   return null;
 }
 
-// 5. Duels on every moon, both orientations: camera sane and every kid in view.
+/**
+ * The bots' name tags, as laid out (nameTags) and as drawn (syncTags): one per bot, on
+ * screen inside the band between the HUD pads and clear of the edge-marker strip, not
+ * overlapping each other or your chevron, and the drawn mesh upright on screen, at the
+ * laid-out place and size. Null when fine. `stats.away` counts tags on the kid's
+ * side away from the moon.
+ */
+function tagsOk(r, g, stats) {
+  r.syncTags(g);
+  const tags = r.nameTags(g);
+  const want = g.kids.filter((k) => k.persona && !k.isPlayer).length;
+  if (tags.length !== want) return `${tags.length} name tags for ${want} bots`;
+  const band = r.tagBand(), chev = r.chevronRect(g);
+  const hudTop = r.padTop * r.h, hudBottom = r.h - r.padBottom * r.h;
+  for (const t of tags) {
+    const at = `${t.name}'s tag at (${t.x.toFixed(0)}, ${t.y.toFixed(0)}), state ${g.state}, dist ${r.dist.toFixed(0)}`;
+    const l = t.x - t.w / 2, rt = t.x + t.w / 2, top = t.y - t.h / 2, bot = t.y + t.h / 2;
+    if (l < 0 || rt > r.w || top < 0 || bot > r.h) return `${at} is off screen`;
+    if (top < hudTop || bot > hudBottom) return `${at} overlaps the HUD (band ${hudTop.toFixed(0)}..${hudBottom.toFixed(0)})`;
+    if (l < band.l - 0.5 || rt > band.r + 0.5 || top < band.t - 0.5 || bot > band.b + 0.5) return `${at} is in the edge-marker strip`;
+    for (const u of tags) {
+      if (u !== t && Math.abs(t.x - u.x) < (t.w + u.w) / 2 && Math.abs(t.y - u.y) < (t.h + u.h) / 2) return `${at} overlaps ${u.name}'s`;
+    }
+    if (chev && Math.abs(t.x - chev.x) < t.w / 2 + chev.hw && Math.abs(t.y - chev.y) < t.h / 2 + chev.hh) return `${at} overlaps your chevron`;
+    // As drawn: centre where laid out, local +y straight up the screen, the right height.
+    const m = r.tagMeshes.get(t.kid.persona);
+    if (!m?.visible) return `${at}: no visible tag mesh`;
+    m.updateMatrixWorld();
+    const c = toScreen(r, m.position.x, m.position.y);
+    const upW = new THREE.Vector3(0, 0.5, 0).applyMatrix4(m.matrixWorld);
+    const up = toScreen(r, upW.x, upW.y);
+    if (Math.hypot(c.x - t.x, c.y - t.y) > 1) return `${at}: the mesh sits at (${c.x.toFixed(0)}, ${c.y.toFixed(0)})`;
+    if (Math.abs(up.x - c.x) > 0.5 || Math.abs((c.y - up.y) - t.h / 2) > 0.5) return `${at}: the mesh is not upright (top edge ${(up.x - c.x).toFixed(1)}, ${(c.y - up.y).toFixed(1)} px from its centre)`;
+    // Side away from the moon: the tag is further from the moon's centre than the kid's feet.
+    const b = g.bodyOf(t.kid), bc = toScreen(r, b.x, b.y), f = g.feetPos(t.kid), fs = toScreen(r, f.x, f.y);
+    stats.n++;
+    if (Math.hypot(t.x - bc.x, t.y - bc.y) > Math.hypot(fs.x - bc.x, fs.y - bc.y)) stats.away++;
+  }
+  return null;
+}
+
+// 4c. Kids grow about their chest: at every scale the drawn head (the real model, placed
+//     by placeKid) stays within 0.5 of its hitbox, at any angle round the moon.
+{
+  const r = cameraRig(1280, 720), m = buildKid(KID_STYLES.bot), head = m.userData.head;
+  let worst = 0;
+  for (const s of [1, 1.25, 1.5]) {
+    for (const a of [0.3, Math.PI / 2, 2, -Math.PI / 2, 4]) {
+      const feet = { x: Math.cos(a) * 10, y: Math.sin(a) * 10, a };
+      r.placeKid(m, feet, s);
+      m.updateMatrixWorld(true);
+      const p = head.getWorldPosition(new THREE.Vector3());
+      worst = Math.max(worst, Math.hypot(p.x - (feet.x + Math.cos(a) * KID.headY), p.y - (feet.y + Math.sin(a) * KID.headY)));
+    }
+  }
+  const ok = worst <= 0.5;
+  if (!ok) fails++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} drawn head vs hitbox                    worst ${worst.toFixed(2)} units at scales 1..1.5 (need <= 0.5)`);
+}
+
+// 5. Duels on every moon, both orientations: camera sane, every kid in view, name tags.
 for (let li = 0; li < LEVELS.length; li++) {
   for (const [w, h] of [[1280, 720], [390, 844]]) {
     const L = LEVELS[li];
@@ -234,7 +295,8 @@ for (let li = 0; li < LEVELS.length; li++) {
     const r = cameraRig(w, h, g);
     const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
     bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
-    let t = 0, worst = null, offscreen = null, maxDist = 0, lastMiss = null, unshown = null, marked = 0;
+    let t = 0, worst = null, offscreen = null, maxDist = 0, lastMiss = null, unshown = null, marked = 0, tagBad = null;
+    const tagStats = { n: 0, away: 0 };
     // Spinner: from 2.5 s (settled) the camera holds its position and roll.
     const still = L.spin ? { p: null, roll: 0, dp: 0, dr: 0, from: 2.5, to: 22.5 } : null;
     const pw = planetWatch();
@@ -263,8 +325,15 @@ for (let li = 0; li < LEVELS.length; li++) {
         lastMiss = miss;
         maxDist = Math.max(maxDist, r.dist);
       }
+      // Name tags, every 0.25 s of a wide shot during the duel.
+      if (Math.abs(t % 0.25) < 1 / 60 && t > 1.5 && ['card', 'roundStart', 'play'].includes(g.state) && r.wideness() > 0.5) {
+        tagBad = tagBad || tagsOk(r, g, tagStats);
+      }
     }
     if (worst) { console.log(`FAIL ${L.name} ${w}x${h}: ${worst}`); fails++; }
+    if (tagBad) { console.log(`FAIL ${L.name} ${w}x${h}: ${tagBad}`); fails++; }
+    if (tagStats.n < 20) { console.log(`FAIL ${L.name} ${w}x${h}: name tags checked only ${tagStats.n} times (no wide shots?)`); fails++; }
+    if (r.kidScale(maxDist) < 1.45) { console.log(`FAIL ${L.name} ${w}x${h}: kids only x${r.kidScale(maxDist).toFixed(2)} in the widest shot (need >= 1.45)`); fails++; }
     if (offscreen) { console.log(`FAIL ${L.name} ${w}x${h}: kid out of view: ${offscreen}`); fails++; }
     if (pw.bad) { console.log(`FAIL ${L.name} ${w}x${h}: ${pw.bad}`); fails++; }
     if (unshown) { console.log(`FAIL ${L.name} ${w}x${h}: ${unshown}`); fails++; }
@@ -275,7 +344,8 @@ for (let li = 0; li < LEVELS.length; li++) {
       extra = `, still: ${still.dp.toFixed(2)} units / ${still.dr.toFixed(2)} deg over ${span.toFixed(0)} s`;
     }
     if (w < h) extra += `, edge markers on ${(marked / 60).toFixed(1)} s`;
-    check(`${L.name} ${w}x${h}`, r, `  max dist ${maxDist.toFixed(0)}, kids x${r.kidScale(maxDist).toFixed(2)} (${(3.35 * r.kidScale(maxDist) * r.pxPerUnit(maxDist)).toFixed(0)} px), planet faded ${pw.seconds.toFixed(1)} s${extra}`);
+    extra += `, tags ${tagStats.n} ok (${Math.round((100 * tagStats.away) / Math.max(1, tagStats.n))}% away from the moon)`;
+    check(`${L.name} ${w}x${h}`, r, `  max dist ${maxDist.toFixed(0)}, kids x${r.kidScale(maxDist).toFixed(2)} (${(r.kidTop(3.35, maxDist) * r.pxPerUnit(maxDist)).toFixed(0)} px), planet faded ${pw.seconds.toFixed(1)} s${extra}`);
   }
 }
 // 6. Reduced motion: no kick or shake reaches the camera, and with the slower camera
