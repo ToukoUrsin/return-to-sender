@@ -17,7 +17,13 @@ import { tuneFor } from './music.js';
 import { PerfMeter, perfLine } from './perf.js';
 import { MotionSetting } from './motion.js';
 import { KeyAim, AIM_KEYS, aimToWorld } from './aim.js';
-import { dragFrac, throwFor, curveFrac, meterBandFor, whyNot, ReleaseQueue } from './throwcurve.js';
+import { dragFrac, throwFor, curveFrac, meterBandFor, whyNot, ReleaseQueue, fullDrag, BAND_U } from './throwcurve.js';
+import { MAX_IN_AIR } from './game.js';
+
+/** The nudge's drag length: the middle of the orbit band on the drag (BAND_U). */
+const BAND_DEMO_U = (BAND_U[0] + BAND_U[1]) / 2;
+/** The nudge's drag in world units: back from a flat throw the way kid p faces. */
+const handDrag = (g, p) => { const f = g.frame(p); return { x: -f.tx * p.facing, y: -f.ty * p.facing }; };
 
 const params = new URLSearchParams(location.search);
 // ?film=S0..S12: the trailer's shots (film.js). Film mode owns the page: the game below
@@ -145,12 +151,18 @@ function onReleaseResult(r) {
   if (r.type === 'throw') {
     const t = dragToThrow(r.drag.dx, r.drag.dy, r.drag.len);
     if (!game.throwBall(game.player, t.dx, t.dy, t.speed)) ui.meterNo('Can’t throw now');
-  } else if (r.type === 'no') ui.meterNo(r.text);
+    else ui.meterDone();
+  } else if (r.type === 'held') ui.meterDone();
+  else if (r.type === 'no') ui.meterNo(r.text);
 }
 const playing = () => game.state === 'intro' || game.state === 'play' || game.state === 'roundStart';
 
+/** Any input on a name card skips it and its demo throw (#54). True if it did. */
+const skipCard = () => game.state === 'card' && game.skipCard();
+
 input.onRelease = (dx, dy, len) => {
   if (run.state === 'title') { startFromTitle(); return; }
+  if (skipCard()) return;
   if (!playing()) {
     // The name card, between rounds: no throw, but not in silence either.
     if (game.state === 'card' || game.state === 'roundEnd') ui.meterNo(whyNot(game, game.player).text);
@@ -160,6 +172,7 @@ input.onRelease = (dx, dy, len) => {
 };
 input.onTap = (len) => {
   if (run.state === 'title') { startFromTitle(); return; }
+  if (skipCard()) return;
   if (playing() && !game.player.ko) ui.meterNo(len > 4 ? 'Drag further back' : 'Drag back, then let go');
 };
 
@@ -183,13 +196,20 @@ function handle(e) {
       onGame(e.game);
       break;
     case 'card':
-      ui.nameCard(e.level.name, e.index + 1, LEVELS.length, crewOfLevel(e.level), run.mittens, run.retry);
+      ui.nameCard(e.level.name, e.index + 1, LEVELS.length, crewOfLevel(e.level), run.mittens, run.retry, e.demo);
       ui.hideBubble();
       sound.stamp(false);
       break;
     case 'hint':
       // Keyboard players get their way of throwing named in the opening's first hint.
       ui.hint(!touchUI && /^Drag back/.test(e.text) ? `${e.text} (or hold F)` : e.text);
+      break;
+    case 'nudge':
+      // The opening has waited on you for a while: the band on the meter, a hand doing the drag.
+      ui.nudge(e.on);
+      break;
+    case 'cardSkip':
+      ui.nameCardOut();
       break;
     case 'throw':
       sound.throw(e.power);
@@ -213,6 +233,8 @@ function handle(e) {
       renderer.kick(e.ball.vx, e.ball.vy, e.kid.isPlayer ? 0.5 : 0.3);
       renderer.addShake(e.kid.isPlayer ? 0.5 : 0.25);
       sound.bonk();
+      // The score on the hit's own frame (#54): the point, or a knocked-out bot's dot.
+      ui.score(game.score, game.bots.map((b) => b.ko));
       // Trick shots get their own stamp and sting (the opening's bonk has its own show).
       if (e.trick && game.state !== 'joke') {
         ui.trick(e.trick, { laps: e.laps, isPlayer: e.kid.isPlayer });
@@ -226,7 +248,7 @@ function handle(e) {
       setTimeout(() => { ui.stamp('RETURN TO SENDER', 'big', 2400, '', 2); sound.stamp(true); }, 350);
       break;
     case 'roundEnd':
-      ui.score(e.score);
+      ui.score(e.score, game.bots.map((b) => b.ko));
       if (e.reason === 'time') ui.stamp('TIME', 'info', 1400);
       else if (!e.reason) {
         ui.stamp(e.won ? pick(STAMP_LINES.won) : pick(STAMP_LINES.lost), 'big', 1600, '', 1);
@@ -236,7 +258,7 @@ function handle(e) {
     case 'round':
       ui.hint('');
       ui.stamp(`ROUND ${e.round}`, 'info', 900, game.ringCount() ? `RING OF ${game.ringCount()}` : '');
-      ui.score(game.score);
+      ui.score(game.score, game.bots.map((b) => b.ko));
       break;
     case 'state':
       // The banner's end, named: a release before it says "Wait for GO".
@@ -286,11 +308,13 @@ function frame(now) {
   const right = renderer.screenToWorldDir(1, 0);
   const rightIsPlus = right.x * f.tx + right.y * f.ty > 0 ? 1 : -1;
   p.ctrl.move = input.move * rightIsPlus;
-  if (input.takeJump()) {
+  // Any key on a name card skips it (and isn't also a jump at GO).
+  const skipped = input.takeAnyKey() && skipCard();
+  if (input.takeJump() && !skipped) {
     if (run.state === 'title') startFromTitle();
     else p.ctrl.jump = true;
   }
-  if (input.takeEnter()) {
+  if (input.takeEnter() && !skipped) {
     if (run.state === 'title') startFromTitle();
     else if (run.state === 'results' && ui.cardOpen) ui.onNext();
     else if (run.state === 'finish' && ui.cardOpen) ui.onAgain();
@@ -307,7 +331,8 @@ function frame(now) {
     else if (!aimHeld) {
       const a = keyAim.release();
       const t = keyAimToThrow(a, f, rightIsPlus);
-      game.throwBall(p, t.dx, t.dy, t.speed);
+      if (game.throwBall(p, t.dx, t.dy, t.speed)) ui.meterDone();
+      else ui.meterNo(whyNot(game, p)?.text || 'Can’t throw now');
     } else {
       keyAim.update(dt, {
         left: input.held('a', 'arrowleft'), right: input.held('d', 'arrowright'),
@@ -328,7 +353,9 @@ function frame(now) {
     renderer.setPreview(pv.points, pv.outcome, { fadeTail: game.state !== 'intro', dir: { x: t.dx, y: t.dy }, power: t.frac });
     renderer.setAimTarget(pv.hit);
     const mb = meterBandFor(game, p, t);
-    ui.meter(true, curveFrac(pv.speed, t.curve), mb.band, pv.outcome, !!whyNot(game, p), mb.ref);
+    // The reload and the balls you may still have in the air (#54), in a duel.
+    const reload = game.state === 'play' ? { ready: 1 - p.cooldown / game.throwCd(p), left: Math.max(0, MAX_IN_AIR - game.inAir(p)), max: MAX_IN_AIR } : null;
+    ui.meter(true, curveFrac(pv.speed, t.curve), mb.band, pv.outcome, !!whyNot(game, p), mb.ref, reload);
     p.windup = t.frac;
     renderer.aimPoints = pv.points;
     // Turn to face the throw.
@@ -370,6 +397,16 @@ function frame(now) {
 
   renderer.hintW = ui.hintW;      // name tags keep off the hint line
   renderer.frame(game, dt, clock);
+  // The hint line and the round banners sit over your moon (#54).
+  const spot = renderer.uiSpot(game);
+  ui.setSpot(spot.x, spot.y);
+  // The opening's nudge: the hand drags back from your kid, the way a flat throw goes round.
+  if (ui.nudgeOn) {
+    const h = game.headPos(p), d = handDrag(game, p);
+    const a = renderer.toScreen(h.x, h.y), b = renderer.toScreen(h.x + d.x, h.y + d.y);
+    const len = BAND_DEMO_U * fullDrag(renderer.w, renderer.h), l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    ui.placeHand(a.x, a.y, ((b.x - a.x) / l) * len, ((b.y - a.y) / l) * len);
+  }
   banter.update(dt);
   if (ui.bubbleOn && bubbleKid && game.kids.includes(bubbleKid)) {
     const p = renderer.kidTopScreen(game, bubbleKid);

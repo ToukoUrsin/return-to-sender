@@ -1,8 +1,11 @@
 // DOM overlay: hint line, postal stamps, score, timer, power meter, buttons.
+import { BAND_U } from './throwcurve.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
+/** The orbit band as the nudge shows it: where the throw curve puts a flat throw's band. */
+const BAND_DEMO = BAND_U;
 
 /** "vs ● Mabel & ● Dex", each dot in that kid's parka colour. crew: [{ name, color }]. */
 export function vsLine(crew = []) {
@@ -40,6 +43,7 @@ export const TRICKS = {
   'MOON BANK': { cls: 't-bank', sub: 'OFF THE OTHER MOON' },
   'RETURN TO SENDER': { cls: 't-rts', sub: (i) => (i.isPlayer ? 'YOUR OWN BALL' : 'THEIR OWN BALL') },
   'DOUBLE RETURN': { cls: 't-double', sub: 'TWICE AROUND. TWICE.' },
+  'HALO DROP': { cls: 't-halo', sub: (i) => (i.isPlayer ? 'YOU JUMPED INTO THE HALO' : 'JUMPED INTO THE HALO') },
 };
 
 /**
@@ -51,6 +55,7 @@ export function trickRows(s, multiBody = false) {
   if (s.bank || multiBody) rows.push(['Moon Bank', s.bank || 0, 't-bank']);
   if (s.botReturns) rows.push(['Bots returned to sender', s.botReturns, 't-rts']);
   if (s.doubleReturns) rows.push(['Double Returns taken', s.doubleReturns, 't-double']);
+  if (s.haloDrops) rows.push(['Halo drops', s.haloDrops, 't-halo']);
   return rows;
 }
 
@@ -176,10 +181,18 @@ export class UI {
     this.bubbleOn = false;
   }
 
-  score(s) {
-    this.scoreEl.innerHTML = `<span class="dot red"></span>${s.player}<span class="sep">:</span>${s.bot}<span class="dot blue"></span>` +
+  /**
+   * The score, and with two bots one blue dot each: a knocked-out bot's dot goes hollow on
+   * the hit's frame (#54), so a knockout that doesn't end the round still shows at once.
+   * down: per bot, knocked out this round.
+   */
+  score(s, down = null) {
+    const dots = down && down.length > 1 ? down.map((d) => `<span class="dot blue${d ? ' out' : ''}"></span>`).join('') : '<span class="dot blue"></span>';
+    this.scoreEl.innerHTML = `<span class="dot red"></span>${s.player}<span class="sep">:</span>${s.bot}${dots}` +
       `<span class="ring" title="Snowballs in orbit"><span class="ring-o"></span><span class="ring-n"></span></span>`;
     this.ringN = -1;
+    this.scoreText = `${s.player}:${s.bot}`;
+    this.scoreDown = down ? down.filter(Boolean).length : 0;
     this.scoreEl.classList.add('show');
   }
 
@@ -207,14 +220,22 @@ export class UI {
    * A refusal from meterNo() keeps the meter up until it has been read.
    * ref: the band is the flat throw's (this direction has none), drawn dashed.
    */
-  meter(visible, frac = 0, band = null, outcome = 'land', wait = false, ref = false) {
+  meter(visible, frac = 0, band = null, outcome = 'land', wait = false, ref = false, reload = null) {
     const no = performance.now() < (this.meterNoUntil || 0);
     if (!no && this.meterEl.classList.contains('no')) this.meterEl.classList.remove('no');
-    this.meterEl.classList.toggle('show', visible || no);
+    const demo = !!this.nudgeOn && !visible;
+    this.meterEl.classList.toggle('show', visible || no || demo);
+    this.meterEl.classList.toggle('demo', demo);
+    if (demo) { this.showBand(BAND_DEMO, true); return; }
     if (!visible) return;
     this.meterEl.classList.toggle('wait', wait);
+    this.reload(reload);
     this.meterFill.style.width = `${(frac * 100).toFixed(1)}%`;
     this.meterFill.dataset.outcome = outcome;
+    this.showBand(band, ref);
+  }
+
+  showBand(band, ref) {
     this.meterBand.classList.toggle('ref', !!ref);
     if (band) {
       this.meterBand.style.display = 'block';
@@ -223,6 +244,60 @@ export class UI {
     } else {
       this.meterBand.style.display = 'none';
     }
+  }
+
+  /**
+   * The reload on the meter (#54): reload = { ready 0..1, left, max } or null. A thin bar
+   * under the meter fills as the reload runs; one pip per ball you may still have in the
+   * air (hollow ones are flying).
+   */
+  reload(r) {
+    const el = (this.reloadEl ||= $('meter-reload')), ammo = (this.ammoEl ||= $('meter-ammo'));
+    if (!el || !ammo) return;
+    const on = !!r && (r.ready < 1 || r.left < r.max);
+    el.classList.toggle('on', on);
+    el.style.width = `${(((r?.ready) ?? 1) * 100).toFixed(1)}%`;
+    const key = r ? `${r.left}/${r.max}` : '';
+    if (key !== this.ammoKey) {
+      this.ammoKey = key;
+      ammo.innerHTML = r ? Array.from({ length: r.max }, (_, i) => `<span class="pip${i < r.left ? '' : ' used'}"></span>`).join('') : '';
+    }
+  }
+
+  /** A throw went: the meter goes now, whatever refusal it was still showing (#54). */
+  meterDone() {
+    this.meterNoUntil = 0;
+    this.meterEl.classList.remove('no', 'show', 'wait');
+  }
+
+  /**
+   * The opening's nudge (#54): with on, the meter stays up showing the orbit band, and a
+   * hand does the drag from your kid (placeHand), until a throw turns it off.
+   */
+  nudge(on) {
+    this.nudgeOn = !!on;
+    (this.handEl ||= $('hand'))?.classList.toggle('show', !!on);
+    if (!on) this.meterEl.classList.remove('demo');
+  }
+
+  /** The hand's drag: from (x, y) px, (dx, dy) px long. */
+  placeHand(x, y, dx, dy) {
+    const el = this.handEl;
+    if (!el || !this.nudgeOn) return;
+    el.style.left = `${x.toFixed(0)}px`; el.style.top = `${y.toFixed(0)}px`;
+    el.style.setProperty('--dx', `${dx.toFixed(0)}px`); el.style.setProperty('--dy', `${dy.toFixed(0)}px`);
+  }
+
+  /**
+   * Where the hint line and the round banners sit (#54): a screen point over the moon, from
+   * the renderer (uiSpot), clear of the kids and the aim preview. Touches the DOM on change.
+   */
+  setSpot(x, y) {
+    const k = `${x | 0},${y | 0}`;
+    if (k === this.spotKey) return;
+    this.spotKey = k;
+    this.hudEl.style.setProperty('--spot-x', `${x | 0}px`);
+    this.hudEl.style.setProperty('--spot-y', `${y | 0}px`);
   }
 
   /** A release that didn't throw: the meter shakes, greys and says why for a moment. */
@@ -251,8 +326,10 @@ export class UI {
    * A moon's name card: "2 / 5" and the name, slammed in like a stamp, then gone.
    * mittens: the run's lives left (a row under the crew); retry: this moon again after a loss.
    */
-  nameCard(name, n, total, crew = [], mittens = null, retry = false) {
+  nameCard(name, n, total, crew = [], mittens = null, retry = false, demo = false) {
     const el = this.namecardEl;
+    const skip = el.querySelector('.nc-skip');
+    if (skip) skip.textContent = `${demo ? 'watch the throw · ' : ''}${document.body.classList.contains('touch') ? 'tap' : 'click or press a key'} to skip`;
     el.querySelector('.nc-num').textContent = `${n} / ${total}${retry ? ' · TRY AGAIN' : ''}`;
     el.querySelector('.nc-name').textContent = name;
     el.querySelector('.nc-vs').innerHTML = vsLine(crew);
@@ -264,6 +341,12 @@ export class UI {
     el.className = 'show';
     clearTimeout(this.ncTimer);
     this.ncTimer = setTimeout(() => el.classList.add('out'), 2300);
+  }
+
+  /** The name card goes now (the card was skipped). */
+  nameCardOut() {
+    clearTimeout(this.ncTimer);
+    if (this.namecardEl.classList.contains('show')) this.namecardEl.classList.add('out');
   }
 
   /** Builds a card from rows of [label, value]. Buttons call back. */

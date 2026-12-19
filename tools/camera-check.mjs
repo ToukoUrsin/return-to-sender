@@ -11,6 +11,9 @@
 // sits fully on screen (12 px margin) and hides the moment the title ends; after a missed
 // opening throw the whole moon and the dummy bot are in frame; on a phone every ball in
 // flight is on screen or has an edge marker pointing at it; Spinner's camera holds still.
+// #54: the hint line (before the opening throw and after a miss) on none of the kids, and
+// every round's ROUND N / RING OF N banner on none of the kids nor on the aim preview held
+// through it (ten previews: flat in the band and lobs, both ways), boxes from style.css.
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
@@ -38,6 +41,7 @@ const { TAG_NEAR } = await imp('src/render.js');
 const { buildPlanet, buildKid, KID_STYLES } = await imp('src/models.js');
 const { KID } = await imp('src/game.js');
 const { MOTION } = await imp('src/motion.js');
+const { throwFor } = await imp('src/throwcurve.js');
 
 // Deterministic duels (the Spinner still-camera window used to flake): a seeded
 // Math.random (mulberry32), reseeded per duel, and a counting clock in place of
@@ -109,19 +113,67 @@ function planetWatch() {
  * pads): the score's bottom edge, and the power meter's box (orbit band included) and
  * the touch buttons' top, in screen px from the top.
  */
-function hudRects(w, h, isTouch) {
+function hudRects(w, h, isTouch, spot = null) {
   const vmin = Math.min(w, h) / 100;
   const scoreBottom = 12 + 1.25 * Math.min(30, Math.max(18, 3.2 * vmin));
   const meterBottom = h - 18 - (isTouch ? 92 : 4 * vmin), meterW = Math.min(0.46 * w, 360);
   const meter = { l: w / 2 - meterW / 2, r: w / 2 + meterW / 2, t: meterBottom - 10 - 4, b: meterBottom + 4 };
   const uiTop = isTouch ? Math.min(meter.t, h - 18 - 76) : meter.t;
-  // The hint line (#hint), HINT_W px wide: its text box (line height ~1.2 em), plus the
-  // 10 px it rises as it shows and the 4 px nudge.
-  const font = Math.min(28, Math.max(17, 3.4 * vmin));
-  const hintBottom = h - 18 - (isTouch ? 120 : 12 * vmin);
-  const hintW = HINT_W(w);
-  const hint = { l: w / 2 - hintW / 2, r: w / 2 + hintW / 2, t: hintBottom - 1.2 * font - 4, b: hintBottom + 10 };
+  // The hint line (#hint), HINT_W px of text, centred on the spot main.js gives it
+  // (Renderer.uiSpot, #54): font clamp(16px, 3vmin, 24px), line height 1.2, a pill of
+  // padding .25em .7em; plus the 10 px it rises as it shows and the 4 px nudge.
+  const font = Math.min(24, Math.max(16, 3 * vmin));
+  const s = spot || { x: w / 2, y: h * 0.7 };
+  const hw = HINT_W(w) / 2 + 0.7 * font, hh = (1.2 + 0.5) * font / 2;
+  const hint = { l: s.x - hw, r: s.x + hw, t: s.y - hh - 4, b: s.y + hh + 10 };
   return { scoreBottom, meter, uiTop, hint };
+}
+
+/**
+ * #54: the round banner ("ROUND 3" over "RING OF 12", the longest it gets) as style.css
+ * sets #stamp.info, centred on the spot: font clamp(20px, 4.6vmin, 44px), letters ~0.78 em
+ * plus .3em spacing, padding .28em .5em, .09em rules; the sub line clamp(14px, 2.6vmin,
+ * 22px), .2em spacing, .4em above; then the tilt it slams in at (up to 10 deg).
+ */
+function bannerRect(w, h, spot) {
+  const vmin = Math.min(w, h) / 100;
+  const f = Math.min(44, Math.max(20, 4.6 * vmin)), sf = Math.min(22, Math.max(14, 2.6 * vmin));
+  const W = Math.max(7 * f * 1.08 + 1.18 * f, 10 * sf * 0.92), H = 1.74 * f + 1.6 * sf, t = (10 * Math.PI) / 180;
+  const hw = (W * Math.cos(t) + H * Math.sin(t)) / 2, hh = (H * Math.cos(t) + W * Math.sin(t)) / 2;
+  return { l: spot.x - hw, r: spot.x + hw, t: spot.y - hh, b: spot.y + hh };
+}
+const overlaps = (a, b) => a.r > b.l && a.l < b.r && a.b > b.t && a.t < b.b;
+
+/**
+ * #54: the box (hint or banner) clear of every kid's drawn body and of the aim previews
+ * given (world points). Null when fine.
+ */
+function uiClear(r, g, box, what, previews = []) {
+  r.camera.updateMatrixWorld();
+  for (const k of g.kids) {
+    const kb = kidBox(r, g, k);
+    if (overlaps(box, kb)) return `${what} (${box.l.toFixed(0)}..${box.r.toFixed(0)} x ${box.t.toFixed(0)}..${box.b.toFixed(0)}) overlaps ${k.isPlayer ? 'your kid' : k.name} (${kb.l.toFixed(0)}..${kb.r.toFixed(0)} x ${kb.t.toFixed(0)}..${kb.b.toFixed(0)}), state ${g.state}`;
+  }
+  for (const pv of previews) {
+    for (let i = 0; i < pv.points.length; i += 2) {
+      const s = toScreen(r, pv.points[i], pv.points[i + 1]);
+      if (s.x > box.l && s.x < box.r && s.y > box.t && s.y < box.b) return `${what} covers the aim preview (${pv.label}) at (${s.x.toFixed(0)}, ${s.y.toFixed(0)}), state ${g.state}`;
+    }
+  }
+  return null;
+}
+
+/** Aim previews a player may hold during the banner: flat in the orbit band and 45 deg lobs, both ways. */
+function bannerPreviews(g) {
+  const p = g.player, f = g.frame(p), out = [];
+  for (const side of [1, -1]) {
+    for (const [deg, u] of [[0, 0.4], [0, 0.6], [0, 0.75], [45, 0.5], [45, 0.8]]) {
+      const a = (deg * Math.PI) / 180, dx = f.tx * side * Math.cos(a) + f.ux * Math.sin(a), dy = f.ty * side * Math.cos(a) + f.uy * Math.sin(a);
+      const t = throwFor(g, p, dx, dy, u);
+      out.push({ ...g.preview(p, t.dx, t.dy, t.speed), label: `${deg} deg, drag ${u}, side ${side}` });
+    }
+  }
+  return out;
 }
 /** The hint line's width in these checks: a long hint ("Drag back from your kid to aim (or hold F)"). */
 const HINT_W = (w) => Math.min(w - 16, 600);
@@ -264,6 +316,10 @@ for (const [w, h] of [[1280, 720], [390, 844]]) {
   for (const [how, speed] of [['too hard', 30], ['too soft', 6]]) {
     const g = new Game({ intro: true }), r = cameraRig(w, h, g);
     for (let i = 0; i < 60; i++) { g.update(1 / 60); r.updateCamera(g, 1 / 60); }
+    // #54: the hint line ("Drag back and let go", here a long one) on no kid, before the
+    // throw and after the miss ("A bit harder, and flatter").
+    const hintAt = () => uiClear(r, g, hudRects(w, h, touch, r.uiSpot(g)).hint, 'hint line');
+    let hintBad = hintAt(), hintN = 1;
     const f = g.frame(g.player);
     g.throwBall(g.player, -f.tx * 0.95 + f.ux * 0.3, -f.ty * 0.95 + f.uy * 0.3, speed);
     let t = 0, missT = null, bad = null;
@@ -271,6 +327,7 @@ for (const [w, h] of [[1280, 720], [390, 844]]) {
       g.events.length = 0;
       g.update(1 / 60); r.updateCamera(g, 1 / 60); t += 1 / 60;
       if (missT === null && g.intro.misses > 0) missT = t;
+      if (missT !== null && Math.abs((t - missT) % 0.5) < 1 / 60) { hintBad = hintBad || hintAt(); hintN++; }
       if (missT !== null && t > missT + 1 && !bad) {
         r.camera.updateMatrixWorld();
         const b = g.bodies[0], pts = [];
@@ -284,7 +341,8 @@ for (const [w, h] of [[1280, 720], [390, 844]]) {
     }
     if (missT === null) { console.log(`FAIL opening miss ${how} ${w}x${h}: the throw did not miss`); fails++; continue; }
     if (bad) { console.log(`FAIL opening miss ${how} ${w}x${h}: ${bad}`); fails++; }
-    check(`opening miss ${how} ${w}x${h}`, r, `  dist ${r.dist.toFixed(0)}, kids x${r.kidScale().toFixed(2)}`);
+    if (hintBad) { console.log(`FAIL opening miss ${how} ${w}x${h}: ${hintBad}`); fails++; }
+    check(`opening miss ${how} ${w}x${h}`, r, `  dist ${r.dist.toFixed(0)}, kids x${r.kidScale().toFixed(2)}, hint line clear of the kids ${hintN} times`);
   }
 }
 
@@ -323,7 +381,7 @@ function tagsOk(r, g, stats) {
   stats.want = (stats.want || 0) + bots.length;
   if (tags.some((t) => !bots.includes(t.kid)) || new Set(tags.map((t) => t.kid)).size !== tags.length) return `name tags do not match the bots`;
   const band = r.tagBand(), chev = r.chevronRect(g);
-  const hudTop = r.padTop * r.h, hudBottom = r.h - r.padBottom * r.h, hud = hudRects(r.w, r.h, touch);
+  const hudTop = r.padTop * r.h, hudBottom = r.h - r.padBottom * r.h, hud = hudRects(r.w, r.h, touch, r.uiSpot(g));
   const boxes = g.kids.map((k) => ({ k, ...kidBox(r, g, k) }));
   const gapTo = (t, b) => Math.max(0, b.l - (t.x + t.w / 2), (t.x - t.w / 2) - b.r, b.t - (t.y + t.h / 2), (t.y - t.h / 2) - b.b);
   const over = (t, b) => t.x + t.w / 2 > b.l && t.x - t.w / 2 < b.r && t.y + t.h / 2 > b.t && t.y - t.h / 2 < b.b;
@@ -392,7 +450,7 @@ for (let li = 0; li < LEVELS.length; li++) {
     const r = cameraRig(w, h, g);
     const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
     bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
-    let t = 0, worst = null, offscreen = null, maxDist = 0, lastMiss = null, unshown = null, marked = 0, tagBad = null;
+    let t = 0, worst = null, offscreen = null, maxDist = 0, lastMiss = null, unshown = null, marked = 0, tagBad = null, bannerBad = null, banners = 0;
     const tagStats = { n: 0, away: 0 };
     // Spinner: from 2.5 s (settled) the camera holds its position and roll.
     const still = L.spin ? { p: null, roll: 0, dp: 0, dr: 0, from: 2.5, to: 22.5 } : null;
@@ -426,9 +484,26 @@ for (let li = 0; li < LEVELS.length; li++) {
       if (Math.abs(t % 0.25) < 1 / 60 && t > 1.5 && ['card', 'roundStart', 'play'].includes(g.state) && r.wideness() > 0.01) {
         tagBad = tagBad || tagsOk(r, g, tagStats);
       }
+      // #54: the ROUND N / RING OF N banner (shown 0.9 s from the round's start, slammed in
+      // by 0.3 s) on none of the kids nor an aim preview held through the banner.
+      const into = 1.3 - g.stateT;
+      if (g.state === 'roundStart' && [0.3, 0.6, 0.9].some((s) => Math.abs(into - s) < 0.5 / 60)) {
+        banners++;
+        // No hint in a duel; the spot as main.js gets it, with nothing held, then with each
+        // of the previews held (Renderer.aimPoints, as main.js sets it while you drag).
+        const hw = r.hintW;
+        r.hintW = 0;
+        for (const pv of [null, ...bannerPreviews(g)]) {
+          r.aimPoints = pv ? pv.points : null;
+          bannerBad = bannerBad || uiClear(r, g, bannerRect(r.w, r.h, r.uiSpot(g)), `round ${g.round} banner${pv ? ` (holding ${pv.label})` : ''}`, pv ? [pv] : []);
+        }
+        r.aimPoints = null;
+        r.hintW = hw;
+      }
     }
     if (worst) { console.log(`FAIL ${L.name} ${w}x${h}: ${worst}`); fails++; }
     if (tagBad) { console.log(`FAIL ${L.name} ${w}x${h}: ${tagBad}`); fails++; }
+    if (bannerBad || banners < 3) { console.log(`FAIL ${L.name} ${w}x${h}: ${bannerBad || `the banner checked only ${banners} times`}`); fails++; }
     if (tagStats.n < 20) { console.log(`FAIL ${L.name} ${w}x${h}: name tags checked only ${tagStats.n} times (no wide shots?)`); fails++; }
     if (r.kidScale(maxDist) < 1.45) { console.log(`FAIL ${L.name} ${w}x${h}: kids only x${r.kidScale(maxDist).toFixed(2)} in the widest shot (need >= 1.45)`); fails++; }
     if (offscreen) { console.log(`FAIL ${L.name} ${w}x${h}: kid out of view: ${offscreen}`); fails++; }
@@ -445,7 +520,7 @@ for (let li = 0; li < LEVELS.length; li++) {
     if (w < h) extra += `, edge markers on ${(marked / 60).toFixed(1)} s`;
     const hidPct = (100 * (tagStats.hidden || 0)) / Math.max(1, tagStats.want);
     if (hidPct > MAX_HIDDEN_PCT) { console.log(`FAIL ${L.name} ${w}x${h}: ${hidPct.toFixed(0)}% of name tags left out (no free spot; most ${MAX_HIDDEN_PCT}%)`); fails++; }
-    extra += `, tags ${tagStats.n} ok (${Math.round((100 * tagStats.away) / Math.max(1, tagStats.n))}% away from the moon, ${hidPct.toFixed(0)}% left out)`;
+    extra += `, tags ${tagStats.n} ok (${Math.round((100 * tagStats.away) / Math.max(1, tagStats.n))}% away from the moon, ${hidPct.toFixed(0)}% left out), banner clear ${banners} times`;
     check(`${L.name} ${w}x${h}`, r, `  max dist ${maxDist.toFixed(0)}, kids x${r.kidScale(maxDist).toFixed(2)} (${(r.kidTop(3.35, maxDist) * r.pxPerUnit(maxDist)).toFixed(0)} px), planet faded ${pw.seconds.toFixed(1)} s${extra}`);
   }
 }
