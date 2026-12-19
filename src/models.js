@@ -472,3 +472,68 @@ export function buildTitle(R, { text = 'RETURN TO SENDER', maxHalf = Infinity } 
   group.userData.corners = corners;
   return group;
 }
+
+// ------------------------------------------------------------------ name tags
+
+/**
+ * A bot's name tag: a dark rounded pill with a coloured rim, a one-glyph play-style icon
+ * ('lob' arc, 'flat' arrow, 'jump' marks) and the name, drawn into a w x h px box (the
+ * renderer keeps it that size on screen and screen-upright). A unit plane the renderer
+ * scales; one mesh, one draw call.
+ */
+export function buildTag(name, color, glyph, w, h, res = 3) {
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * res); c.height = Math.round(h * res);
+  const g = c.getContext('2d');
+  g.scale(res, res);
+  const css = '#' + new THREE.Color(color).getHexString();
+  // Pill.
+  const r = h / 2 - 1;
+  g.beginPath();
+  g.moveTo(1 + r, 1); g.lineTo(w - 1 - r, 1);
+  g.arc(w - 1 - r, h / 2, r, -Math.PI / 2, Math.PI / 2);
+  g.lineTo(1 + r, h - 1);
+  g.arc(1 + r, h / 2, r, Math.PI / 2, Math.PI * 1.5);
+  g.closePath();
+  g.fillStyle = 'rgba(11,20,51,0.86)';
+  g.fill();
+  g.lineWidth = 1.6;
+  g.strokeStyle = css;
+  g.stroke();
+  // The glyph, in a 13 px box at the left.
+  const gx = 7, gy = h / 2;
+  g.lineWidth = 1.8; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath();
+  if (glyph === 'lob') {
+    // A high arc, landing on the right.
+    g.moveTo(gx, gy + 4); g.quadraticCurveTo(gx + 6, gy - 9, gx + 12, gy + 4);
+    g.moveTo(gx + 9, gy + 3); g.lineTo(gx + 12, gy + 4); g.lineTo(gx + 13, gy + 1);
+  } else if (glyph === 'flat') {
+    // A flat, fast arrow.
+    g.moveTo(gx, gy); g.lineTo(gx + 12, gy);
+    g.moveTo(gx + 8, gy - 3.5); g.lineTo(gx + 12, gy); g.lineTo(gx + 8, gy + 3.5);
+  } else {
+    // Jump marks: two little hops over a ground line.
+    for (const dx of [0, 6.5]) { g.moveTo(gx + dx, gy + 1); g.lineTo(gx + dx + 2.75, gy - 4); g.lineTo(gx + dx + 5.5, gy + 1); }
+    g.moveTo(gx + 1, gy + 5); g.lineTo(gx + 11.5, gy + 5);
+  }
+  g.stroke();
+  // The name.
+  g.font = `800 ${h - 7}px system-ui, "Segoe UI", Arial, sans-serif`;
+  g.textBaseline = 'middle';
+  g.textAlign = 'left';
+  g.fillStyle = css;
+  g.fillText(name, gx + 16, h / 2 + 0.5, w - gx - 16 - 7);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, opacity: 0 }),
+  );
+  mesh.renderOrder = 19;           // under the chevron (20/21) and the edge markers (22/23)
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  mesh.userData = { w, h };
+  return mesh;
+}

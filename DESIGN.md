@@ -324,13 +324,23 @@ shot without text. Ghosts are harmless and leave long gold trails.
   walk, jump tuck, wind-up with a snowball in the mitt while aiming, throw
   whip, duck with mitts over the head, knocked flat with kicking legs and
   circling stars.
-- Wide shots: kids are drawn up to 35% bigger as the camera pulls out
-  (camera distance 50 → 90), looks only; hitboxes don't change. A soft red
-  chevron floats straight up the screen from your kid, a constant 20 px, and
-  fades in from distance 62 to 85 (so it is always on in phone rounds and
-  never in the opening's close-ups). The framing margin grows with the kids,
-  and the chevron is one extra framing point, so neither pushes the phone
-  camera out much.
+- Wide shots: kids are drawn up to 1.5x bigger as they shrink on screen
+  (a 1x kid 115 → 80 px tall), looks only; hitboxes don't change. Keyed to
+  pixels, not distance, so every whole-moon duel shot (Spinner's still one
+  too) gets the full 1.5x. They grow about chest height (1.2), not the feet,
+  so the drawn head stays within 0.45 of the head hitbox (2.1); the legs
+  stretch back down most of the way and the boots stand a little in the
+  snow. A soft red chevron floats straight up the screen from your kid, a
+  constant 26 px, and fades in as a 1x kid goes from 125 to 90 px (always
+  on in duels, never in the opening's close-ups). The framing margin grows
+  with the kids, and the chevron is one extra framing point.
+- Name tags: in the same wide shots each bot gets a small screen-upright
+  pill in its colour, with its name and a play-style glyph (Mabel a lob arc,
+  Dex a flat arrow, Pip jump marks), just past the kid on the side away from
+  the moon, so it reads even when the kid is upside down. Tags are nudged
+  apart, off your chevron and off the kids, and kept inside the band
+  between the HUD pads, clear of the edge-marker strip (`nameTags`, pure,
+  checked by camera-check).
 - Light: hemisphere fill, warm low key from the sun's side, cold rim light
   from behind and a violet one below.
 - Background: starfield and a glowing sun that wheel round as the camera

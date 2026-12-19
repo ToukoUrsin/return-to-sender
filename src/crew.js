@@ -22,6 +22,7 @@ export const CREW = {
     name: 'Mabel',
     style: { parka: 0x3fbf7f, accent: 0xffe08a, pants: 0x3a4a5b, boots: 0x5a3a2a },
     trail: 0x7fe0a8,
+    glyph: 'lob',     // name tag icon: lob arc / flat arrow / jump marks (render.js syncTags)
     play: { minDeg: 32, maxDeg: 76, vMin: 0.4, showOff: 0.04, gap: 1.05, aimErr: 1.0, notice: 0.05, noticeOwn: 1.0, dodge: 'walk', hop: 0, still: 0.6, lobs: true },
     lines: {
       ownReturn: ['Oh, come ON.', 'That was a lob!', 'Who threw that?'],
@@ -34,6 +35,7 @@ export const CREW = {
     name: 'Dex',
     style: { parka: 0x8a5cf6, accent: 0xffd23f, pants: 0x2f3047, boots: 0x3a2f2f },
     trail: 0xb79cff,
+    glyph: 'flat',
     play: { minDeg: -4, maxDeg: 18, vMin: 0.9, showOff: 0.5, gap: 0.8, aimErr: 0.9, notice: 0.1, noticeOwn: 1.1, dodge: 'duck', hop: 0, still: 0.3, lobs: false },
     lines: {
       ownReturn: ["That one doesn't count.", 'Wait, that\'s MINE.', 'Physics is rigged.'],
@@ -46,6 +48,7 @@ export const CREW = {
     name: 'Pip',
     style: { parka: 0xf2b630, accent: 0x2a9df4, pants: 0x3b3355, boots: 0x4a3a35 },
     trail: 0xffd27a,
+    glyph: 'jump',
     play: { minDeg: -4, maxDeg: 76, vMin: 0.45, showOff: 0.15, gap: 0.85, aimErr: 1.7, notice: 0.2, noticeOwn: 0.5, dodge: 'jump', hop: 0.9, still: 0.2, lobs: true },
     lines: {
       ownReturn: ['WHY IS IT BACK', 'Wait, that\'s MINE!', 'Not again!'],
