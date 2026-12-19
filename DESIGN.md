@@ -255,6 +255,13 @@ shot without text. Ghosts are harmless and leave long gold trails.
 - Mouse: drag anywhere to throw. A/D or ←/→ walk, W/Space/↑ jump, S/↓ duck.
 - Touch: drag anywhere to throw; on-screen ◀ ▶ bottom-left, jump bottom-right.
   Multi-touch: walk with one thumb while aiming with the other.
+- **Reduced motion** (the wave button left of mute; follows the system's
+  `prefers-reduced-motion` until you pick, then remembered as `rts-motion`):
+  no screen kick or shake, the hit flash becomes a soft slow fade, the camera
+  moves and rolls at under half speed, stamps, name cards and bubbles fade
+  in instead of slamming, and nothing bobs or breathes. Gameplay and timings
+  (hit-stop, slow motion, round clock) are unchanged; `tools/motion-check.mjs`
+  checks the game code never reads the setting.
 
 ## Look
 

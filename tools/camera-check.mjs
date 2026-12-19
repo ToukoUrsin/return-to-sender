@@ -19,6 +19,7 @@ const { Game } = await imp('src/game.js');
 const { Bot } = await imp('src/bots.js');
 const { LEVELS } = await imp('src/levels.js');
 const { buildPlanet } = await imp('src/models.js');
+const { MOTION } = await imp('src/motion.js');
 
 const warnings = [];
 console.warn = (...a) => warnings.push(a.join(' '));
@@ -31,7 +32,7 @@ function cameraRig(w, h, game = null) {
   Object.assign(r, {
     camera: new THREE.PerspectiveCamera(32, 1, 1, 3000), roll: Math.PI / 2, focus: new THREE.Vector3(), dist: 60,
     wideHold: 0, lastWideR: 0, camWarned: false, aimPoints: null, kickOff: new THREE.Vector2(), kickVel: new THREE.Vector2(),
-    shake: 0, padTop: 0.07, padBottom: 0.04, R: 10, renderer: { setSize() {}, getPixelRatio: () => 1, info: { render: { calls: 1 } } },
+    shake: 0, motion: MOTION.full, padTop: 0.07, padBottom: 0.04, R: 10, renderer: { setSize() {}, getPixelRatio: () => 1, info: { render: { calls: 1 } } },
   });
   r.bodyGroups = (game ? game.bodies : [{ x: 0, y: 0, r: 10 }]).map((b) => ({ position: new THREE.Vector3(b.x, b.y, 0), userData: { r: b.r } }));
   r.moon = {};
@@ -173,7 +174,38 @@ for (let li = 0; li < LEVELS.length; li++) {
     check(`${L.name} ${w}x${h}`, r, `  max dist ${maxDist.toFixed(0)}, kids x${r.kidScale(maxDist).toFixed(2)} (${(3.35 * r.kidScale(maxDist) * r.pxPerUnit(maxDist)).toFixed(0)} px), planet faded ${pw.seconds.toFixed(1)} s`);
   }
 }
-// 6. The guard itself: force a NaN target and make sure the camera keeps its last good state.
+// 6. Reduced motion: no kick or shake reaches the camera, and with the slower camera
+//    every kid still stays in view (Pebble and Double Moon, phone and desktop).
+for (const [li, w, h] of [[0, 390, 844], [3, 390, 844], [3, 1280, 720]]) {
+  const L = LEVELS[li];
+  const g = new Game({ level: li, up: L.up ? L.up(w / h < 0.85) : Math.PI / 2 });
+  const r = cameraRig(w, h, g);
+  r.setReducedMotion(true);
+  r.kick(5, 0, 1); r.addShake(0.5);
+  const still = r.kickVel.length() === 0 && r.shake === 0;
+  const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
+  bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
+  let t = 0, offscreen = null, lastMiss = null, kicked = false;
+  while (t < 30 && g.state !== 'done') {
+    for (const b of bots) b.update(1 / 60);
+    for (const e of g.events) {
+      if (e.type === 'round') bots.forEach((b) => b.reset());
+      if (e.type === 'hit') { r.kick(e.ball.vx, e.ball.vy, 0.5); r.addShake(0.5); kicked = kicked || r.kickVel.length() > 0 || r.shake > 0; }
+    }
+    g.events.length = 0;
+    g.update(1 / 60); r.updateCamera(g, 1 / 60); t += 1 / 60;
+    if (Math.abs(t % 0.5) < 1 / 60 && t > 1.5) {
+      const miss = ['card', 'roundStart', 'play'].includes(g.state) ? kidsInView(r, g) : null;
+      if (miss && lastMiss) offscreen = offscreen || `${lastMiss}; then ${miss}`;
+      lastMiss = miss;
+    }
+  }
+  if (!still || kicked) { console.log(`FAIL reduced motion ${L.name}: kick or shake still moves the camera`); fails++; }
+  if (offscreen) { console.log(`FAIL reduced motion ${L.name} ${w}x${h}: kid out of view: ${offscreen}`); fails++; }
+  check(`reduced motion ${L.name} ${w}x${h}`, r);
+}
+
+// 7. The guard itself: force a NaN target and make sure the camera keeps its last good state.
 {
   const g = new Game({ intro: true }), r = cameraRig(1280, 720, g);
   for (let i = 0; i < 30; i++) r.updateCamera(g, 0.016);
