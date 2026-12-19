@@ -16,7 +16,9 @@ python3 -m http.server 8000
 (Opening `index.html` from `file://` won't work: browsers block ES modules there.)
 
 Controls: drag anywhere and release to throw (slingshot). A/D or arrows to
-walk, W/Space/↑ to jump, S/↓ to duck. On touch screens: drag to throw, on-screen
+walk, W/Space/↑ to jump, S/↓ to duck. Keyboard only: hold F (or J) to aim,
+←/→ swing the aim, ↑/↓ set the power (Shift for fine), let go to throw, Esc
+cancels. On touch screens: drag to throw, on-screen
 buttons to walk and jump. The wave button next to mute turns on reduced motion
 (it follows your system setting until you pick).
 
@@ -42,6 +44,7 @@ node tools/run-check.mjs     # the five-moon run, cards, saved best and opening 
 node tools/trick-check.mjs   # trick shots: names, counts, a real Around the World
 node tools/crew-check.mjs    # bot casting, colours, short lines, bubbles stay rare
 node tools/music-check.mjs   # keys and tempos per moon, bar-line switches, ducking, mute
+node tools/aim-check.mjs     # keyboard aiming: opening with keys only, every throw reachable
 node tools/motion-check.mjs  # reduced motion: setting, what it changes, gameplay untouched
 node tools/perf-check.mjs    # frame budget: CPU, draw calls, allocations, every moon, both sizes
 node tools/static-check.mjs  # imports, three.js names, builds the models
