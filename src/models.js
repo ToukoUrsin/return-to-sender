@@ -273,17 +273,16 @@ export function buildPlanet() {
   const g = new THREE.Group();
   const planet = new THREE.Mesh(
     new THREE.SphereGeometry(1, 48, 32),
-    addRim(new THREE.MeshStandardMaterial({ map: bandTexture(), roughness: 1 }), 0xffb38a, 0.5, 3),
+    addRim(new THREE.MeshStandardMaterial({ map: bandTexture(), color: 0xb8aab0, roughness: 1, transparent: true, opacity: 0.75, depthWrite: false }), 0xffb38a, 0.3, 3),
   );
   g.add(planet);
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(1.35, 2.1, 64),
-    new THREE.MeshStandardMaterial({ color: 0xf6dcc4, transparent: true, opacity: 0.55, side: THREE.DoubleSide, roughness: 1 }),
+    new THREE.MeshStandardMaterial({ color: 0xd8c4b4, transparent: true, opacity: 0.3, side: THREE.DoubleSide, roughness: 1, depthWrite: false }),
   );
   ring.rotation.x = Math.PI / 2 - 0.35;
   ring.rotation.y = 0.25;
   g.add(ring);
-  g.rotation.z = 0.35;
   return g;
 }
 
