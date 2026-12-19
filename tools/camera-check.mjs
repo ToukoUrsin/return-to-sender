@@ -14,6 +14,11 @@
 // #54: the hint line (before the opening throw and after a miss) on none of the kids, and
 // every round's ROUND N / RING OF N banner on none of the kids nor on the aim preview held
 // through it (ten previews: flat in the band and lobs, both ways), boxes from style.css.
+// #64: the first frame on load is the settled title shot (Renderer.settle); a held preview
+// that runs under the corner banner tucks it away (bannerTucked, at most MAX_TUCK_PCT of the
+// held previews); the round-end and trick stamps land clear of the kids (stampSpot); a bot's
+// speech bubble is clear of every kid (bubbleSpot); the name card is off the middle half of
+// your moon (cardSpot, smaller if need be: CARD_SCALES).
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
@@ -42,7 +47,10 @@ const { buildPlanet, buildKid, KID_STYLES } = await imp('src/models.js');
 const { KID } = await imp('src/game.js');
 const { MOTION } = await imp('src/motion.js');
 const { throwFor } = await imp('src/throwcurve.js');
-const { cardBox } = await imp('src/render.js');
+const { cardBox, cornerBanner, bannerTucked, stampBox } = await imp('src/render.js');
+const { STAMP_SETTLE } = await imp('src/ui.js');
+/** #64: a bot's speech bubble at its longest (crew.js). */
+const BUBBLE_LINE = "That one doesn't count.";
 const { cardLines } = await imp('src/ui.js');
 const { crewOfLevel } = await imp('src/crew.js');
 
@@ -132,15 +140,15 @@ function hudRects(w, h, isTouch, spot = null) {
   return { scoreBottom, meter, uiTop, hint };
 }
 
-/**
- * #58: the round banner ("ROUND 3" over "RING OF 12", the longest it gets) as style.css sets
- * #banner, in the top-left corner: font clamp(12px, 2vmin, 16px), letters ~0.75 em plus .2em
- * spacing, padding .25em .7em, 2px border; the sub line .7 em with .15em spacing.
- */
-function bannerRect(w, h) {
-  const f = Math.min(16, Math.max(12, (2 * Math.min(w, h)) / 100));
-  const W = Math.max(7 * 0.95 * f, 10 * 0.87 * 0.7 * f) + 1.4 * f + 4, H = 1.2 * f + 1.2 * 0.7 * f + 0.5 * f + 4;
-  return { l: 12, r: 12 + W, t: 10, b: 10 + H };
+/** #58: the round banner in the top-left corner, as style.css sets #banner (render.js cornerBanner). */
+const bannerRect = cornerBanner;
+/** #64: most share (%) of held previews in a duel for which the banner tucks away. */
+const MAX_TUCK_PCT = 20;
+/** The preview's points on screen, flat [x, y, ...] (as main.js hands them to bannerTucked). */
+function screenPts(r, pts) {
+  const out = [];
+  for (let i = 0; i < pts.length; i += 2) { const s = toScreen(r, pts[i], pts[i + 1]); out.push(s.x, s.y); }
+  return out;
 }
 const overlaps = (a, b) => a.r > b.l && a.l < b.r && a.b > b.t && a.t < b.b;
 
@@ -287,6 +295,19 @@ for (const [w, h] of [[1280, 720], [390, 844]]) {
   const g = new Game({ title: true }), r = cameraRig(w, h, g);
   const pw = planetWatch();
   const step = () => { g.update(1 / 60); r.syncTitle(g, 1 / 60); r.updateCamera(g, 1 / 60); pw.step(r, g); };
+  // #64: the first frame is the finished shot (Renderer.settle, from frame() at first load):
+  // the camera where it settles and the title fully in, not the moon close up for ~2 s.
+  {
+    const g0 = new Game({ title: true }), r0 = cameraRig(w, h, g0);
+    r0.settle(g0);
+    const g1 = new Game({ title: true }), r1 = cameraRig(w, h, g1);
+    for (let i = 0; i < 600; i++) { r1.syncTitle(g1, 1 / 60); r1.updateCamera(g1, 1 / 60); }
+    const dd = Math.abs(r0.dist - r1.dist) / r1.dist, df = Math.hypot(r0.focus.x - r1.focus.x, r0.focus.y - r1.focus.y);
+    const op = r0.titleText?.children[0].material.opacity ?? 0;
+    const bad = dd > 0.01 || df > 0.3 || !(op > 0.99);
+    if (bad) { console.log(`FAIL first load ${w}x${h}: the first frame is not the settled title shot (dist ${r0.dist.toFixed(1)} vs ${r1.dist.toFixed(1)}, focus off ${df.toFixed(2)}, title opacity ${op.toFixed(2)})`); fails++; }
+    else console.log(`ok   first load ${w}x${h}`.padEnd(45) + `dist ${r0.dist.toFixed(1)} (settled ${r1.dist.toFixed(1)}; booted at 60), title opacity ${op.toFixed(2)}`);
+  }
   for (let i = 0; i < 120; i++) step();
   if (pw.bad) { console.log(`FAIL title ${w}x${h}: ${pw.bad}`); fails++; }
   // Once the camera has settled, the planet must sit clear of the title's orbit and the moon.
@@ -474,15 +495,22 @@ for (let li = 0; li < LEVELS.length; li++) {
     const r = cameraRig(w, h, g);
     const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
     bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
-    let t = 0, worst = null, offscreen = null, maxDist = 0, lastMiss = null, unshown = null, marked = 0, tagBad = null, bannerBad = null, banners = 0;
+    let t = 0, worst = null, offscreen = null, maxDist = 0, lastMiss = null, unshown = null, marked = 0, tagBad = null, bannerBad = null, banners = 0, tucks = 0, held = 0;
     const tagStats = { n: 0, away: 0 }, tagGaps = [];
     let chevN = 0, chevBeside = 0, chevBad = null, cards = 0, cardBad = null;
+    let stampDue = null, stamps = 0, stampBad = null, bubbles = 0, bubbleBad = null;
+    const cardScales = [];
     // Spinner: from 2.5 s (settled) the camera holds its position and roll.
     const still = L.spin ? { p: null, roll: 0, dp: 0, dr: 0, from: 2.5, to: 22.5 } : null;
     const pw = planetWatch();
     while (t < 40 && g.state !== 'done') {
       for (const b of bots) b.update(1 / 60);
-      for (const e of g.events) if (e.type === 'round') bots.forEach((b) => b.reset());
+      for (const e of g.events) {
+        if (e.type === 'round') bots.forEach((b) => b.reset());
+        // (main.js: the round's end stamp, SNOWED! as long as any; a trick's with its line.)
+        if (e.type === 'roundEnd') stampDue = { text: 'SNOWED!', sub: '', t };
+        if (e.type === 'trick') stampDue = { text: 'RETURN TO SENDER', sub: 'IT CAME DOWN ON YOU', t };
+      }
       g.events.length = 0;
       g.update(1 / 60); r.updateCamera(g, 1 / 60); pw.step(r, g); t += 1 / 60;
       if (still && t >= still.from && t <= still.to) {
@@ -528,19 +556,51 @@ for (let li = 0; li < LEVELS.length; li++) {
         cards++;
         const card = cardLines(L.name, li + 1, LEVELS.length, crewOfLevel(L), 3, false, true, touch);
         const s = r.cardSpot(g, card), b = cardBox(w, h, card, s.x, s.y);
-        const box = { l: b.x - b.hw, r: b.x + b.hw, t: b.y - b.hh, b: b.y + b.hh };
+        const box = { l: b.x - b.hw * s.scale, r: b.x + b.hw * s.scale, t: b.y - b.hh * s.scale, b: b.y + b.hh * s.scale };
+        cardScales.push(s.scale);
         cardBad = cardBad || uiClear(r, g, box, 'name card');
         if (box.l < 0 || box.r > w || box.t < 0 || box.b > h) cardBad = cardBad || `name card off screen (${box.l.toFixed(0)}..${box.r.toFixed(0)} x ${box.t.toFixed(0)}..${box.b.toFixed(0)})`;
+        // #64: and off the middle of your moon (a phone's card covered it, over the duel).
+        const mb = g.bodyOf(g.player), mc = toScreen(r, mb.x, mb.y), mr = Math.hypot(toScreen(r, mb.x + mb.r * 0.5, mb.y).x - mc.x, 0);
+        const qx = Math.max(box.l, Math.min(box.r, mc.x)), qy = Math.max(box.t, Math.min(box.b, mc.y));
+        // (From 1 s: before, this rig's camera is still pulling out from its start at dist 60.)
+        if (t > 1 && Math.hypot(qx - mc.x, qy - mc.y) < mr) cardBad = cardBad ||`name card (${box.l.toFixed(0)}..${box.r.toFixed(0)} x ${box.t.toFixed(0)}..${box.b.toFixed(0)}) on the middle of the moon (within half its radius of (${mc.x.toFixed(0)}, ${mc.y.toFixed(0)})) at ${t.toFixed(2)} s`;
+      }
+      // #64: stamps land clear of the kids (render.js stampSpot, as main.js places them for
+      // STAMP_SETTLE ms): the round's end (SNOWED!, as on Spinner) and a trick's, checked
+      // where they land.
+      if (stampDue && t - stampDue.t >= STAMP_SETTLE / 1000) {
+        stamps++;
+        const s = r.stampSpot(g, stampDue.text, stampDue.sub, 'big'), b = stampBox(w, h, stampDue.text, stampDue.sub, 'big');
+        stampBad = stampBad || uiClear(r, g, { l: s.x - b.hw, r: s.x + b.hw, t: s.y - b.hh, b: s.y + b.hh }, `stamp ${stampDue.text}`);
+        stampDue = null;
+      } else if (stampDue) r.stampSpot(g, stampDue.text, stampDue.sub, 'big');
+      // #64: a bot's speech bubble (the longest line) over its head, clear of every kid
+      // (render.js bubbleSpot), every 0.5 s of a round.
+      if (['roundStart', 'play'].includes(g.state) && Math.abs(t % 0.5) < 1 / 60) {
+        const font = Math.min(17, Math.max(13, (2.3 * Math.min(w, h)) / 100));
+        const bw = Math.min(BUBBLE_LINE.length * 0.6 * font + 30, 0.6 * w, 260), bh = 1.2 * font + 18;
+        for (const k of g.bots) {
+          if (k.ko) continue;
+          bubbles++;
+          const s = r.bubbleSpot(g, k, bw, bh);
+          bubbleBad = bubbleBad || uiClear(r, g, { l: s.x - bw / 2, r: s.x + bw / 2, t: s.y - 11 - bh, b: s.y - 11 }, `${k.name}'s bubble`);
+        }
       }
       // #54/#58: the ROUND N / RING OF N banner (up 1.3 s from the round's start) and GO!
       // (0.7 s into play), small in the top-left corner, on none of the kids nor on an aim
-      // preview you may hold meanwhile.
+      // preview you may hold meanwhile. #64: a held preview that runs under it tucks it away
+      // (main.js, render.js bannerTucked: a full lob on a phone reaches the corner); never
+      // with no preview held, and the tucked share is reported.
       const into = 1.3 - g.stateT;
       const roundUp = g.state === 'roundStart' && [0.3, 0.6, 0.9].some((s) => Math.abs(into - s) < 0.5 / 60);
       const goUp = g.state === 'play' && [0.1, 0.4, 0.65].some((s) => Math.abs(g.stateT - s) < 0.5 / 60);
       if (roundUp || goUp) {
         banners++;
         for (const pv of [null, ...bannerPreviews(g)]) {
+          r.camera.updateMatrixWorld();
+          if (pv && bannerTucked(r.w, r.h, screenPts(r, pv.points))) { tucks++; continue; }
+          held += pv ? 1 : 0;
           bannerBad = bannerBad || uiClear(r, g, bannerRect(r.w, r.h), `round ${g.round} ${goUp ? 'GO!' : 'banner'}${pv ? ` (holding ${pv.label})` : ''}`, pv ? [pv] : []);
         }
       }
@@ -570,12 +630,19 @@ for (let li = 0; li < LEVELS.length; li++) {
     extra += `, tags trail moving kids ${gm.toFixed(1)}/${gq(0.95).toFixed(0)} px (mean/95%, ${tagGaps.length} frames)`;
     lastAt.clear();
     if (chevBad) { console.log(`FAIL ${L.name} ${w}x${h}: ${chevBad}`); fails++; }
+    if (stampBad || stamps < 1) { console.log(`FAIL ${L.name} ${w}x${h}: ${stampBad || `stamps checked only ${stamps} times`}`); fails++; }
+    if (bubbleBad || bubbles < 20) { console.log(`FAIL ${L.name} ${w}x${h}: ${bubbleBad || `bubbles checked only ${bubbles} times`}`); fails++; }
+    extra += `, ${stamps} stamps and ${bubbles} bubbles clear of the kids`;
     if (cardBad || cards < 5) { console.log(`FAIL ${L.name} ${w}x${h}: ${cardBad || `the name card checked only ${cards} times`}`); fails++; }
-    extra += `, name card clear of the kids ${cards} times`;
+    extra += `, name card clear of the kids and the moon's middle ${cards} times (at x${Math.min(...cardScales)}..${Math.max(...cardScales)})`;
     extra += `, chevron clear of the score ${chevN} frames (${chevBeside} beside the kid)`;
     const hidPct = (100 * (tagStats.hidden || 0)) / Math.max(1, tagStats.want);
     if (hidPct > MAX_HIDDEN_PCT) { console.log(`FAIL ${L.name} ${w}x${h}: ${hidPct.toFixed(0)}% of name tags left out (no free spot; most ${MAX_HIDDEN_PCT}%)`); fails++; }
     extra += `, tags ${tagStats.n} ok (${Math.round((100 * tagStats.away) / Math.max(1, tagStats.n))}% away from the moon, ${hidPct.toFixed(0)}% left out), banner clear ${banners} times`;
+    // #64: tucked for a held preview now and then, not as a rule (it says which round it is).
+    const tuckPct = (100 * tucks) / Math.max(1, tucks + held);
+    if (tuckPct > MAX_TUCK_PCT) { console.log(`FAIL ${L.name} ${w}x${h}: the banner tucked away for ${tuckPct.toFixed(0)}% of held previews (most ${MAX_TUCK_PCT}%)`); fails++; }
+    extra += ` (tucked for ${tucks} of ${tucks + held} held previews)`;
     check(`${L.name} ${w}x${h}`, r, `  max dist ${maxDist.toFixed(0)}, kids x${r.kidScale(maxDist).toFixed(2)} (${(r.kidTop(3.35, maxDist) * r.pxPerUnit(maxDist)).toFixed(0)} px), planet faded ${pw.seconds.toFixed(1)} s${extra}`);
   }
 }

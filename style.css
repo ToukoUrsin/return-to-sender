@@ -81,7 +81,7 @@ html, body {
 
 /* Postal stamp. */
 #stamp {
-  position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(2.2);
+  position: absolute; left: var(--stamp-x, 50%); top: var(--stamp-y, 30%); transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(2.2);
   opacity: 0; color: var(--stamp); text-align: center; pointer-events: none;
 }
 #stamp .stamp-main {
@@ -95,7 +95,8 @@ html, body {
 #stamp.show { animation: slam .28s cubic-bezier(.3, 1.6, .5, 1) forwards; }
 #stamp.show.out { animation: fadeout .5s ease forwards; }
 #stamp.small .stamp-main { font-size: clamp(18px, 4.4vmin, 40px); }
-#stamp.small { top: 22%; }
+#stamp.small { top: var(--stamp-y, 22%); }
+/* #64: --stamp-x/y: main.js puts a stamp clear of the kids (render.js stampSpot). */
 /* Banners (ROUND N, GO!, TIME): a stamp in reverse, white on an opaque navy plate with a
    double rule and a dark outline on the letters, so they read on pale snow as well as sky. */
 #stamp.info { color: #fff; left: var(--spot-x, 50%); top: var(--spot-y, 30%); }
@@ -116,6 +117,8 @@ html, body {
   opacity: 0; transform: translateY(-6px); transition: opacity .2s, transform .2s;
 }
 #banner.show { opacity: 1; transform: none; }
+/* #64: your held aim runs under it (render.js bannerTucked): out of the way. */
+#banner.show.tucked { opacity: 0; transition-duration: .1s; }
 #banner .b-sub { font-size: .7em; letter-spacing: .15em; opacity: .85; }
 #banner .b-sub:empty { display: none; }
 body.reduced-motion #banner { transform: none; }
@@ -237,7 +240,7 @@ body.on-title #touch { display: none !important; }
    where no kid stands (#58: main.js sets --card-x/--card-y from Renderer.cardSpot;
    render.js cardBox mirrors the sizes here for the checks). */
 #namecard {
-  position: absolute; left: var(--card-x, 50%); top: var(--card-y, 30%); transform: translate(-50%, -50%) rotate(-4deg) scale(1.8);
+  position: absolute; left: var(--card-x, 50%); top: var(--card-y, 30%); transform: translate(-50%, -50%) rotate(-4deg) scale(calc(1.8 * var(--card-scale, 1)));
   text-align: center; opacity: 0; pointer-events: none; color: var(--ink); white-space: nowrap;
   padding: 14px 22px; border-radius: 16px; background: #0b1433f2; box-shadow: 0 6px 26px #000b, inset 0 0 0 2px #ffffff26;
 }
@@ -248,8 +251,8 @@ body.on-title #touch { display: none !important; }
 }
 #namecard.show { animation: ncIn .32s cubic-bezier(.3, 1.6, .5, 1) forwards; }
 #namecard.show.out { animation: ncOut .5s ease forwards; }
-@keyframes ncIn { to { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg) scale(1); } }
-@keyframes ncOut { from { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg) scale(1); } to { opacity: 0; transform: translate(-50%, -60%) rotate(-4deg) scale(.95); } }
+@keyframes ncIn { to { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg) scale(var(--card-scale, 1)); } }
+@keyframes ncOut { from { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg) scale(var(--card-scale, 1)); } to { opacity: 0; transform: translate(-50%, -60%) rotate(-4deg) scale(calc(.95 * var(--card-scale, 1))); } }
 
 /* Results and finish cards: a postcard. */
 #card {
@@ -379,7 +382,7 @@ body.reduced-motion #namecard.show { animation: calmInCard .35s ease forwards; }
 body.reduced-motion #namecard.show.out { animation: ncOut .5s ease forwards; }
 body.reduced-motion #bubble.show { animation: calmInBubble .25s ease forwards; }
 @keyframes calmIn { from { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(1); } to { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(1); } }
-@keyframes calmInCard { from { opacity: 0; transform: translate(-50%, -50%) rotate(-4deg) scale(1); } to { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg) scale(1); } }
+@keyframes calmInCard { from { opacity: 0; transform: translate(-50%, -50%) rotate(-4deg) scale(var(--card-scale, 1)); } to { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg) scale(var(--card-scale, 1)); } }
 @keyframes calmInBubble { from { opacity: 0; transform: translate(-50%, calc(-100% - 12px)) scale(1); } to { opacity: 1; transform: translate(-50%, calc(-100% - 12px)) scale(1); } }
 
 /* Keyboard controls on the title: quiet, and only where there's a keyboard. */

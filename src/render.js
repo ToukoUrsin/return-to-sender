@@ -1,11 +1,11 @@
 // three.js view of the game. Reads Game state, never writes it.
 import * as THREE from '../vendor/three/three.module.js';
 import { KID } from './game.js';
-import { addRim, mat, buildKid, KID_STYLES, buildSnowman, buildPine, buildFlag, buildIgloo, buildPlanet, buildTitle, mergeInto, buildTag, buildCannon } from './models.js';
+import { addRim, mat, buildKid, KID_STYLES, buildSnowman, SNOWMAN_R, buildPine, buildFlag, buildIgloo, buildPlanet, buildTitle, mergeInto, buildTag, buildCannon } from './models.js';
 import { surfaceR } from './physics.js';
 import { groundColor, rimColor, glowColor, skyStops } from './levels.js';
 import { CREW } from './crew.js';
-import { MOTION } from './motion.js';
+import { MOTION, FLASH_TINT, flashLook } from './motion.js';
 
 const ICE = new THREE.Color(0x8fd8ff);
 const WHITE = new THREE.Color(0xffffff);
@@ -34,6 +34,13 @@ export const TAG_NEAR = 3 * TAG_H;   // a name tag sits at most this far (px) fr
 export const CHEV = { hw: 18, hh: 21 };
 const TAG_CLEAR = 6;          // ...and at least this much (px) nearer it than any other kid
 /** A name tag's width in screen px (buildTag draws into the same box). */
+/**
+ * #64: how far in front of and behind the kids' plane (z = 0) a kid is drawn: the parka's
+ * hem (0.77 + 0.11, models.js) and a little to spare. Props stand behind it (placeProps).
+ */
+export const KID_DEPTH = 0.95;
+/** #64: the name card's sizes, largest first, tried to keep it off the moon (cardSpot). */
+export const CARD_SCALES = [1, 0.85, 0.7];
 export const tagWidth = (name) => Math.round(30 + 7.6 * name.length);
 /**
  * How far up from the bottom edge (px) the bottom UI reaches, from style.css: the power
@@ -76,6 +83,51 @@ export function bannerBox(w, h, x, y, text, sub = '') {
   const sw = sub ? sub.length * sf * (0.72 + 0.2) : 0, sh = sub ? sf * (1.2 + 0.4) : 0;
   const W = Math.max(bw, sw), H = bh + sh, tilt = (10 * Math.PI) / 180;
   return { x, y, hw: (W * Math.cos(tilt) + H * Math.sin(tilt)) / 2, hh: (H * Math.cos(tilt) + W * Math.sin(tilt)) / 2 };
+}
+
+/**
+ * #64: a stamp's box (style.css #stamp: kind big, small or info) in screen px, centred:
+ * { hw, hh }. The main line in heavy capitals (~0.8 em plus its letter spacing), padding
+ * .28em .5em, a .12em border and an outline .05em at .12em out; the sub line clamp(14px,
+ * 2.6vmin, 22px) with .2em spacing, .4em under it; tilted up to 10 deg. (The slam starts at
+ * 2.2x for 0.28 s: the box is where it lands.)
+ */
+export function stampBox(w, h, text, sub = '', kind = 'big') {
+  const vmin = Math.min(w, h) / 100, cl = (lo, v, hi) => Math.min(hi, Math.max(lo, v));
+  const info = /\binfo\b/.test(kind), small = /\bsmall\b/.test(kind);
+  const f = info ? cl(20, 4.6 * vmin, 44) : small ? cl(18, 4.4 * vmin, 40) : cl(26, 7 * vmin, 72);
+  const ls = info ? 0.3 : 0.08, sf = cl(14, 2.6 * vmin, 22);
+  const edge = info ? 0.18 + 0.14 : 0.24 + 0.34;
+  const bw = text.length * f * (0.8 + ls) + f * (1.0 + edge), bh = f * (1 + 0.56 + edge);
+  const sw = sub ? sub.length * sf * (0.72 + 0.2) : 0, sh = sub ? sf * (1.2 + 0.4) : 0;
+  const W = Math.max(bw, sw), H = bh + sh, tilt = (10 * Math.PI) / 180;
+  return { hw: (W * Math.cos(tilt) + H * Math.sin(tilt)) / 2, hh: (H * Math.cos(tilt) + W * Math.sin(tilt)) / 2 };
+}
+
+/**
+ * #58: the small ROUND N / RING OF N banner in the top-left corner (style.css #banner), at
+ * its longest ("ROUND 3" over "RING OF 12"), in screen px: font clamp(12px, 2vmin, 16px),
+ * letters ~0.75 em plus .2em spacing, padding .25em .7em, 2px border; the sub line .7 em with
+ * .15em spacing. { l, r, t, b }.
+ */
+export function cornerBanner(w, h) {
+  const f = Math.min(16, Math.max(12, (2 * Math.min(w, h)) / 100));
+  const W = Math.max(7 * 0.95 * f, 10 * 0.87 * 0.7 * f) + 1.4 * f + 4, H = 1.2 * f + 1.2 * 0.7 * f + 0.5 * f + 4;
+  return { l: 12, r: 12 + W, t: 10, b: 10 + H };
+}
+
+/**
+ * #64: the aim preview you hold (screen points, flat [x, y, ...]) runs under the corner
+ * banner (a full lob on a phone reaches the corner): the banner steps out of the way
+ * (main.js, ui.bannerTuck) until it doesn't. A few px to spare.
+ */
+export function bannerTucked(w, h, pts) {
+  if (!pts) return false;
+  const b = cornerBanner(w, h), m = 6;
+  for (let i = 0; i < pts.length; i += 2) {
+    if (pts[i] > b.l - m && pts[i] < b.r + m && pts[i + 1] > b.t - m && pts[i + 1] < b.b + m) return true;
+  }
+  return false;
 }
 
 /**
@@ -755,28 +807,63 @@ export class Renderer {
    */
   cardSpot(game, card) {
     const b = cardBox(this.w || 1, this.h || 1, card);
-    return this.freeSpot(game, b.hw + 4, b.hh + 4, 'card');
+    // #64: off your moon, or at least off its middle half (a phone's card sat on the middle,
+    // over the demo throw), smaller if that is what it takes (CARD_SCALES; style.css
+    // --card-scale): { x, y, scale }.
+    for (const scale of CARD_SCALES) {
+      const s = this.freeSpot(game, b.hw * scale + 4, b.hh * scale + 4, 'card', { avoidMoon: true, strict: true });
+      if (s) return { ...s, scale };
+    }
+    return { ...this.freeSpot(game, b.hw + 4, b.hh + 4, 'card'), scale: 1 };
   }
 
   /**
-   * The spot nearest the middle of your moon for a box hw x hh px (half sizes) on screen,
-   * between the score and the bottom UI, on none of the kids and none of the aim preview;
-   * last frame's while it stays clear (one memory per `slot`). See uiSpot.
+   * #64: where a stamp goes (style.css #stamp, sized by stampBox): its usual place (30% down,
+   * small ones 22%) if that is clear, else the nearest spot clear of the kids and the aim
+   * preview (freeSpot). On Spinner, SNOWED! sat on your kid and Pip.
    */
-  freeSpot(game, hw, hh, slot) {
-    const w = this.w || 1, h = this.h || 1;
+  stampSpot(game, text, sub = '', kind = 'big') {
+    const w = this.w || 1, h = this.h || 1, b = stampBox(w, h, text, sub, kind);
+    const anchor = { x: w / 2, y: (/\bsmall\b/.test(kind) ? 0.22 : 0.3) * h };
+    return this.freeSpot(game, b.hw + 4, b.hh + 4, `stamp ${kind}`, { anchor });
+  }
+
+  /**
+   * #64: a speech bubble bw x bh px over kid k: { x, y, tail } as ui.placeBubble takes them
+   * (x the bubble's centre, y its tail's tip, tail the tail's offset from the centre). Over
+   * its head as before if that is clear of every kid, else shifted along (the tail still over
+   * the kid) and then lifted, step by step, to the first clear place.
+   */
+  bubbleSpot(game, k, bw, bh) {
+    const w = this.w || 1, top0 = this.kidTopScreen(game, k);
+    const nb = this.kidBoxes(game), box = this.spotBoxes;
+    const room = Math.max(0, bw / 2 - 14);
+    const at = (dx, lift) => {
+      const x = Math.max(8 + bw / 2, Math.min(w - 8 - bw / 2, top0.x + dx)), y = Math.max(56, top0.y - lift);
+      return { x, y, tail: Math.max(-room, Math.min(room, top0.x - x)) };
+    };
+    const clear = (s) => {
+      const l = s.x - bw / 2, r = s.x + bw / 2, b = s.y - 11, t = b - bh;
+      for (let i = 0; i < nb; i++) if (r > box[i * 4] && l < box[i * 4 + 1] && b > box[i * 4 + 2] && t < box[i * 4 + 3]) return false;
+      return true;
+    };
+    const step = 14;
+    for (let lift = 0; lift <= 8 * step; lift += step) {
+      for (const f of [0, -0.5, 0.5, -1, 1]) {
+        const s = at(f * room, lift);
+        if (clear(s)) return s;
+      }
+    }
+    return at(0, 0);
+  }
+
+  /** Every kid's drawn box (feet to hat, plus their width) in screen px, into this.spotBoxes; their count. */
+  kidBoxes(game) {
     this.camera.updateMatrixWorld();
-    const top = this.padTop * h + 4 + hh, bottom = h - this.padBottom * h - 4 - hh, left = 8 + hw, right = w - 8 - hw;
-    const fx = (x) => Math.min(right, Math.max(left, x)), fy = (y) => Math.min(bottom, Math.max(top, y));
-    const b = (game.player && game.bodyOf(game.player)) || game.bodies[0];
-    const c = this.toScreen(b.x, b.y), hx = fx(c.x), hy = fy(c.y);
-    // Kids' drawn boxes (feet to hat, plus their width) and the preview's dots, in screen px,
-    // into reused buffers: this runs every frame.
-    const kids = game.kids || [];
     const box = (this.spotBoxes ||= new Float64Array(4 * 8));
     const px = 0.8 * this.kidScale() * this.pxPerUnit() + 4;
     let nb = 0;
-    for (const k of kids) {
+    for (const k of game.kids || []) {
       if (nb >= 8) break;
       const f = game.feetPos(k), t = game.kidPoint(k, this.kidTop(k.ko ? 1.6 : KID_TOP));
       const a = this.toScreen(f.x, f.y), ax = a.x, ay = a.y, z = this.toScreen(t.x, t.y);
@@ -784,6 +871,28 @@ export class Renderer {
       box[nb * 4 + 2] = Math.min(ay, z.y) - px; box[nb * 4 + 3] = Math.max(ay, z.y) + px;
       nb++;
     }
+    return nb;
+  }
+
+  /**
+   * The spot nearest the middle of your moon (or opts.anchor) for a box hw x hh px (half
+   * sizes) on screen, between the score and the bottom UI, on none of the kids and none of
+   * the aim preview; last frame's while it stays clear (one memory per `slot`). See uiSpot.
+   * opts.avoidMoon: off the disc of your moon too, if any spot is; else off its middle half
+   * (#64, the name card); opts.strict: null if neither is.
+   */
+  freeSpot(game, hw, hh, slot, opts = {}) {
+    const w = this.w || 1, h = this.h || 1;
+    this.camera.updateMatrixWorld();
+    const top = this.padTop * h + 4 + hh, bottom = h - this.padBottom * h - 4 - hh, left = 8 + hw, right = w - 8 - hw;
+    const fx = (x) => Math.min(right, Math.max(left, x)), fy = (y) => Math.min(bottom, Math.max(top, y));
+    const b = (game.player && game.bodyOf(game.player)) || game.bodies[0];
+    const c = this.toScreen(b.x, b.y), an = opts.anchor || c, hx = fx(an.x), hy = fy(an.y);
+    // The moon's disc on screen (for avoidMoon).
+    let disc = null;
+    if (opts.avoidMoon) { const e = this.toScreen(b.x + b.r, b.y); disc = { x: c.x, y: c.y, r: Math.hypot(e.x - c.x, e.y - c.y) }; }
+    // Kids' drawn boxes and the preview's dots, in screen px, into reused buffers: this runs every frame.
+    const nb = this.kidBoxes(game), box = this.spotBoxes;
     const pts = this.aimPoints, nd = pts ? pts.length >> 1 : 0;
     const dot = (this.spotDots && this.spotDots.length >= nd * 2) ? this.spotDots : (this.spotDots = new Float64Array(Math.max(800, nd * 2)));
     const v = (this.tmpS ||= new THREE.Vector3());
@@ -794,25 +903,45 @@ export class Renderer {
     const clear = (x, y) => {
       for (let i = 0; i < nb; i++) if (x + hw > box[i * 4] && x - hw < box[i * 4 + 1] && y + hh > box[i * 4 + 2] && y - hh < box[i * 4 + 3]) return false;
       for (let i = 0; i < nd; i++) if (Math.abs(dot[i * 2] - x) < hw + 3 && Math.abs(dot[i * 2 + 1] - y) < hh + 3) return false;
+      if (disc) {
+        // (The box's nearest point to the disc's centre, inside the disc: on the moon.)
+        const qx = Math.max(x - hw, Math.min(x + hw, disc.x)), qy = Math.max(y - hh, Math.min(y + hh, disc.y));
+        if ((qx - disc.x) ** 2 + (qy - disc.y) ** 2 < disc.r * disc.r) return false;
+      }
       return true;
     };
     const prevs = (this.spotPrevs ||= {});
     const keep = (x, y) => { prevs[slot] = { x, y, w, h }; return { x, y }; };
-    // The moon's middle if it's clear; else last frame's spot if that still is (so it holds
-    // still through a banner); else the nearest clear spot, in rings round the middle.
-    if (clear(hx, hy)) return keep(hx, hy);
-    const prev = prevs[slot];
-    if (prev && prev.w === w && prev.h === h && clear(fx(prev.x), fy(prev.y))) return keep(fx(prev.x), fy(prev.y));
-    const step = Math.max(12, Math.min(w, h) / 40);
-    for (let ring = 1; ring < 40; ring++) {
-      const rad = ring * step, n = Math.max(8, Math.round((2 * Math.PI * rad) / step));
-      let bx = 0, by = 0, bd = Infinity;
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * 2 * Math.PI, x = fx(hx + Math.cos(a) * rad), y = fy(hy + Math.sin(a) * rad);
-        const d = Math.hypot(x - hx, y - hy);
-        if (d < bd && clear(x, y)) { bx = x; by = y; bd = d; }
+    // The moon's middle (the anchor) if it's clear; else last frame's spot if that still is
+    // (so it holds still through a banner); else the nearest clear spot, in rings round it.
+    const search = () => {
+      if (clear(hx, hy)) return keep(hx, hy);
+      const prev = prevs[slot];
+      if (prev && prev.w === w && prev.h === h && clear(fx(prev.x), fy(prev.y))) return keep(fx(prev.x), fy(prev.y));
+      const step = Math.max(12, Math.min(w, h) / 40);
+      for (let ring = 1; ring < 40; ring++) {
+        const rad = ring * step, n = Math.max(8, Math.round((2 * Math.PI * rad) / step));
+        let bx = 0, by = 0, bd = Infinity;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * 2 * Math.PI, x = fx(hx + Math.cos(a) * rad), y = fy(hy + Math.sin(a) * rad);
+          const d = Math.hypot(x - hx, y - hy);
+          if (d < bd && clear(x, y)) { bx = x; by = y; bd = d; }
+        }
+        if (bd < Infinity) return keep(bx, by);
       }
-      if (bd < Infinity) return keep(bx, by);
+      return null;
+    };
+    const s = search();
+    if (s) return s;
+    // No room off the moon (a close shot): off its middle half, else anywhere clear of the kids.
+    if (disc) {
+      disc.r *= 0.5;
+      const s2 = search();
+      if (s2) return s2;
+      if (opts.strict) return null;     // (cardSpot tries a smaller card first)
+      disc = null;
+      const s3 = search();
+      if (s3) return s3;
     }
     return keep(hx, hy);
   }
@@ -1234,31 +1363,53 @@ export class Renderer {
     const UP = Math.PI / 2;
     const place = (bi, obj, ang, z = -1.1, scale = 1) => {
       const g = this.bodyGroups[bi], b = bodies[bi];
+      // #64: a model turned to show its good side (rotation.y: the snowman, igloo, cannon)
+      // turns inside a holder, which stands it round the moon (rotation.z). Both on one
+      // object, three applies the turn after the stand: away from the top of its moon the
+      // model leaned out of its plane at the camera (a kid walking past clipped into it).
+      const kind = obj.userData.prop || '';
+      if (obj.rotation.x || obj.rotation.y) { const holder = new THREE.Group(); holder.add(obj); obj = holder; }
       const rr = Math.sqrt(Math.max(0, surfaceR(b, ang + (b.rot || 0)) ** 2 - z * z)) - 0.15;
       obj.position.set(Math.cos(ang) * rr, Math.sin(ang) * rr, z);
       obj.rotation.z = ang - Math.PI / 2;
       obj.scale.setScalar(scale);
       g.add(obj);
       placed.push([bi, obj]);
+      // Its front (of its body, if its model marks one: a snowman's snowballs, not its stick
+      // arms), measured now: the meshes merge below.
+      obj.updateMatrixWorld(true);
+      const box = new THREE.Box3(), body = [];
+      obj.traverse((o) => { if (o.isMesh && o.userData.body) body.push(o); });
+      for (const o of body.length ? body : [obj]) box.expandByObject(o, true);   // (precise: its vertices, not a turned box)
+      const front = box.max.z;
+      this.propSpots.push({ kind, bi, ang, z, scale, front });
       return obj;
     };
     const placed = [];
+    this.propSpots = [];      // where each prop went (static-check reads them; the meshes merge below)
     const flag = (bi, ang, color, z, s) => { const f = place(bi, buildFlag(color), ang, z, s); this.flags.push(f); return f; };
+    // #64: a snowman (its base ball SNOWMAN_R in radius) stands back far enough that its body's
+    // front stays behind a kid walking past (KID_DEPTH): on the Mountain a kid clipped into it.
+    const snowman = (bi, ang, s = 1) => {
+      const o = buildSnowman();
+      o.userData.prop = 'snowman';
+      return place(bi, o, ang, -(KID_DEPTH + SNOWMAN_R * s), s);
+    };
     switch (level.props) {
       case 'pebble':
-        place(0, buildSnowman(), UP + 0.75, -1.2);
+        snowman(0, UP + 0.75);
         place(0, buildPine(4.4), UP - 0.95, -1.3);
         place(0, buildPine(3.4), UP - 1.3, -2.2, 0.8);
         place(0, buildIgloo(), UP + 2.2, -1.4);
         flag(0, UP + Math.PI - 0.6, 0xffc93c, -1.0);
         place(0, buildPine(3.8), UP + Math.PI + 0.9, -1.5, 0.9);
-        place(0, buildSnowman(), UP - 2.3, -1.6, 0.8);
+        snowman(0, UP - 2.3, 0.8);
         break;
       case 'bigslow':
         for (const [a, s] of [[0.5, 1.1], [0.8, 0.8], [1.6, 1], [2.9, 1.2], [3.3, 0.9], [4.4, 1], [5.6, 0.8]]) place(0, buildPine(4.2), UP + a, -1.6, s);
-        place(0, buildSnowman(), UP - 0.7, -1.3, 1.1);
+        snowman(0, UP - 0.7, 1.1);
         place(0, buildIgloo(), UP + 2.25, -1.5, 1.2);
-        place(0, buildSnowman(), UP + 3.9, -1.4);
+        snowman(0, UP + 3.9);
         flag(0, UP - 1.6, 0x7ee0a1, -1.0);
         break;
       case 'spinner':
@@ -1268,11 +1419,11 @@ export class Renderer {
           if (i % 2 === 0) flag(0, a, i === 0 ? 0xff7a6b : 0xffc93c, -1.0, 0.9);
           else place(0, buildPine(3.6), a, -1.4, 0.85);
         }
-        place(0, buildSnowman(), UP + Math.PI + 0.5, -1.3, 0.9);
+        snowman(0, UP + Math.PI + 0.5, 0.9);
         break;
       case 'double':
         place(0, buildPine(3.4), UP + 1.0, -1.2, 0.75);
-        place(0, buildSnowman(), UP - 1.4, -1.2, 0.7);
+        snowman(0, UP - 1.4, 0.7);
         place(1, buildIgloo(), UP + 1.1, -1.2, 0.8);
         flag(1, UP - 1.2, 0x7ee0a1, -0.9, 0.8);
         place(1, buildPine(3.2), Math.PI + UP, -1.2, 0.75);
@@ -1284,7 +1435,7 @@ export class Renderer {
         place(0, buildPine(3.6), pk + 0.75, -1.3, 0.9);
         place(0, buildPine(3.2), pk - 0.8, -1.5, 0.8);
         place(0, buildPine(4.0), pk + 2.4, -1.3);
-        place(0, buildSnowman(), pk - 2.2, -1.3, 0.9);
+        snowman(0, pk - 2.2, 0.9);     // (#64: its front reached z -0.4 at -1.3: a kid walking by clipped it)
         place(0, buildIgloo(), pk + Math.PI, -1.4);
         break;
       }
@@ -1694,7 +1845,13 @@ export class Renderer {
       // Hit flash.
       if (u.flash > 0) {
         u.flash = Math.max(0, u.flash - dt / this.motion.flashTime);
-        for (const mm of u.mats) mm.emissive.setScalar(u.flash * this.motion.flashPeak);
+        const fl = flashLook(u.flash, this.motion), tint = (this.flashTint ||= new THREE.Color(FLASH_TINT));
+        for (const mm of u.mats) mm.emissive.copy(tint).multiplyScalar(fl.tint);
+        for (const mm of u.rimMats || []) {
+          mm.userData.rimNow = (mm.userData.rimBase ?? 0) + fl.rim;
+          const s = mm.userData.shader?.uniforms?.rimStrength;
+          if (s) s.value = mm.userData.rimNow;
+        }
       }
     }
   }
@@ -2229,11 +2386,22 @@ export class Renderer {
     this.shake = 0;
   }
 
+  /**
+   * #64: the first frame with a real viewport shows the finished shot: the camera where it
+   * settles and the title fully in. (It used to start close on the moon's middle, dist 60,
+   * the title faded out, and ease there over ~2 s: a big pale moon over the title on first load.)
+   */
+  settle(game) {
+    this.settled = true;
+    for (let i = 0; i < 80; i++) { this.syncTitle(game, 0.1); this.updateCamera(game, 0.1); }
+  }
+
   frame(game, dt, t) {
     // Moons spin (Spinner) by rotating their groups; marks and props ride along.
     if (this.bodyGroups) game.bodies.forEach((b, i) => { this.bodyGroups[i].rotation.z = b.rot || 0; });
     dt = Number.isFinite(dt) ? Math.min(0.1, Math.max(0, dt)) : 0;   // never negative or NaN
     for (const o of this.skyExtras || []) if (o.userData.drift) o.rotation.z += o.userData.drift * dt;   // the aurora turns slowly
+    if (!this.settled && this.w > 1 && this.h > 1) this.settle(game);
     this.syncTitle(game, dt);
     this.updateCamera(game, dt);
     this.placePlanet(game, dt);

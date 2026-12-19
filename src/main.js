@@ -8,7 +8,7 @@
 //   ?film=S1   film mode: one shot of the trailer, stepped by the host (see film.js)
 import { Run } from './run.js';
 import { LEVELS } from './levels.js';
-import { Renderer } from './render.js';
+import { Renderer, bannerTucked } from './render.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { UI } from './ui.js';
@@ -23,6 +23,12 @@ import { MAX_IN_AIR } from './game.js';
 /** The nudge's drag length: the middle of the orbit band on the drag (BAND_U). */
 const BAND_DEMO_U = (BAND_U[0] + BAND_U[1]) / 2;
 /** The nudge's drag in world units: back from a flat throw the way kid p faces. */
+/** World points (flat [x, y, ...]) to screen px, the same flat way. */
+const screenPts = (pts) => {
+  const out = [];
+  for (let i = 0; i < pts.length; i += 2) { const s = renderer.toScreen(pts[i], pts[i + 1]); out.push(s.x, s.y); }
+  return out;
+};
 const handDrag = (g, p) => { const f = g.frame(p); return { x: -f.tx * p.facing, y: -f.ty * p.facing }; };
 
 const params = new URLSearchParams(location.search);
@@ -439,11 +445,16 @@ function frame(now) {
 
   renderer.hintW = ui.hintW;      // name tags keep off the hint line
   renderer.frame(game, dt, clock);
+  // #64: the corner banner steps out of the way of the aim you hold.
+  ui.bannerTuck(bannerTucked(renderer.w, renderer.h, renderer.aimPoints && screenPts(renderer.aimPoints)));
   // The hint line and the round banners sit over your moon (#54).
   const spot = renderer.uiSpot(game);
   ui.setSpot(spot.x, spot.y);
   // The moon's name card on a spot where no kid stands (#58).
-  if (game.state === 'card' && ui.card) { const cs = renderer.cardSpot(game, ui.card); ui.setCardSpot(cs.x, cs.y); }
+  if (game.state === 'card' && ui.card) { const cs = renderer.cardSpot(game, ui.card); ui.setCardSpot(cs.x, cs.y, cs.scale); }
+  // #64: a stamp lands clear of the kids (then holds still).
+  const st = ui.stampLanding();
+  if (st) { const ss = renderer.stampSpot(game, st.text, st.sub, st.kind); ui.setStampSpot(ss.x, ss.y); }
   // The opening's nudge: the hand drags back from your kid, the way a flat throw goes round.
   if (ui.nudgeOn) {
     const h = game.headPos(p), d = handDrag(game, p);
@@ -453,8 +464,8 @@ function frame(now) {
   }
   banter.update(dt);
   if (ui.bubbleOn && bubbleKid && game.kids.includes(bubbleKid)) {
-    const p = renderer.kidTopScreen(game, bubbleKid);
-    ui.placeBubble(p.x, p.y);
+    const bs = ui.bubbleSize();
+    ui.placeBubble(renderer.bubbleSpot(game, bubbleKid, bs.w, bs.h));   // #64: clear of every kid
   } else if (ui.bubbleOn) ui.hideBubble();
 
   const info = renderer.renderer.info.render;

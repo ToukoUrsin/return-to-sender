@@ -7,6 +7,8 @@ const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 /** The orbit band as the nudge shows it: where the throw curve puts a flat throw's band. */
 const BAND_DEMO = BAND_U;
 export const RING_HINT_MS = 4500;
+/** #64: ms a stamp's spot follows the kids (it lands in 280); then it holds still. */
+export const STAMP_SETTLE = 350;
 
 /** True if this browser has seen `key` before; marks it seen (no storage: never seen). */
 function seen(key) {
@@ -186,6 +188,20 @@ export class UI {
     el.className = `show ${kind}`;
     clearTimeout(this.stampTimer);
     this.stampTimer = setTimeout(() => el.classList.add('out'), ms);
+    // #64: main.js places it clear of the kids (render.js stampSpot) while it lands.
+    this.stampNow = { text, sub, kind, at: now, until: now + ms };
+  }
+
+  /** The stamp still landing (its spot follows the kids for its first STAMP_SETTLE ms), or null. */
+  stampLanding(now = performance.now()) {
+    const s = this.stampNow;
+    return s && !/\binfo\b/.test(s.kind) && now - s.at < STAMP_SETTLE ? s : null;
+  }
+
+  /** #64: the stamp's spot in px (style.css #stamp: left/top var(--stamp-x/y)). */
+  setStampSpot(x, y) {
+    this.stampEl.style.setProperty('--stamp-x', `${x.toFixed(1)}px`);
+    this.stampEl.style.setProperty('--stamp-y', `${y.toFixed(1)}px`);
   }
 
   /** ROUND N (over RING OF N) and GO! (#58): the small banner in the top-left corner, for ms. */
@@ -197,6 +213,13 @@ export class UI {
     el.classList.add('show');
     clearTimeout(this.bannerTimer);
     this.bannerTimer = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  /** #64: the banner steps out of the way of the aim you hold (render.js bannerTucked). */
+  bannerTuck(on) {
+    if (on === this.bannerTucked) return;
+    this.bannerTucked = on;
+    (this.bannerEl ||= $('banner'))?.classList.toggle('tucked', on);
   }
 
   /** A trick shot's stamp, in its own colour, with a short line under it. */
@@ -220,15 +243,22 @@ export class UI {
     this.bubbleOn = true;
   }
 
-  placeBubble(x, y) {
+  /** The bubble's size in px (for render.js bubbleSpot). */
+  bubbleSize() {
+    const el = this.bubbleEl;
+    return { w: el?.offsetWidth || 120, h: el?.offsetHeight || 32 };
+  }
+
+  /**
+   * The bubble at s = { x, y, tail } (render.js bubbleSpot, #64: clear of every kid): x its
+   * centre, y its tail's tip, tail the tail's offset from the centre.
+   */
+  placeBubble(s) {
     const el = this.bubbleEl;
     if (!el || !this.bubbleOn) return;
-    // Keep it on screen; the tail stays over the kid.
-    const w = el.offsetWidth || 120, vw = window.innerWidth;
-    const left = Math.max(8 + w / 2, Math.min(vw - 8 - w / 2, x));
-    el.style.left = `${left}px`;
-    el.style.top = `${Math.max(56, y)}px`;
-    el.style.setProperty('--tail', `${Math.max(-w / 2 + 14, Math.min(w / 2 - 14, x - left))}px`);
+    el.style.left = `${s.x}px`;
+    el.style.top = `${s.y}px`;
+    el.style.setProperty('--tail', `${s.tail}px`);
   }
 
   hideBubble() {
@@ -417,12 +447,13 @@ export class UI {
   }
 
   /** Where the name card sits (#58): a screen point from Renderer.cardSpot. Touches the DOM on change. */
-  setCardSpot(x, y) {
-    const k = `${x | 0},${y | 0}`;
+  setCardSpot(x, y, scale = 1) {
+    const k = `${x | 0},${y | 0},${scale}`;
     if (k === this.cardKey) return;
     this.cardKey = k;
     this.namecardEl.style.setProperty('--card-x', `${x | 0}px`);
     this.namecardEl.style.setProperty('--card-y', `${y | 0}px`);
+    this.namecardEl.style.setProperty('--card-scale', String(scale));   // #64: smaller to keep off the moon
   }
 
   /** The name card goes now (the card was skipped). */
