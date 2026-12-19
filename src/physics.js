@@ -51,15 +51,42 @@ export function verlet(p, bodies, dt) {
   p.vy += p.ay * h;
 }
 
+/**
+ * Surface radius of a body in world direction `angle`. A body may carry a mountain:
+ * peak = { angle, h, w } (angle in the body's own frame, height, half-width in radians),
+ * and a rotation `rot` (spinning moons). The profile is a smooth bell, cos^2, with a
+ * rounded summit you can stand on.
+ */
+export function surfaceR(b, angle) {
+  if (!b.peak) return b.r;
+  const u = Math.abs(angleDelta(b.peak.angle + (b.rot || 0), angle)) / b.peak.w;
+  if (u >= 1) return b.r;
+  const c = Math.cos((Math.PI / 2) * u);
+  return b.r + b.peak.h * c * c;
+}
+
 /** Returns the body whose surface a sphere of radius `rad` at (x, y) touches, or null. */
 export function touchingBody(bodies, x, y, rad) {
   for (let i = 0; i < bodies.length; i++) {
     const b = bodies[i];
     const dx = x - b.x, dy = y - b.y;
+    const d2 = dx * dx + dy * dy;
     const rr = b.r + rad;
-    if (dx * dx + dy * dy < rr * rr) return b;
+    if (d2 < rr * rr) return b;
+    if (b.peak) {
+      const rp = b.r + b.peak.h + rad;
+      if (d2 < rp * rp) {
+        const rs = surfaceR(b, Math.atan2(dy, dx)) + rad;
+        if (d2 < rs * rs) return b;
+      }
+    }
   }
   return null;
+}
+
+/** True if a single body with a plain round surface: the analytic Kepler answers apply. */
+export function isKeplerian(bodies) {
+  return bodies.length === 1 && !bodies[0].peak;
 }
 
 /** Signed angle change a -> b, wrapped to (-PI, PI]. */
@@ -145,9 +172,11 @@ export function simulate(x, y, vx, vy, bodies, opts = {}) {
   const every = opts.every ?? 4;
   const pointsT = opts.pointsT ?? Infinity;
   const primary = bodies[0];
+  const center = opts.center ?? primary;      // laps are counted around this point
   const p = makeParticle(x, y, vx, vy, bodies);
   const points = [x, y];
-  let prevAng = Math.atan2(y - primary.y, x - primary.x);
+  let maxR = Math.hypot(x - center.x, y - center.y);
+  let prevAng = Math.atan2(y - center.y, x - center.x);
   let swept = 0;
   let t = 0;
   let outcome = 'orbit';
@@ -156,17 +185,19 @@ export function simulate(x, y, vx, vy, bodies, opts = {}) {
   for (let i = 1; i <= n; i++) {
     verlet(p, bodies, dt);
     t += dt;
-    const ang = Math.atan2(p.y - primary.y, p.x - primary.x);
+    const ang = Math.atan2(p.y - center.y, p.x - center.x);
     swept += angleDelta(prevAng, ang);
     prevAng = ang;
+    const r = Math.hypot(p.x - center.x, p.y - center.y);
+    if (r > maxR) maxR = r;
     if (t <= pointsT && i % every === 0) points.push(p.x, p.y);
     if (touchingBody(bodies, p.x, p.y, ballR)) { outcome = 'land'; points.push(p.x, p.y); break; }
-    if (Math.hypot(p.x - primary.x, p.y - primary.y) > escapeR) { outcome = 'escape'; break; }
+    if (r > escapeR) { outcome = 'escape'; break; }
     if (Math.abs(swept) >= 2 * Math.PI) { outcome = 'orbit'; lapT = t; points.push(p.x, p.y); break; }
   }
-  // With a single body the analytic answer is exact; trust it over a truncated run.
-  if (bodies.length === 1) outcome = classifyKepler(x, y, vx, vy, primary, ballR, escapeR);
-  return { outcome, t, lapT, laps: Math.abs(swept) / (2 * Math.PI), points };
+  // With a single round body the analytic answer is exact; trust it over a truncated run.
+  if (isKeplerian(bodies)) outcome = classifyKepler(x, y, vx, vy, primary, ballR, escapeR);
+  return { outcome, t, lapT, maxR, laps: Math.abs(swept) / (2 * Math.PI), points };
 }
 
 /** Specific orbital energy (for drift checks). */
