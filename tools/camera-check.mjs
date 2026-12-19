@@ -18,6 +18,7 @@ const { Renderer } = await imp('src/render.js');
 const { Game } = await imp('src/game.js');
 const { Bot } = await imp('src/bots.js');
 const { LEVELS } = await imp('src/levels.js');
+const { buildPlanet } = await imp('src/models.js');
 
 const warnings = [];
 console.warn = (...a) => warnings.push(a.join(' '));
@@ -34,8 +35,36 @@ function cameraRig(w, h, game = null) {
   });
   r.bodyGroups = (game ? game.bodies : [{ x: 0, y: 0, r: 10 }]).map((b) => ({ position: new THREE.Vector3(b.x, b.y, 0), userData: { r: b.r } }));
   r.moon = {};
+  r.planet = buildPlanet(); r.planetFade = 1;
   r.resize();
   return r;
+}
+
+/** The planet's disk sits fully on screen, below the mute button. Null when fine. */
+function planetOnScreen(r) {
+  const s = r.planetScreen();
+  if (s.x - s.r < 0 || s.x + s.r > r.w || s.y - s.r * 0.4 < 44 || s.y + s.r > r.h) return `planet off screen at (${s.x.toFixed(0)}, ${s.y.toFixed(0)}) r ${s.r.toFixed(0)}`;
+  return null;
+}
+
+/**
+ * Steps the planet and tracks whether it ever stays bright while it would sit behind
+ * play (a ball, the preview, or a moon's throwing band). The fade eases over ~0.2 s.
+ */
+function planetWatch() {
+  let bright = 0, faded = 0, bad = null;
+  return {
+    step(r, g) {
+      r.placePlanet(g, 1 / 60);
+      const cov = r.planetCovered(g);
+      if (cov) faded++;
+      bright = cov && r.planetFade > 0.3 ? bright + 1 : 0;
+      if (bright > 15) bad = bad || `planet stays bright (${r.planetFade.toFixed(2)}) behind play`;
+      bad = bad || planetOnScreen(r);
+    },
+    get bad() { return bad; },
+    get seconds() { return faded / 60; },
+  };
 }
 
 /** Every kid's feet and hat inside the view, and inside the band between the HUD pads. */
@@ -79,7 +108,13 @@ for (const bad of [-0.03, NaN, Infinity, 5]) {
 // 3. Title, both orientations.
 for (const [w, h] of [[1280, 720], [390, 844]]) {
   const g = new Game({ title: true }), r = cameraRig(w, h, g);
-  for (let i = 0; i < 120; i++) { g.update(1 / 60); r.updateCamera(g, 1 / 60); }
+  const pw = planetWatch();
+  for (let i = 0; i < 120; i++) { g.update(1 / 60); r.updateCamera(g, 1 / 60); pw.step(r, g); }
+  if (pw.bad) { console.log(`FAIL title ${w}x${h}: ${pw.bad}`); fails++; }
+  // Once the camera has settled, the planet must sit clear of the title's orbit and the moon.
+  let hid = 0;
+  for (let i = 0; i < 300; i++) { g.update(1 / 60); r.updateCamera(g, 1 / 60); pw.step(r, g); if (r.planetCovered(g)) hid++; }
+  if (hid) { console.log(`FAIL title ${w}x${h}: the planet is behind play for ${hid} frames`); fails++; }
   check(`title ${w}x${h}`, r);
 }
 // 4. The opening with a drag preview, then round 1 (Pebble).
@@ -107,11 +142,12 @@ for (let li = 0; li < LEVELS.length; li++) {
     const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
     bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
     let t = 0, worst = null, offscreen = null, maxDist = 0;
+    const pw = planetWatch();
     while (t < 40 && g.state !== 'done') {
       for (const b of bots) b.update(1 / 60);
       for (const e of g.events) if (e.type === 'round') bots.forEach((b) => b.reset());
       g.events.length = 0;
-      g.update(1 / 60); r.updateCamera(g, 1 / 60); t += 1 / 60;
+      g.update(1 / 60); r.updateCamera(g, 1 / 60); pw.step(r, g); t += 1 / 60;
       if (Math.abs(t % 0.5) < 1 / 60 && t > 1.5) {
         worst = worst || r.selfTest();
         if (['card', 'roundStart', 'play'].includes(g.state)) offscreen = offscreen || kidsInView(r, g);
@@ -120,7 +156,8 @@ for (let li = 0; li < LEVELS.length; li++) {
     }
     if (worst) { console.log(`FAIL ${L.name} ${w}x${h}: ${worst}`); fails++; }
     if (offscreen) { console.log(`FAIL ${L.name} ${w}x${h}: kid out of view: ${offscreen}`); fails++; }
-    check(`${L.name} ${w}x${h}`, r, `  max dist ${maxDist.toFixed(0)}`);
+    if (pw.bad) { console.log(`FAIL ${L.name} ${w}x${h}: ${pw.bad}`); fails++; }
+    check(`${L.name} ${w}x${h}`, r, `  max dist ${maxDist.toFixed(0)}, planet faded ${pw.seconds.toFixed(1)} s`);
   }
 }
 // 6. The guard itself: force a NaN target and make sure the camera keeps its last good state.

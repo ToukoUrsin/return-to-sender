@@ -236,8 +236,12 @@ shot without text. Ghosts are harmless and leave long gold trails.
   circling stars.
 - Light: hemisphere fill, warm low key from the sun's side, cold rim light
   from behind and a violet one below.
-- Background: starfield, a glowing sun, a big ringed planet peeking out; they
-  wheel round as the camera rolls.
+- Background: starfield and a glowing sun that wheel round as the camera
+  rolls. A small, dim ringed planet is pinned to the top-right corner of the
+  screen, far behind everything; it fades to a ghost whenever a ball, the
+  aiming preview or a moon's throwing band would sit over it (only Double
+  Moon's pair reaches that corner). The orbit lines are the picture; nothing
+  in the sky may fight them.
 - Feedback: throw whoosh + recoil kick of the camera, hit-stop + white flash
   + snow burst + stars, splat decal and lump where a ball lands, ribbon
   trails coloured by thrower (coral = yours, blue = bot's) so you can tell
