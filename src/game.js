@@ -59,6 +59,9 @@ const BANK_MARGIN = 3.5;        // passing this close to another moon counts as 
 // this fraction of their mean speed (for equal speeds, paths more than ~60 deg apart).
 // Slower meetings (balls in the same lane) bump and fly on, so a ring can form.
 const HEAD_ON = 1.0;
+// A live ball touching a halo ball knocks it down only above this relative speed (fraction of
+// their mean speed): one going round the same way, a little slower or faster, slips past.
+const KNOCK = 0.6;
 
 let nextId = 1;
 
@@ -115,6 +118,7 @@ export class Game {
     this.playTier = null;       // this round's lane for balls that rise mid-round (liftSurvivor)
     this.graceT = 0;
     this.roundT = ROUND_TIME;
+    this.quietT = 0;            // s of play since anyone last threw (bots break a stall: bots.js)
     this.stateT = 0;
     this.title = !!opts.title;
     this.noDemo = !!opts.noDemo;
@@ -140,6 +144,9 @@ export class Game {
   }
 
   get spinAngle() { return this.bodies[0].rot; }
+
+  /** Seconds of play so far this round. */
+  get roundElapsed() { return ROUND_TIME - this.roundT; }
 
   /** Bots' difficulty: the moon's, rising gently each round (bots.js adds the comeback). */
   get difficulty() { return Math.min(1, this.level.diff + DIFF_RISE * (this.round - 1)); }
@@ -486,9 +493,31 @@ export class Game {
     b.apo = r;
   }
 
+  /**
+   * On a system of moons, the angle a ball has gone round each moon (b.moonSwept), so a ball
+   * that circles one moon, not the pair, also counts its laps (lappedAMoon).
+   */
+  sweepMoons(b) {
+    const n = this.bodies.length;
+    if (!b.moonSwept) { b.moonSwept = new Array(n).fill(0); b.moonAng = new Array(n); }
+    for (let i = 0; i < n; i++) {
+      const o = this.bodies[i], a = Math.atan2(b.y - o.y, b.x - o.x);
+      if (b.moonAng[i] !== undefined) b.moonSwept[i] += angleDelta(b.moonAng[i], a);
+      b.moonAng[i] = a;
+    }
+  }
+
+  /** Ball b has gone LAP_TO_HALO laps round one of the moons (systems of moons only). */
+  lappedAMoon(b) {
+    if (!b.moonSwept) return false;
+    for (const s of b.moonSwept) if (Math.abs(s) > TAU * LAP_TO_HALO) return true;
+    return false;
+  }
+
   /** A bump knocks a ball out of the halo: from here on it flies (and can hit) like any other. */
   knockDown(b) {
     b.halo = null;
+    b.moonSwept = null;
     b.lapFrom = b.swept;                      // it must survive a whole lap again to rise again
     gravity(this.bodies, b.x, b.y, b);        // the climb was scripted: verlet needs a fresh one
     const k = this.classify(b.x, b.y, b.vx, b.vy);
@@ -568,6 +597,7 @@ export class Game {
     if (live.length > MAX_BALLS) this.removeBall(live[0], 'cap');
     k.cooldown = KID.throwCd;
     k.throwAnim = 1;
+    this.quietT = 0;
     const f = this.frame(k), side = dx * f.tx + dy * f.ty;
     if (Math.abs(side) > 0.2) k.facing = side > 0 ? 1 : -1;
     if (k.isPlayer && !intro) this.stats.throws++;
@@ -710,6 +740,7 @@ export class Game {
           const h = this.headPos(b.owner);
           if (dist(b.x, b.y, h.x, h.y) > CLEAR_DIST) b.cleared = true;
         }
+        if (bodies.length > 1) this.sweepMoons(b);
         // A pass close by a moon other than the thrower's own is a bank shot.
         if (!b.banked && bodies.length > 1) {
           for (const o of bodies) {
@@ -734,7 +765,7 @@ export class Game {
       if (dist(b.x, b.y, C.x, C.y) > ESCAPE_R) { this.removeBall(b, 'escape'); continue; }
       if (!b.ghost && this.hitKids(b)) continue;
       if (!b.ghost && this.state === 'play' && b.outcome === 'orbit' &&
-          Math.abs(b.swept - (b.lapFrom || 0)) > TAU * LAP_TO_HALO) this.liftSurvivor(b);
+          (Math.abs(b.swept - (b.lapFrom || 0)) > TAU * LAP_TO_HALO || this.lappedAMoon(b))) this.liftSurvivor(b);
     }
     // Ball vs ball (ghosts pass through everything).
     for (let i = 0; i < this.balls.length; i++) {
@@ -746,15 +777,18 @@ export class Game {
         const d2 = dx * dx + dy * dy;
         if (d2 >= rr * rr) continue;
         if (a.halo && c.halo) continue;          // the lanes circle together
-        if (a.halo || c.halo) {                  // a knock from below: no puff, it falls
+        const rvx = a.vx - c.vx, rvy = a.vy - c.vy;
+        const rel = Math.sqrt(rvx * rvx + rvy * rvy);
+        const mean = (Math.sqrt(a.vx * a.vx + a.vy * a.vy) + Math.sqrt(c.vx * c.vx + c.vy * c.vy)) / 2;
+        if (a.halo || c.halo) {
+          // A ball going round the same way slips past; a knock (a lob from below, a ball
+          // the other way round) brings the halo ball down: no puff, it falls.
+          if (rel < KNOCK * mean) continue;
           if (a.halo) this.knockDown(a);
           if (c.halo) this.knockDown(c);
           this.bump(a, c, dx, dy, d2);
           continue;
         }
-        const rvx = a.vx - c.vx, rvy = a.vy - c.vy;
-        const rel = Math.sqrt(rvx * rvx + rvy * rvy);
-        const mean = (Math.sqrt(a.vx * a.vx + a.vy * a.vy) + Math.sqrt(c.vx * c.vx + c.vy * c.vy)) / 2;
         if (rel > HEAD_ON * mean) {
           this.emit('puff', { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2, size: 1.3, collide: true });
           this.removeBall(c, 'collide');
@@ -861,10 +895,11 @@ export class Game {
         if (this.stateT <= 0) this.startRound();
         break;
       case 'roundStart':
-        if (this.stateT <= 0) { this.setState('play'); this.graceT = RING_GRACE; }
+        if (this.stateT <= 0) { this.setState('play'); this.graceT = RING_GRACE; this.quietT = 0; }
         break;
       case 'play':
         this.roundT -= realDt * this.timeScale;
+        this.quietT += realDt * this.timeScale;
         if (this.roundT <= 0) {
           this.roundT = 0;
           this.endRound(null, 'time');

@@ -15,6 +15,7 @@
 // (about 1 hit per 10 throws, 0:2 on most moons); it asserts nothing.
 // --seed n picks another fixed seed; --moon id runs one moon.
 import { Novice } from './novice.mjs';
+import { seed, useClock, realNow } from './seeded.mjs';
 import { execFileSync } from 'child_process';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { dirname, join } from 'path';
@@ -36,22 +37,7 @@ const NB = Math.max(N, 20);
 // Asserted rates must not flake: Math.random is seeded (per moon and mode, from --seed), and
 // duels run on a counting clock, so the bots' time-sliced aim (performance.now) ends on the
 // same frame every run. Results are the same for the same seed and code ("aim max" is still
-// measured on the real clock).
-const realNow = performance.now.bind(performance);
-let rngState = 0;
-function seed(n) { rngState = (n * 2654435761) >>> 0; }
-Math.random = () => {
-  rngState = (rngState + 0x6d2b79f5) >>> 0;
-  let t = rngState;
-  t = Math.imul(t ^ (t >>> 15), t | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
-let fakeT = 0;
-const countingClock = { now: () => (fakeT += 0.04) };   // ~60 aim candidates per 2.5 ms slice, about a phone's
-const useClock = (on) => Object.defineProperty(globalThis, 'performance', {
-  value: on ? countingClock : { now: realNow }, configurable: true, writable: true,
-});
+// measured on the real clock). See seeded.mjs.
 const DT = 1 / 60;
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -94,7 +80,7 @@ export const NOVICE_TARGETS = {
 };
 
 const crew = {};   // persona -> sums over throws and play time
-const crewOf = (k) => (crew[k.persona] ||= { throws: 0, deg: 0, speed: 0, jumps: 0, preJumps: 0, wind: 0, time: 0, ownReturns: 0, hitPlayer: 0, hitLapped: 0 });
+const crewOf = (k) => (crew[k.persona] ||= { throws: 0, rings: 0, deg: 0, speed: 0, jumps: 0, preJumps: 0, wind: 0, time: 0, ownReturns: 0, hitPlayer: 0, hitLapped: 0 });
 
 function duel(level, mode) {
   const L = LEVELS[level];
@@ -126,14 +112,19 @@ function duel(level, mode) {
         const v = Math.hypot(e.ball.vx, e.ball.vy);
         const vc = Math.sqrt(body.gm / Math.hypot(e.ball.x - body.x, e.ball.y - body.y));
         c.throws++;
-        c.deg += (Math.asin(Math.max(-1, Math.min(1, (e.ball.vx * f.ux + e.ball.vy * f.uy) / v))) * 180) / Math.PI;
-        c.speed += v / vc;
+        // Angle and speed of the aimed throws: ring throws (bots.js) are all flat and fast.
+        if (e.ball.ring) c.rings++;
+        else {
+          c.deg += (Math.asin(Math.max(-1, Math.min(1, (e.ball.vx * f.ux + e.ball.vy * f.uy) / v))) * 180) / Math.PI;
+          c.speed += v / vc;
+        }
         const w = wind.get(e.kid);
         if (w) { c.wind += w.last; w.last = 0; }
         if (s.t - (lastJump.get(e.kid) ?? -9) < 2) c.preJumps++;
       }
       if (e.type === 'throw' && e.kid.isPlayer) s.throws++;
-      if (e.type === 'throw' && !e.kid.isPlayer && s.t - roundStart - 1.3 < 3) s.early3++;
+      // The breather: no aimed throw in a round's first 3 s (ring throws go over every head).
+      if (e.type === 'throw' && !e.kid.isPlayer && !e.ball.ring && s.t - roundStart - 1.3 < 3) s.early3++;
       if (c && e.type === 'jump' && g.state === 'play') { c.jumps++; lastJump.set(e.kid, s.t); }
       if (c && e.type === 'hit' && e.self) c.ownReturns++;
       const hc = e.type === 'hit' && e.kid.isPlayer && e.ball.owner.persona ? crewOf(e.ball.owner) : null;
@@ -225,23 +216,26 @@ if (strong.duels) {
       `strong player's duels ${Math.min(...strong.t)}-${Math.max(...strong.t)} s (range ${STRONG_RANGE.duel.join('-')} s)`);
   }
 }
-if (!AT) must(early3 === 0, `bots never throw in a round's first 3 s: ${early3} did`);
+if (!AT) must(early3 === 0, `bots never throw at anyone in a round's first 3 s: ${early3} did`);
 if (all.duels) console.log(`novice overall: ${all.hits}/${all.throws} hits (${(all.hits / Math.max(1, all.throws) * 10).toFixed(1)} per 10 throws), lost 0:2 in ${all.lost02}/${all.duels}`);
 
 const row = {};
 for (const [p, c] of Object.entries(crew)) {
+  const aimed = Math.max(1, c.throws - c.rings);
   row[p] = {
-    deg: c.deg / c.throws, speed: c.speed / c.throws, wind: c.wind / c.throws, pre: c.preJumps / c.throws,
-    jumpsMin: (c.jumps / c.time) * 60, ownReturns: c.ownReturns, throws: c.throws,
+    deg: c.deg / aimed, speed: c.speed / aimed, wind: c.wind / c.throws, pre: c.preJumps / c.throws,
+    jumpsMin: (c.jumps / c.time) * 60, ownReturns: c.ownReturns, throws: c.throws, rings: c.rings / c.throws,
   };
   const r = row[p];
-  console.log(`${p.padEnd(6)} throws ${c.throws}, mean angle ${r.deg.toFixed(0)}deg, mean speed ${r.speed.toFixed(2)} vc, ` +
+  console.log(`${p.padEnd(6)} throws ${c.throws} (ring throws ${pct(r.rings)}), aimed: mean angle ${r.deg.toFixed(0)}deg, mean speed ${r.speed.toFixed(2)} vc, ` +
     `wind-up ${r.wind.toFixed(2)}s, jumped before ${pct(r.pre)} of throws, jumps ${r.jumpsMin.toFixed(1)}/min, own returns ${c.ownReturns}, ` +
     `hit the player ${c.hitPlayer} (${c.hitLapped} after most of a lap)`);
 }
 const { mabel: m, dex: d, pip: q } = row;
 if (m && d && q && !AT) {
-  must(m.deg > 40, `personality: Mabel should lob high (mean angle ${m.deg.toFixed(0)}deg, need > 40)`);
+  must(m.deg > 40, `personality: Mabel should lob high (aimed throws' mean angle ${m.deg.toFixed(0)}deg, need > 40)`);
+  // The ring (#43): Dex mostly orbits; Mabel lobs, with a flat one now and then.
+  must(d.rings > 0.5 && m.rings < d.rings, `personality: Dex throws ring throws most (${pct(d.rings)} of his throws, Mabel ${pct(m.rings)}, Pip ${pct(q.rings)})`);
   // Flat and fast: near horizontal, at about orbit speed, faster than Mabel's lobs.
   must(d.deg < 12 && d.speed >= 0.97 && d.speed > m.speed + 0.1, `personality: Dex should throw flat and fast (${d.deg.toFixed(0)}deg, ${d.speed.toFixed(2)} vs Mabel ${m.speed.toFixed(2)} vc)`);
   must(m.deg - Math.max(d.deg, q.deg) > 20, `personality: Mabel's angle should stand out by > 20deg (${m.deg.toFixed(0)} vs ${d.deg.toFixed(0)}, ${q.deg.toFixed(0)})`);
