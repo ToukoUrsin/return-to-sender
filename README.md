@@ -9,8 +9,10 @@ A snowball fight on an ice moon so small that every throw goes into orbit: miss,
 1. Drag back and let go to throw (slingshot). Keyboard: hold F, aim with the arrows, let go.
 2. The dots show the throw: white lands, blue orbits, red flies off. A ring marks who it will hit; a warning shows if it will hit you.
 3. A/D or arrows walk, W/Space jump, S duck. A flat orbit comes back at head height.
-4. Five moons (Pebble, Big Slow, Spinner, Double Moon, Newton's Mountain), a best-of-3 duel on each, against Mabel, Dex and Pip.
-5. Lose a duel, lose a mitten; three mittens and the run is over.
+4. Five moons (Pebble, Big Slow, Spinner, Double Moon, Newton's Mountain). On each you take on that moon's bots, one or two of Mabel, Dex and Pip (two on Big Slow, Double Moon and Newton's Mountain), best of 3 rounds: knock out every bot to win a round.
+5. At most two of your snowballs fly at once, with a short reload: aim, don't spray.
+6. Balls that get round without hitting anyone rise into a halo just above everyone's heads. Jump into it and one comes down on you; the bigger the halo, the riskier a jump.
+7. Lose a duel, lose a mitten; three mittens and the run is over.
 
 ## The physics
 
@@ -24,20 +26,20 @@ Built by AI agents (Claude) run by Touko Ursin, recorded with pylon: the agent s
 |---|---|
 | `static-check` | imports resolve, three.js names exist, the models build |
 | `orbit-check` | lap times, energy conservation, orbit bands, classifier agrees with the simulation |
-| `levels-check` | spawns, each moon's demo throw (spin, figure-eight, summit) really does what it shows |
+| `levels-check` | spawns, each moon's demo throw (spin, figure-eight, summit) really does what it shows; it is gone by GO, and the card can be skipped |
 | `intro-check` | the scripted opening plays through to round 1 |
 | `run-check` | the five-moon run, mittens, cards, saved best |
 | `trick-check` | trick shots are named and counted; a real Around the World |
-| `bot-check` | every duel finishes; a novice can win; the three bots play differently |
+| `bot-check` | every duel finishes; a novice can win; a strong player gets a fight; the three bots play differently; how soon bots hit a player who stands still |
 | `aim-check` | keyboard aiming reaches every throw; with the ring, a simulated novice hits in at least 11 of 12 duels per moon |
-| `drag-check` | the drag-to-throw curve gives a usable orbit window on phone and desktop |
-| `ring-check` | the halo builds, never passes 12 balls; no hits during a round banner or from a leftover ball in the first 1.5 s |
-| `crew-check`, `music-check`, `motion-check`, `ui-check` | bot looks and lines, music per moon, reduced motion, title and banners |
-| `camera-check` | the camera is never NaN and keeps every kid in view, both orientations |
+| `drag-check` | the drag-to-throw curve gives a usable orbit window on phone and desktop; a burst of releases throws at most two balls |
+| `ring-check` | the halo builds (median ≥ 3 at round 2, ≥ 5 at round 3), never passes 12 balls; jumping into it gets riskier as it grows, standing never; no hits during a round banner or from a leftover ball in the first 1.5 s |
+| `crew-check`, `music-check`, `motion-check`, `ui-check` | bot looks and lines, music per moon, reduced motion, title and banners; the opening's nudge, the reload on the meter, the score on the hit's frame |
+| `camera-check` | the camera is never NaN and keeps every kid in view, both orientations; the hint line and the round banner never cover a kid or your aim |
 | `perf-check` | frame budget on every moon: CPU avg ≤ 2.5 ms, p95 ≤ 5 ms, ≤ 100 draw calls |
 | `film-check` | the trailer shots (`?film=S0`…`S12`) hit their marks and lengths |
 
-Last run on this branch: all pass. In `aim-check`, a simulated novice aiming with the ring hits 3.1–4.7 times per 10 throws, against 1.1–1.6 without it. In `bot-check` (2 duels per moon per bot) a strong bot player won 32 of 100 duels, and a simulated novice lost 0:2 in 86 of 300.
+Last run on this branch: all pass. In `aim-check`, a simulated novice aiming with the ring hits 3.1–4.7 times per 10 throws, against 1.1–1.6 without it. In `bot-check` (2 duels per moon per bot) a strong bot player won 36 of 100 duels, and a simulated novice lost 0:2 in 92 of 300. In `ring-check` a halo of 8 brings down 44–49% of jumps on the single moons, and rounds with a halo of 8+ end in a median 21 s.
 
 To run it locally: `python3 -m http.server 8000` in this folder and open http://localhost:8000 (no build step). Design and numbers: [DESIGN.md](DESIGN.md).
 
@@ -48,7 +50,7 @@ To run it locally: `python3 -m http.server 8000` in this folder and open http://
 - On phones (touch screens) there is no duck button.
 - The halo holds at most 12 balls; the oldest puffs away.
 - The checks run in node, not in a real browser; visuals were checked by projecting the scene, not by screenshots.
-- A beginner still loses some duels outright (the simulated novice above loses 0:2 in 86 of 300).
+- A beginner still loses some duels outright (the simulated novice above loses 0:2 in 92 of 300).
 
 ## Film mode (the trailer)
 

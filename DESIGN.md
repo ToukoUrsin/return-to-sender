@@ -77,7 +77,7 @@ Two consequences shape the play:
 | walk | 6.5 u/s (moon lap ≈ 10 s) | |
 | jump | 13.5 u/s up, 1.7× gravity falling | apex ≈ 2.1, airtime ≈ 0.55 s |
 | ball radius | 0.3, shrinks 0.03/s after 2 laps | the ring thins out instead of growing forever; also cap of 32 balls |
-| throw cooldown | 0.35 s (player) | |
+| throw cooldown | 0.8 s (player), 0.35 s (bots) | and at most 2 of your balls in the air (#54) |
 | hit-stop | 80 ms | the world freezes for a beat on every hit |
 | physics step | 1/240 s, velocity Verlet | energy drift 1e-14 over 50 laps |
 
@@ -137,11 +137,17 @@ on a 720 px-high desktop, on every moon. The keyboard power uses the same curve.
   "goes all the way round" zone), on every moon: the current angle's, or,
   where that angle has none (too steep, or blocked), the flat throw's,
   dashed.
+- **Spam doesn't beat aiming (#54, round-3 judges: three quick drags scored
+  a hit at once).** Your reload is 0.8 s and at most two of your balls fly at
+  once (the halo doesn't count). While you drag, a thin bar under the meter
+  fills with the reload and two pips show the balls you may still throw.
+  tools/drag-check.mjs: eight releases in 2 s throw two.
 - **No silent releases** (playtest 1: 5 drags, 3 throws). A release up to
-  0.4 s early (the 0.35 s cooldown, the ROUND banner before GO!) is held and
-  thrown as soon as it can be; at 8–10 fps that cooldown is only 3 frames.
-  Any other refused release, or a tap, shakes and greys the meter with a
-  reason ("Wait for GO", "Not while ducking", "Drag further back"). The
+  0.4 s early (the last 0.4 s of the reload, the ROUND banner before GO!) is
+  held and thrown as soon as it can be. Any other refused release, or a tap,
+  shakes and greys the meter with a reason ("Reloading…", "Two in the air:
+  wait", "Wait for GO", "Not while ducking", "Drag further back"). On a throw
+  the meter goes at once. The
   release point is read from the pointerup itself, so a quick flick that ends
   before the next pointermove still counts; the dead zone is 10 px.
 
@@ -149,6 +155,9 @@ on a 720 px-high desktop, on every moon. The keyboard power uses the same curve.
 
 1. The player kid on top, one bot on the far side. Hint: **Drag back and let go**.
    The intro bot is a dummy: balls pass through it and it ducks when one comes close.
+   **Never a still screen (#54):** 4 s with no throw (at the start, or after a
+   miss) and the meter comes up showing the orbit band, filling to it, while a
+   small hand does the drag back from your kid; a throw ends it.
 2. Throw:
    - **Lands:** hint "A bit harder, and flatter" (the meter's orbit band shows where to aim).
    - **Escapes:** hint "A bit softer".
@@ -169,8 +178,8 @@ show it a second time after the surprise is spent. The glowing ring gives the
 
 ## Rounds
 
-- Each moon is a best-of-3 duel (first to 2 rounds, at most 5 rounds with
-  ties). Under 60 s per round. The player wins a round when every bot is
+- Each moon is a best-of-3 duel against that moon's one or two bots (first to
+  2 rounds, at most 5 rounds with ties). Under 60 s per round. The player wins a round when every bot is
   knocked out and loses it when hit. Time-out: no point.
 - **The ring snowballs.** During a round, orbiting balls are a hazard you
   build: a flat orbit from head height comes back to head height. When a round
@@ -178,11 +187,21 @@ show it a second time after the surprise is spent. The glowing ring gives the
   still in orbit stays up: during the next round's banner it rises into the
   **halo**, a lane around the whole system just above every kid (on Double
   Moon, one ring around both moons). Each round's survivors stack a little
-  higher (0.75 units), so by round 3 the moon wears a visible ring of
-  snowballs. Up there a ball is harmless and never melts; a live ball that
-  touches one knocks it down, and from then on it flies (and hits) like any
-  other. Everything else still flying is cleared. Each moon's duel starts
-  clean.
+  higher (0.35 units, for three steps: 4.35–5.7 above the highest ground), so
+  by round 3 the moon wears a visible ring of snowballs. Up there a ball never
+  melts and nobody standing reaches it; a live ball that touches one knocks it
+  down, and from then on it flies (and hits) like any other. Everything else
+  still flying is cleared. Each moon's duel starts clean.
+  - **The halo bites (#54, round-3 judges: "it changes nothing about how you
+    play").** A jump puts your head in reach of the lower lanes; touch a halo
+    ball in the air and it comes down on you (HALO DROP, a knockout; nobody's
+    hit in the stats). A hop never reaches. So jumping to dodge gets riskier as
+    the halo grows (tools/ring-check.mjs, share of jumps that bring one down
+    on the single moons: 0 balls 0%, 4 ~30%, 8 ~45%, 12 ~60%; on the
+    Mountain only from the summit; on Double Moon the ring round the pair is
+    out of reach where the kids stand). Rounds with a halo of 8+ still end in
+    a median ~20 s, nearly never on time. Once the duel is over nothing
+    knocks the halo down: it is what the results card counts.
   - The "ROUND 2" banner says "RING OF n"; a faint ring count sits next to the
     score; at the end of the duel the last survivors rise too, the camera
     pulls back to show the whole halo for a beat, and the results card says
@@ -258,6 +277,15 @@ every run. `--seed n` checks another sample, `--moon id` one moon.
     strong bot player moves ~45% of the time.
   - two bots on a moon are each lazier: pauses × 2, 10% less noticing. You
     have to knock out both to win a round.
+  - **pressure (#54, round-3 judges: Mabel needed ~45 s for her first hit on
+    a kid standing still, a 0:2 duel took ~2:50):** from round 2, as the
+    player goes 3.5–7 s without throwing (and, slowly, as a round passes
+    15–30 s), effort rises by up to 0.6, the comeback's easing off fades out,
+    pauses halve, the bot takes a finer second look at its best throw, and it
+    walks in on a kid more than 1.3 rad round its moon. Wind-ups stay as long
+    as ever. Against a player standing still, the first bot hit in rounds 2+
+    now comes at a median 10–14 s (16–31 s before); a player who keeps
+    throwing (the novice) mostly meets the old bots.
 - **Dodge:** every 50 ms each ball is simulated 0.75 s ahead; if it would hit
   the bot, the bot decides once whether it noticed (more likely at higher
   effort). Then: walk away if there's time, duck if it's high, jump if it's low.
@@ -327,7 +355,10 @@ card totals them.
 
 Each moon opens with a name card (2.8 s). While it shows, the kids stand
 still and one or two gold "ghost" demo balls fly the moon's idea: a teaching
-shot without text. Ghosts are harmless and leave long gold trails.
+shot without text. Ghosts are harmless and leave long gold trails. **#54:**
+the card says "watch the throw · tap to skip" and any tap, click or key skips
+it; a demo ball still up when the round starts fades out during the banner,
+so none is on screen at GO (tools/levels-check.mjs).
 
 1. **Pebble** — R 10, 4 s lap, one bot. The scripted opening plays here on
    the first run only.
@@ -434,6 +465,14 @@ shot without text. Ghosts are harmless and leave long gold trails.
   trails coloured by thrower (coral = yours, blue = bot's) so you can tell
   your own return from theirs, and a postal-stamp style for big moments.
 - Text kept to: one hint line, the score, a small timer, stamps.
+- **#54 (round-3 judges: the ROUND banner sat on your kid and your aim, the
+  hint on the bottom bot):** the hint line and the ROUND / RING OF banners
+  sit over the middle of your moon (kids stand on its rim, throws fly round
+  it), or, where the box would still touch a kid or the preview you hold,
+  the nearest spot that doesn't (Renderer.uiSpot). camera-check asserts it
+  for the opening's hints and for every banner with ten different previews
+  held. On two-bot moons the score has a dot per bot; a knocked-out bot's
+  dot goes hollow on the hit's frame.
 
 ## Sound (all WebAudio, no files)
 

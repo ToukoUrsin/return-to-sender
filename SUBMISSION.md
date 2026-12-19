@@ -9,6 +9,7 @@ Newton's cannonball (A Treatise of the System of the World, published 1728): fir
 - The dots show where your throw goes: **white** lands, **blue** orbits, **red** flies off into space. A ring lights up on whoever it will hit, and a warning shows if it is coming back for you.
 - Walk with A/D or the arrows, jump with W or Space, duck with S. On a phone: drag anywhere to throw, buttons to walk and jump.
 - A flat orbit comes back round at head height. Duck, jump, or don't be there.
+- Two of your snowballs in the air at most, and a short reload: one aimed throw beats a spray.
 
 ## Five moons, three mittens
 - **Pebble**: tiny, fast laps. Your first throw teaches you the whole game.
@@ -17,10 +18,10 @@ Newton's cannonball (A Treatise of the System of the World, published 1728): fir
 - **Double Moon**: snowballs loop between two moons in figure-eights.
 - **Newton's Mountain**: hold the summit for the long flat throw.
 
-Lose a duel and you lose a mitten; three and the run is over. Opponents: **Mabel** lobs, **Dex** throws flat and fast, **Pip** panics and hops. Trick shots: **Around the World**, **Moon Bank**, **Double Return**.
+On each moon you face its one or two bots (two on Big Slow, Double Moon and Newton's Mountain), best of 3 rounds: knock them all out to take a round. Lose the moon and you lose a mitten; three and the run is over. Opponents: **Mabel** lobs, **Dex** throws flat and fast, **Pip** panics and hops. Trick shots: **Around the World**, **Moon Bank**, **Double Return**.
 
 ## Theme
-Snowballs that become little moons, and a fight that snowballs: every snowball that makes it round a full lap without hitting anyone rises into a halo around the moon, and the halo grows through the duel.
+Snowballs that become little moons, and a fight that snowballs: every snowball that makes it round a full lap without hitting anyone rises into a halo around the moon, and the halo grows through the duel. It hangs just above everyone's heads: jump into it and a snowball comes down on you, so the bigger it gets, the riskier every jump.
 
 ## How it was made
 Built by AI agents (Claude) run by Touko Ursin, recorded with pylon: the agent sessions, prompts, issues, plans and pull requests are on hypolayer: https://git.hypolayer.com/ToukoUrsin/return-to-sender
