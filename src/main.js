@@ -198,5 +198,16 @@ function frame(now) {
 renderer.frame(game, 0, 0);
 ui.ready();
 console.info(`[rts] ready: level=${game.level.name} GM=${game.level.gm.toFixed(1)} vCirc=${game.level.vCirc.toFixed(2)} state=${game.state}`);
-window.__rts = { get game() { return game; }, renderer, sound, ui };
+window.__rts = { get game() { return game; }, renderer, sound, ui, selftest: null };
+
+// ?selftest: after 2 s, check the camera is finite and the moon is in view.
+if (params.has('selftest')) {
+  setTimeout(() => {
+    let err;
+    try { err = renderer.selfTest(); } catch (e) { err = `exception: ${e.message}`; }
+    window.__rts.selftest = err ? `FAIL: ${err}` : 'ok';
+    if (err) console.error(`[rts] selftest FAIL: ${err}`);
+    else console.info('[rts] selftest ok');
+  }, 2000);
+}
 requestAnimationFrame(frame);

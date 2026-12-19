@@ -369,6 +369,25 @@ export class Renderer {
     if (m) m.userData.flash = 1;
   }
 
+  /**
+   * Checks the view is sane: camera finite and the moon inside the frustum.
+   * Returns null when fine, or a string describing the first problem.
+   */
+  selfTest() {
+    const c = this.camera;
+    const p = c.position;
+    if (![p.x, p.y, p.z].every(Number.isFinite)) return `camera position not finite (${p.x}, ${p.y}, ${p.z})`;
+    if (!Number.isFinite(c.aspect) || c.aspect <= 0) return `camera aspect ${c.aspect}`;
+    if (!this.moon) return 'no moon';
+    c.updateMatrixWorld();
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse));
+    if (!frustum.intersectsSphere(new THREE.Sphere(new THREE.Vector3(0, 0, 0), this.R))) return 'moon outside the view frustum';
+    const calls = this.renderer.info.render.calls;
+    if (!calls) return 'no draw calls in the last frame';
+    return null;
+  }
+
   /** Orients a flat (xy-plane) mesh onto the surface: +z along the normal, +x along the rim tangent. */
   orientOnSurface(m, n, a) {
     const t = new THREE.Vector3(-Math.sin(a), Math.cos(a), 0);
