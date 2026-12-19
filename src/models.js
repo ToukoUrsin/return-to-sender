@@ -1,0 +1,285 @@
+// Low-poly models built in code: kids, surface props, the background planet.
+// Every model is built in a local frame with +y up (away from the moon) and +x forward.
+import * as THREE from '../vendor/three/three.module.js';
+import { KID } from './game.js';
+
+/**
+ * Adds a view-dependent rim (fresnel) glow to a standard material, so shapes read
+ * against both the dark sky and the white snow.
+ */
+export function addRim(material, color, strength = 0.6, power = 2.5) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.rimColor = { value: new THREE.Color(color) };
+    shader.uniforms.rimStrength = { value: strength };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float rimF = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), ${power.toFixed(2)});
+        totalEmissiveRadiance += rimColor * rimF * rimStrength;`);
+    material.userData.shader = shader;
+  };
+  material.customProgramCacheKey = () => `rim-${color}-${strength}-${power}`;
+  return material;
+}
+
+export function mat(color, opts = {}) {
+  return new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.85, metalness: 0, ...opts });
+}
+
+function mesh(geo, material, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo, material);
+  m.position.set(x, y, z);
+  return m;
+}
+
+// ------------------------------------------------------------------ kid
+
+export const KID_STYLES = {
+  player: { parka: 0xe5383b, accent: 0xffc93c, pants: 0x3a3f6b, boots: 0x5a3a2a },
+  bot: { parka: 0x2a9df4, accent: 0x7ee0a1, pants: 0x3b3355, boots: 0x4a3a35 },
+};
+
+/**
+ * A kid in a parka with a bobble hat, scarf, mittens and boots, about 3.2 units tall.
+ * Rig: root (on the moon) > pose (squash / tumble, pivot at the feet) > lean > mirror
+ * (scale.x = ±1 for facing) > model (turned 3/4 to the camera) > parts.
+ */
+export function buildKid(style) {
+  const root = new THREE.Group();
+  const pose = new THREE.Group();
+  const lean = new THREE.Group();
+  const mirror = new THREE.Group();
+  const model = new THREE.Group();
+  root.add(pose);
+  pose.add(lean);
+  lean.add(mirror);
+  mirror.add(model);
+  model.rotation.y = -0.6;
+
+  const mats = [];
+  const M = (c, o) => { const m = addRim(mat(c, o), 0xbfe4ff, 0.45, 2.2); mats.push(m); return m; };
+  const parka = M(style.parka);
+  const parkaDark = M(new THREE.Color(style.parka).multiplyScalar(0.7));
+  const accent = M(style.accent);
+  const white = M(0xfbf7f0);
+  const skin = M(0xffd3b4, { flatShading: false, roughness: 0.7 });
+  const pants = M(style.pants);
+  const boots = M(style.boots);
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1b1f3b });
+  const cheekMat = new THREE.MeshBasicMaterial({ color: 0xff9a9a, transparent: true, opacity: 0.75 });
+
+  // Legs and boots (pivot at the hip).
+  const hips = [];
+  for (const z of [-0.25, 0.25]) {
+    const hip = new THREE.Group();
+    hip.position.set(0, 0.62, z);
+    const leg = mesh(new THREE.CylinderGeometry(0.17, 0.16, 0.42, 6), pants, 0, -0.2, 0);
+    const boot = mesh(new THREE.IcosahedronGeometry(0.24, 1), boots, 0.07, -0.47, 0);
+    boot.scale.set(1.35, 0.75, 1);
+    hip.add(leg, boot);
+    model.add(hip);
+    hips.push(hip);
+  }
+
+  // Parka: a flared body with a fur hem and a zip line.
+  const body = mesh(new THREE.CylinderGeometry(0.5, 0.72, 1.12, 9), parka, 0, 1.0, 0);
+  const hem = mesh(new THREE.TorusGeometry(0.68, 0.11, 5, 12), white, 0, 0.47, 0);
+  hem.rotation.x = Math.PI / 2;
+  const zip = mesh(new THREE.BoxGeometry(0.06, 0.9, 0.06), parkaDark, 0.6, 1.0, 0);
+  zip.rotation.z = -0.18;
+  model.add(body, hem, zip);
+
+  // Scarf: a ring with a tail flapping behind.
+  const scarf = mesh(new THREE.TorusGeometry(0.44, 0.16, 6, 12), accent, 0, 1.58, 0);
+  scarf.rotation.x = Math.PI / 2;
+  const tailPivot = new THREE.Group();
+  tailPivot.position.set(-0.4, 1.55, 0.15);
+  const tail = mesh(new THREE.BoxGeometry(0.16, 0.62, 0.26), accent, 0, -0.3, 0);
+  tailPivot.add(tail);
+  model.add(scarf, tailPivot);
+
+  // Head with a face that reads at small size: two big eyes and cheeks.
+  const head = mesh(new THREE.IcosahedronGeometry(0.68, 2), skin, 0, KID.headY, 0);
+  model.add(head);
+  const eyes = [];
+  for (const z of [-0.24, 0.24]) {
+    const eye = mesh(new THREE.SphereGeometry(0.085, 8, 6), eyeMat, 0.6, KID.headY + 0.1, z);
+    eye.scale.set(0.6, 1.35, 1);
+    model.add(eye);
+    eyes.push(eye);
+    const cheek = mesh(new THREE.CircleGeometry(0.1, 8), cheekMat, 0.54, KID.headY - 0.12, z * 1.55);
+    cheek.lookAt(new THREE.Vector3(3, KID.headY - 0.12, z * 6));
+    model.add(cheek);
+  }
+
+  // Bobble hat.
+  const hat = mesh(new THREE.SphereGeometry(0.72, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), accent, 0, KID.headY + 0.12, 0);
+  const brim = mesh(new THREE.TorusGeometry(0.66, 0.14, 6, 14), white, 0, KID.headY + 0.16, 0);
+  brim.rotation.x = Math.PI / 2;
+  brim.scale.set(1.02, 1.02, 1);
+  const bobble = mesh(new THREE.IcosahedronGeometry(0.22, 1), white, 0, KID.headY + 0.92, 0);
+  model.add(hat, brim, bobble);
+
+  // Arms (pivot at the shoulder). +z is the camera side: that's the throwing arm.
+  const arms = [];
+  for (const z of [0.62, -0.62]) {
+    const sh = new THREE.Group();
+    sh.position.set(0.02, 1.42, z);
+    const sleeve = mesh(new THREE.CylinderGeometry(0.15, 0.18, 0.62, 6), parka, 0, -0.3, 0);
+    const cuff = mesh(new THREE.TorusGeometry(0.15, 0.06, 4, 8), white, 0, -0.6, 0);
+    cuff.rotation.x = Math.PI / 2;
+    const mitt = mesh(new THREE.IcosahedronGeometry(0.18, 1), accent, 0.02, -0.74, 0);
+    sh.add(sleeve, cuff, mitt);
+    model.add(sh);
+    arms.push(sh);
+  }
+
+  // A snowball held in the throwing mitt while winding up.
+  const held = mesh(new THREE.IcosahedronGeometry(0.26, 1), white, 0.05, -0.88, 0);
+  held.visible = false;
+  arms[0].add(held);
+
+  // KO stars orbiting the head.
+  const stars = new THREE.Group();
+  const starMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+  for (let i = 0; i < 4; i++) {
+    const s = mesh(new THREE.OctahedronGeometry(0.16, 0), starMat);
+    s.scale.set(1, 1, 0.4);
+    s.userData.phase = (i / 4) * Math.PI * 2;
+    stars.add(s);
+  }
+  stars.position.y = KID.headY + 1.05;
+  stars.visible = false;
+  pose.add(stars);
+
+  root.userData = {
+    pose, lean, mirror, model, hips, arms, armF: arms[0], armB: arms[1], tailPivot, head, eyes,
+    held, stars, mats, flash: 0, walkPhase: 0, blinkT: 2,
+  };
+  return root;
+}
+
+// ------------------------------------------------------------------ props
+
+export function buildSnowman() {
+  const g = new THREE.Group();
+  const snow = addRim(mat(0xf4f8ff, { roughness: 0.95 }), 0x9fd4ff, 0.5);
+  g.add(mesh(new THREE.IcosahedronGeometry(1.0, 2), snow, 0, 0.75, 0));
+  g.add(mesh(new THREE.IcosahedronGeometry(0.72, 2), snow, 0, 2.0, 0));
+  g.add(mesh(new THREE.IcosahedronGeometry(0.52, 2), snow, 0, 2.95, 0));
+  const coal = new THREE.MeshBasicMaterial({ color: 0x22232e });
+  for (const z of [-0.18, 0.18]) g.add(mesh(new THREE.SphereGeometry(0.07, 6, 4), coal, 0.45, 3.05, z));
+  for (const y of [1.7, 2.05, 2.4]) g.add(mesh(new THREE.SphereGeometry(0.08, 6, 4), coal, 0.7, y, 0.15));
+  const nose = mesh(new THREE.ConeGeometry(0.09, 0.5, 6), mat(0xff8c2a), 0.7, 2.95, 0.05);
+  nose.rotation.z = -Math.PI / 2;
+  g.add(nose);
+  const stick = mat(0x6b4a33);
+  for (const s of [-1, 1]) {
+    const arm = mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.3, 4), stick, 0, 2.2, s * 0.9);
+    arm.rotation.x = s * 1.0;
+    g.add(arm);
+  }
+  const hat = mat(0x2b2d42);
+  g.add(mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 10), hat, 0, 3.38, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.5, 10), hat, 0, 3.65, 0));
+  g.rotation.y = -0.5;
+  return g;
+}
+
+export function buildPine(h = 4.2) {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.CylinderGeometry(0.15, 0.2, 0.7, 5), mat(0x6b4a33), 0, 0.3, 0));
+  const green = addRim(mat(0x2f7d5b), 0x9fd4ff, 0.35);
+  const snow = mat(0xf6faff);
+  const tiers = 3;
+  for (let i = 0; i < tiers; i++) {
+    const r = 1.25 - i * 0.32, y = 0.7 + i * (h - 1) / tiers, hh = 1.6 - i * 0.2;
+    g.add(mesh(new THREE.ConeGeometry(r, hh, 7), green, 0, y + hh / 2, 0));
+    const cap = mesh(new THREE.ConeGeometry(r * 0.62, hh * 0.38, 7), snow, 0, y + hh * 0.82, 0);
+    g.add(cap);
+  }
+  return g;
+}
+
+export function buildFlag(color = 0xffc93c) {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 4, 5), mat(0xd9dde8, { metalness: 0.3, roughness: 0.4 }), 0, 2, 0));
+  g.add(mesh(new THREE.IcosahedronGeometry(0.12, 0), mat(0xffe066), 0, 4.05, 0));
+  const shape = new THREE.BufferGeometry();
+  // A flag strip with a few columns so it can wave.
+  const cols = 6, pos = [], idx = [];
+  for (let i = 0; i <= cols; i++) {
+    const x = (i / cols) * 1.6;
+    pos.push(x, 0, 0, x, 1.0, 0);
+    if (i < cols) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  }
+  shape.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  shape.setIndex(idx);
+  shape.computeVertexNormals();
+  const cloth = mesh(shape, mat(color, { side: THREE.DoubleSide, flatShading: false }), 0.06, 2.85, 0);
+  g.add(cloth);
+  g.userData.cloth = cloth;
+  return g;
+}
+
+export function buildIgloo() {
+  const g = new THREE.Group();
+  const ice = addRim(mat(0xe8f3ff, { roughness: 0.6 }), 0x9fd4ff, 0.5);
+  const dome = mesh(new THREE.SphereGeometry(1.7, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), ice, 0, -0.1, 0);
+  g.add(dome);
+  // Block lines.
+  const line = mat(0xb8cde6);
+  for (const y of [0.45, 0.95, 1.35]) {
+    const r = Math.sqrt(Math.max(0, 1.7 * 1.7 - (y + 0.1) ** 2)) + 0.01;
+    const ring = mesh(new THREE.TorusGeometry(r, 0.035, 3, 24), line, 0, y, 0);
+    ring.rotation.x = Math.PI / 2;
+    g.add(ring);
+  }
+  const tunnel = mesh(new THREE.CylinderGeometry(0.75, 0.75, 1.2, 10, 1, false, 0, Math.PI), ice, 1.5, 0, 0);
+  tunnel.rotation.z = Math.PI / 2;
+  tunnel.rotation.y = Math.PI / 2;
+  g.add(tunnel);
+  const door = mesh(new THREE.CircleGeometry(0.55, 10, 0, Math.PI), new THREE.MeshBasicMaterial({ color: 0x1c2550 }), 2.11, 0, 0);
+  door.rotation.y = Math.PI / 2;
+  g.add(door);
+  g.rotation.y = -0.6;
+  return g;
+}
+
+// ------------------------------------------------------------------ background planet
+
+function bandTexture() {
+  const c = document.createElement('canvas');
+  c.width = 8; c.height = 256;
+  const g = c.getContext('2d');
+  const cols = ['#f2c6a0', '#e8a98a', '#f7dcc0', '#d98f7a', '#f3d2b0', '#c97f78', '#f6e1c9', '#e2a68d'];
+  let y = 0;
+  while (y < 256) {
+    const h = 6 + Math.random() * 26;
+    g.fillStyle = cols[Math.floor(Math.random() * cols.length)];
+    g.fillRect(0, y, 8, h);
+    y += h;
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.LinearFilter;
+  return t;
+}
+
+export function buildPlanet() {
+  const g = new THREE.Group();
+  const planet = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 48, 32),
+    addRim(new THREE.MeshStandardMaterial({ map: bandTexture(), roughness: 1 }), 0xffb38a, 0.5, 3),
+  );
+  g.add(planet);
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(1.35, 2.1, 64),
+    new THREE.MeshStandardMaterial({ color: 0xf6dcc4, transparent: true, opacity: 0.55, side: THREE.DoubleSide, roughness: 1 }),
+  );
+  ring.rotation.x = Math.PI / 2 - 0.35;
+  ring.rotation.y = 0.25;
+  g.add(ring);
+  g.rotation.z = 0.35;
+  return g;
+}
