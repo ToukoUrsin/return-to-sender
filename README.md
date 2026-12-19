@@ -27,6 +27,7 @@ buttons to walk and jump.
 node tools/orbit-check.mjs   # orbit period, energy drift, orbit bands
 node tools/intro-check.mjs   # plays the scripted opening headlessly
 node tools/bot-check.mjs     # bot rounds: hit rates, tricks, aim cost
+node tools/static-check.mjs  # imports, three.js names, builds the models
 ```
 
 ## Layout
@@ -35,7 +36,8 @@ node tools/bot-check.mjs     # bot rounds: hit rates, tricks, aim cost
 - `src/levels.js`: moon definitions (pure)
 - `src/game.js`: rules, kids, balls, the scripted opening (pure)
 - `src/bots.js`: bot aiming and dodging (pure)
-- `src/render.js`: three.js scene
+- `src/render.js`: three.js scene and camera
+- `src/models.js`: kid rig, props, planet
 - `src/input.js`, `src/audio.js`, `src/ui.js`, `src/main.js`: browser glue
 
 See [DESIGN.md](DESIGN.md) for the design and the numbers.

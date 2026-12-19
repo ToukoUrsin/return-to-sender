@@ -23,9 +23,9 @@ No scripting needed: it's Kepler.
 
 Two consequences shape the play:
 
-- **Only flat throws orbit.** The release point is 1.25 units above a radius-10
-  surface, so the orbit's lowest point must stay within that 1.25. On Pebble a
-  throw more than ~15° above horizontal always comes down (checked numerically,
+- **Only flat throws orbit.** The release point is 2.1 units above a radius-10
+  surface, so the orbit's lowest point must stay within that 2.1. On Pebble a
+  throw more than ~20° above horizontal always comes down (checked numerically,
   see `tools/orbit-check.mjs`). That gives two weapons: the **lob** (direct hit,
   lands) and the **flat fast throw** (orbits, comes back, threatens everyone
   including you).
@@ -46,29 +46,38 @@ Two consequences shape the play:
   player, and the ball coming "over the horizon behind you" always arrives
   from the same screen side it left on. The bot ends up upside down at the
   bottom, which is fine and a bit funny.
-- Framing: 15.5 world units must fit the smaller screen half-dimension, so the
-  moon (radius 10) and low orbits fit in portrait on a phone and in landscape
-  on a monitor. The view centre sits 1.5 units towards the player for sky
-  above them.
+- **Framing camera.** The camera fits a set of points of interest, kept clear
+  of the score at the top and the touch buttons at the bottom:
+  - idle: your kid, the sky above them and the top of the moon (plus the bot
+    if it's on your side), so kids are big on screen;
+  - while you aim or anything is in the air: the whole orbit (up to the
+    highest ball's apoapsis, capped at radius 24), held 1.4 s after the
+    last ball so it doesn't pump in and out;
+  - the opening's slow motion: close on the back of your head, with the
+    incoming ball in frame.
+  It zooms out faster than it zooms in.
 
 ## Numbers (moon 1, "Pebble")
 
 | quantity | value | why |
 |---|---|---|
-| moon radius R | 10 | kids are 1.7 tall, so the moon reads as tiny (kid ≈ 1/6 of radius) |
-| release height | 1.25 | head centre; throws start at the head so returns hit the head |
+| moon radius R | 10 | |
+| kid height | ≈ 3.2 (cartoon) | about a third of the radius: readable on a phone, and the moon still reads as tiny |
+| kid hitbox | body circle r 0.7 at 0.8, head r 0.7 at 2.1; ducking: one circle r 0.8 at 0.75 | matches the model; a duck clears a head-height orbit |
+| release height | 2.1 | head centre; throws start at the head so returns hit the head |
 | lap time at release height | **4.0 s** | short enough that a missed throw returns before you've forgotten it |
-| GM | 4π²·11.25³ / 4² ≈ **3513** | derived from the lap time |
-| surface gravity | ≈ 35 u/s² | snappy jumps |
-| circular speed v_c | ≈ 17.7 u/s | |
-| escape speed | ≈ 25.0 u/s | √2 · v_c |
-| throw speed range | 4.4 – 28.3 u/s (0.25 – 1.6 v_c) | linear in drag length; full power past escape so "too hard" exists |
-| orbit band (flat throw) | ≈ 17.2 – 22.9 u/s ≈ power 54–77% | wide enough to hit by feel; checked by `orbitBand()` |
+| GM | 4π²·12.1³ / 4² ≈ **4371** | derived from the lap time |
+| surface gravity | ≈ 44 u/s² | snappy jumps |
+| circular speed v_c | ≈ 19.0 u/s | |
+| escape speed | ≈ 26.9 u/s | √2 · v_c |
+| throw speed range | 4.8 – 30.4 u/s (0.25 – 1.6 v_c) | linear in drag length; full power past escape so "too hard" exists |
+| orbit band (flat throw) | ≈ 18.3 – 24.5 u/s ≈ power 53–77% | wide enough to hit by feel; checked by `orbitBand()` |
 | escape cut-off | 60 units | balls with apoapsis beyond this are gone (preview shows red) |
-| walk | 5.5 u/s (moon lap ≈ 11 s) | |
-| jump | 10.5 u/s up, 1.7× gravity falling | apex ≈ 1.6, airtime ≈ 0.55 s |
-| ball radius | 0.22, shrinks 0.03/s after 2 laps | the ring thins out instead of growing forever; also cap of 32 balls |
+| walk | 6.5 u/s (moon lap ≈ 10 s) | |
+| jump | 13.5 u/s up, 1.7× gravity falling | apex ≈ 2.1, airtime ≈ 0.55 s |
+| ball radius | 0.3, shrinks 0.03/s after 2 laps | the ring thins out instead of growing forever; also cap of 32 balls |
 | throw cooldown | 0.35 s (player) | |
+| hit-stop | 80 ms | the world freezes for a beat on every hit |
 | physics step | 1/240 s, velocity Verlet | energy drift 1e-14 over 50 laps |
 
 Drag length → power: full power at 30% of the smaller screen dimension, so a
@@ -131,7 +140,10 @@ show it a second time after the surprise is spent. The glowing ring gives the
   top as two coloured dots. Time-out: no point.
 - Balls are cleared between rounds; the orbit ring is a hazard you build
   during a round.
-- Bot difficulty rises per round (0.25 → 1.0).
+- Bot difficulty rises per round (0.1, 0.28, 0.46, … → 1.0).
+- A breather at the start of each round: the bot waits ~2 s after "go", and
+  its first throws are slow high lobs (two in round 1, one in round 2) you can
+  see coming. Against a player who stands still, round 1 now lasts ~9–15 s.
 
 ## Bots
 
@@ -180,14 +192,27 @@ Detected from each ball's swept angle around the primary:
 
 ## Look
 
-- Cozy, clean, low-poly: flat-shaded icosphere moon with soft icy colour
-  patches, kids in bright parkas (player red, bot blue) with fur hoods and pom
-  hats, turned three-quarters to the camera.
-- Light: hemisphere fill, warm key from the distant sun, a cool rim light from
-  behind and a pink one below, so silhouettes on the rim glow.
-- Starfield and a soft sun sprite; faint additive trails on balls (ice blue
-  for orbiting ones); snow lumps left on the rim where balls land; puffs on
-  splats, hits and ball-ball collisions; a postal-stamp style for big moments.
+- Packed snow under a low sun: a smooth sphere with soft drifts on the
+  visible face (none on the rim, so the silhouette is exactly the physics
+  radius), blue-tinted hollows, twinkling sparkles where the sun hits, a
+  fresnel rim glow in cold blue.
+- Props on the rim so you can tell where you are on the curve: two snowmen,
+  pines with snow caps, an igloo, a waving flag. Footprints that fade.
+- Kids: low-poly, cartoon proportions. Parka with a fur hem, scarf and
+  mittens in a second colour (player red/yellow, bot blue/mint), bobble hat,
+  boots, two big eyes and cheeks; turned three-quarters to the camera and
+  flipped like a paper cut-out when they turn. Animations: idle bob and blink,
+  walk, jump tuck, wind-up with a snowball in the mitt while aiming, throw
+  whip, duck with mitts over the head, knocked flat with kicking legs and
+  circling stars.
+- Light: hemisphere fill, warm low key from the sun's side, cold rim light
+  from behind and a violet one below.
+- Background: starfield, a glowing sun, a big ringed planet peeking out; they
+  wheel round as the camera rolls.
+- Feedback: throw whoosh + recoil kick of the camera, hit-stop + white flash
+  + snow burst + stars, splat decal and lump where a ball lands, ribbon
+  trails coloured by thrower (coral = yours, blue = bot's) so you can tell
+  your own return from theirs, and a postal-stamp style for big moments.
 - Text kept to: one hint line, the score, a small timer, stamps.
 
 ## Sound (all WebAudio, no files)
