@@ -47,7 +47,8 @@ Two consequences shape the play:
   from the same screen side it left on. The bot ends up upside down at the
   bottom, which is fine and a bit funny.
 - **Framing camera.** The camera fits a set of points of interest, kept clear
-  of the score at the top and the touch buttons at the bottom:
+  of the score at the top and the bottom UI (the power meter, and on touch the
+  buttons; render.js `bottomUI` mirrors style.css) with a 10 px gap:
   - idle: your kid, the sky above them and the top of the moon (plus the bot
     if it's on your side), so kids are big on screen;
   - while you aim or anything is in the air: the whole orbit (up to the

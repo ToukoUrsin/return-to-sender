@@ -26,6 +26,15 @@ const KID_MAX = 1.5;            // the most a kid is scaled up, in the widest sh
 export const TAG_H = 20;        // name tag height, screen px
 /** A name tag's width in screen px (buildTag draws into the same box). */
 export const tagWidth = (name) => Math.round(30 + 7.6 * name.length);
+/**
+ * How far up from the bottom edge (px) the bottom UI reaches, from style.css: the power
+ * meter (bottom 18 px + 4vmin, or 18 + 92 px on touch; 10 px tall, its orbit band 4 px
+ * more) and on touch the 76 px jump button. Keep in step with #meter and #touch there.
+ */
+export function bottomUI(w, h, touch) {
+  const meterTop = 18 + (touch ? 92 : 0.04 * Math.min(w, h)) + 10 + 4;
+  return touch ? Math.max(meterTop, 18 + 76) : meterTop;
+}
 
 /** 0 below a, 1 above b, smooth in between. */
 function smooth(a, b, x) {
@@ -1009,9 +1018,10 @@ export class Renderer {
     }
     this.w = w; this.h = h;
     const touch = document.body.classList.contains('touch');
-    // Keep the action clear of the score at the top and the touch buttons at the bottom.
+    // Keep the action clear of the score at the top and the bottom UI (the power meter,
+    // and on touch the buttons) with a 10 px gap.
     this.padTop = Math.min(0.12, 60 / h);
-    this.padBottom = touch ? Math.min(0.2, 110 / h) : Math.min(0.08, 30 / h);
+    this.padBottom = Math.min(touch ? 0.2 : 0.14, (bottomUI(w, h, touch) + 10) / h);
   }
 
   /** Screen-space (right, down) pixels -> world-space vector in the game plane. */
