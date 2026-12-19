@@ -39,6 +39,57 @@ function moon(def) {
   };
 }
 
+// ------------------------------------------------------------------ looks
+// look: { snow: [hex per body], rim, glow (hex or per body), sky: [top, bottom?],
+//   aurora?, stripes?, track?, peak? }. Read by render.js; the colours here are pure so
+//   tools/levels-check.mjs can measure contrast under node.
+
+/** The colours every moon must stay readable against (kids, balls, the aiming preview). */
+export const READ = {
+  parkas: { player: 0xe5383b, bot: 0x2a9df4, mabel: 0x3fbf7f, dex: 0x8a5cf6, pip: 0xf2b630 },
+  ball: 0xffffff,
+  preview: { land: 0xffffff, orbit: 0x8fd8ff, escape: 0xff5a5a, ghost: 0xffd98a },
+};
+
+const rgb = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255].map((v) => v / 255);
+const hex = ([r, g, b]) => (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
+const clamp1 = (v) => Math.min(1, Math.max(0, v));
+/** a + (b - a) * t, per channel, in sRGB. */
+export const mix = (a, b, t) => hex(rgb(a).map((v, i) => v + (rgb(b)[i] - v) * t));
+/** WCAG relative luminance of an sRGB hex colour. */
+export function luminance(h) {
+  const [r, g, b] = rgb(h).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+export function contrast(a, b) {
+  const la = luminance(a), lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+const perBody = (v, i) => (Array.isArray(v) ? v[Math.min(i, v.length - 1)] : v);
+
+/** Base snow colour of body i (where kids stand: the rim). Pebble keeps today's formula. */
+export function groundColor(level, i = 0) {
+  const s = level.look?.snow;
+  return s ? perBody(s, i) : mix(level.color ?? 0xf4f8ff, 0xf4f8ff, 0.6);
+}
+export const rimColor = (level, i = 0) => perBody(level.look?.rim ?? 0x6fb2ff, i);
+export const glowColor = (level, i = 0) => perBody(level.look?.glow ?? 0x4f86d9, i);
+/** The sky's gradient stops, top to bottom (one stop = flat). */
+export const skyStops = (level) => level.look?.sky ?? [0x0b1433];
+
+/**
+ * Every colour the sky can show behind play: the gradient stops, plus each stop with the
+ * aurora added at its peak (additive) or the figure-eight track blended over it.
+ */
+export function skyColors(level) {
+  const L = level.look || {}, out = [...skyStops(level)];
+  for (const s of skyStops(level)) {
+    if (L.aurora) for (const c of L.aurora.colors) out.push(hex(rgb(s).map((v, i) => clamp1(v + rgb(c)[i] * L.aurora.opacity))));
+    if (L.track) out.push(mix(s, L.track.color, L.track.opacity));
+  }
+  return out;
+}
+
 export const LEVELS = [
   moon({
     id: 'pebble', name: 'Pebble', lap: 4.0, color: 0xdfeaf5, intro: true,
@@ -47,6 +98,7 @@ export const LEVELS = [
     spawns: [{ role: 'player', body: 0, a: UP }, { role: 'bot', body: 0, a: UP + Math.PI }],
     props: 'pebble',
     diff: 0.4, lobs: 4,
+    look: { sky: [0x0b1433] },             // the baseline: white snow, navy sky
   }),
   moon({
     // Bigger and slower: lazy 6.5 s laps; two bots.
@@ -56,6 +108,12 @@ export const LEVELS = [
     spawns: [{ role: 'player', body: 0, a: UP }, { role: 'bot', body: 0, a: UP + 2.3 }, { role: 'bot', body: 0, a: UP - 2.3 }],
     bots: 2, props: 'bigslow',
     diff: -0.15, lobs: 2,
+    // Dusk: pink snow under a violet sky, a big soft aurora loop behind.
+    look: {
+      snow: [0xffe8f0], rim: 0xe0a0ff, glow: 0x9a5ad9,
+      sky: [0x1a0a38, 0x2a0e45],
+      aurora: { colors: [0x2fd6a0, 0xb46cff], opacity: 0.22 },
+    },
     // A long lazy lap all the way round, thrown from the far side.
     demo: { body: 0, a: UP + Math.PI, deg: 0, side: 1, speed: 1.06 },
   }),
@@ -70,6 +128,12 @@ export const LEVELS = [
     spawns: [{ role: 'player', body: 0, a: UP }, { role: 'bot', body: 0, a: UP + Math.PI }],
     props: 'spinner',
     diff: 0.15, lobs: 4,
+    // Ice: bold radial stripes across the face so the turning reads without props.
+    look: {
+      snow: [0xe6f4ff], rim: 0x7fd0ff, glow: 0x3f9ae0,
+      sky: [0x03182f, 0x072645],
+      stripes: { n: 8, color: 0x8ec4ee },
+    },
     // The same throw both ways from the same spot: with the spin it orbits, against it it lands.
     demo: [
       { body: 0, a: UP + 0.6, deg: 0, side: 1, speed: 0.86 },
@@ -91,6 +155,12 @@ export const LEVELS = [
     ],
     bots: 2, props: 'double',
     diff: 0.08, lobs: 1,
+    // A mint moon and a peach moon on teal, with the figure-eight track drawn behind.
+    look: {
+      snow: [0xe4fff2, 0xffebdd], rim: [0x7fffd0, 0xffb08a], glow: [0x2fb894, 0xe07a4a],
+      sky: [0x02222a, 0x033036],
+      track: { color: 0x5fd6c4, opacity: 0.16 },
+    },
     // A figure-eight found by search (tools/levels-check.mjs re-checks it).
     demo: { body: 0, a: UP, deg: -8, side: -1, speedAbs: 16 },
   }),
@@ -108,6 +178,12 @@ export const LEVELS = [
     ],
     bots: 2, props: 'mountain',
     diff: -0.1, lobs: 3,
+    // Early morning: a warm-lit peak against a dawn gradient, Newton's cannon on top.
+    look: {
+      snow: [0xfff4e8], rim: 0xffc08a, glow: 0xd9824f,
+      sky: [0x0a1840, 0x3e1c3e],
+      peak: { rock: 0x9b7a70, warm: 0xffc48f },
+    },
     demo: { body: 0, a: UP, deg: 0, side: -1, speed: 0.97, fromSummit: true },
   }),
 ];

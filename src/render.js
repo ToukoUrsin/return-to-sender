@@ -1,8 +1,9 @@
 // three.js view of the game. Reads Game state, never writes it.
 import * as THREE from '../vendor/three/three.module.js';
 import { KID } from './game.js';
-import { addRim, mat, buildKid, KID_STYLES, buildSnowman, buildPine, buildFlag, buildIgloo, buildPlanet, buildTitle, mergeInto, buildTag } from './models.js';
+import { addRim, mat, buildKid, KID_STYLES, buildSnowman, buildPine, buildFlag, buildIgloo, buildPlanet, buildTitle, mergeInto, buildTag, buildCannon } from './models.js';
 import { surfaceR } from './physics.js';
+import { groundColor, rimColor, glowColor, skyStops } from './levels.js';
 import { CREW } from './crew.js';
 import { MOTION } from './motion.js';
 
@@ -260,6 +261,119 @@ export class Renderer {
     this.planet = buildPlanet();
     this.planetFade = 1;
     this.scene.add(this.planet);
+  }
+
+  /**
+   * Swaps in a moon's sky (levels.js look): a flat colour or a top-to-bottom screen
+   * gradient, plus the far-off extras (Big Slow's aurora, Double Moon's figure-eight
+   * track). Each extra is one draw call.
+   */
+  setSky(level) {
+    const look = level.look || {}, stops = skyStops(level);
+    if (this.skyTex) { this.skyTex.dispose(); this.skyTex = null; }
+    if (stops.length === 1) this.scene.background = new THREE.Color(stops[0]);
+    else {
+      const c = document.createElement('canvas');
+      c.width = 2; c.height = 256;
+      const g = c.getContext('2d');
+      const grad = g.createLinearGradient(0, 0, 0, 256);
+      stops.forEach((s, i) => grad.addColorStop(i / (stops.length - 1), `#${s.toString(16).padStart(6, '0')}`));
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 2, 256);
+      this.skyTex = new THREE.CanvasTexture(c);
+      this.skyTex.colorSpace = THREE.SRGBColorSpace;
+      this.scene.background = this.skyTex;
+    }
+    for (const o of this.skyExtras || []) { this.scene.remove(o); o.geometry.dispose(); o.material.dispose(); }
+    this.skyExtras = [];
+    const lc = level.lapCenter || { x: 0, y: 0 };
+    if (look.aurora) this.skyExtras.push(this.buildAurora(look.aurora, lc));
+    if (look.track) this.skyExtras.push(this.buildTrack(look.track, level));
+    for (const o of this.skyExtras) this.scene.add(o);
+  }
+
+  /**
+   * A big soft aurora loop far behind the moon: a wavy ribbon, bright along its middle
+   * and black (= invisible, additive) at its edges, shading between the look's colours.
+   * A loop, so it reads the same whatever way the follow camera has rolled.
+   */
+  buildAurora(a, at) {
+    const N = 120, rows = [-1, -0.35, 0, 0.6, 1];  // across the band: edge, glow, core, glow, edge
+    const pos = [], col = [], idx = [];
+    const c0 = new THREE.Color(a.colors[0]), c1 = new THREE.Color(a.colors[a.colors.length - 1]), c = new THREE.Color(), out = new THREE.Color();
+    const s = { r: 0, g: 0, b: 0 };
+    for (let i = 0; i <= N; i++) {
+      const t = (i / N) * Math.PI * 2;
+      // At z -420 a radius of ~130 lands at ~1.5x the moon's radius on screen in a duel shot.
+      const r = 130 + 10 * Math.sin(t * 5) + 4 * Math.sin(t * 11 + 1);
+      const w = 24 + 10 * Math.sin(t * 3 + 0.5);
+      const glow = a.opacity * (0.55 + 0.45 * Math.sin(t * 4 + 1.3) ** 2);
+      c.copy(c0).lerp(c1, 0.5 + 0.5 * Math.sin(t * 2)).getRGB(s, THREE.SRGBColorSpace);
+      for (const v of rows) {
+        const rr = r + v * w * (v > 0 ? 1.4 : 1);   // curtains reach further outwards
+        pos.push(Math.cos(t) * rr, Math.sin(t) * rr, -420);
+        const k = v === 0 ? 1 : Math.abs(v) < 1 ? 0.45 : 0;
+        // Scaled in sRGB, so what adds onto the sky is what levels.js skyColors() measures.
+        out.setRGB(s.r * glow * k, s.g * glow * k, s.b * glow * k, THREE.SRGBColorSpace);
+        col.push(out.r, out.g, out.b);
+      }
+    }
+    const R = rows.length;
+    for (let i = 0; i < N; i++) for (let j = 0; j < R - 1; j++) {
+      const a0 = i * R + j, b0 = (i + 1) * R + j;
+      idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+    }));
+    m.renderOrder = -2;
+    m.position.set(at.x, at.y, 0);
+    m.userData.drift = 0.025;   // rad/s about the moon, turned in frame()
+    return m;
+  }
+
+  /**
+   * Double Moon's figure-eight "track": a faint dashed lemniscate behind both moons
+   * (a loop round each, crossing between them), like the path the demo ball flies.
+   */
+  buildTrack(tr, level) {
+    const [b0, b1] = level.bodies;
+    const cx = (b0.x + b1.x) / 2, cy = (b0.y + b1.y) / 2;
+    const half = Math.hypot(b1.x - b0.x, b1.y - b0.y) / 2, ang = Math.atan2(b1.y - b0.y, b1.x - b0.x);
+    const z = -16, grow = 1.22;            // pushed back, and grown so it still frames the moons
+    const A = (half + b0.r + 4.5) * grow, B = (b0.r + 4) * 2 * grow;
+    const P = (t) => {                     // Gerono lemniscate, x along the moons' axis
+      const x = A * Math.sin(t), y = B * Math.sin(t) * Math.cos(t);
+      return [cx + x * Math.cos(ang) - y * Math.sin(ang), cy + x * Math.sin(ang) + y * Math.cos(ang)];
+    };
+    const pts = [];
+    for (let i = 0; i <= 2000; i++) pts.push(P((i / 2000) * Math.PI * 2));
+    const dash = 1.4, gap = 1.1, w = 0.22;
+    const pos = [], idx = [];
+    let s = 0, on = true, from = pts[0];
+    const quad = (p, q) => {
+      const dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1, nx = (-dy / l) * w, ny = (dx / l) * w;
+      const k = pos.length / 3;
+      pos.push(p[0] + nx, p[1] + ny, z, p[0] - nx, p[1] - ny, z, q[0] + nx, q[1] + ny, z, q[0] - nx, q[1] - ny, z);
+      idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+    };
+    for (let i = 1; i < pts.length; i++) {
+      s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      if (s >= (on ? dash : gap)) {
+        if (on) quad(from, pts[i]);
+        on = !on; s = 0; from = pts[i];
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: tr.color, transparent: true, opacity: tr.opacity, depthWrite: false, toneMapped: false }));
+    m.renderOrder = -1;
+    return m;
   }
 
   /**
@@ -668,6 +782,7 @@ export class Renderer {
     this.moonGroup = this.bodyGroups[0];
     for (const g of this.bodyGroups) this.scene.add(g);
     this.placeProps(level, bodies);
+    this.setSky(level);
     // The title arc is built on demand (syncTitle), only while a title is showing.
     this.dropTitle();
   }
@@ -743,8 +858,12 @@ export class Renderer {
     const geo = mergeVertices(new THREE.IcosahedronGeometry(1, detail));
     const pos = geo.attributes.position;
     const col = new Float32Array(pos.count * 3);
-    const snow = new THREE.Color(level.color ?? 0xf4f8ff).lerp(new THREE.Color(0xf4f8ff), 0.6);
-    const shade = new THREE.Color(0xbfd3f0), warm = new THREE.Color(0xfff3e6), rock = new THREE.Color(0x7d8db0), c = new THREE.Color();
+    // Colours come from the moon's look (levels.js); Pebble's are today's.
+    const look = level.look || {};
+    const snow = look.snow ? new THREE.Color(groundColor(level, index)) : new THREE.Color(level.color ?? 0xf4f8ff).lerp(new THREE.Color(0xf4f8ff), 0.6);
+    const shade = new THREE.Color(0xbfd3f0).lerp(snow, look.snow ? 0.35 : 0), warm = new THREE.Color(0xfff3e6), c = new THREE.Color();
+    const rock = new THREE.Color(look.peak?.rock ?? 0x7d8db0), sunlit = look.peak ? new THREE.Color(look.peak.warm) : null;
+    const stripes = look.stripes, stripe = stripes ? new THREE.Color(stripes.color) : null;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
       const d = disp(x, y, z);
@@ -752,22 +871,30 @@ export class Renderer {
       const n2 = noise(x * 5 + 3, y * 5, z * 5);
       const drift = d - peakH(x, y, z);
       c.copy(snow).lerp(shade, Math.max(0, -drift * 2.2 + 0.15 + n2 * 0.25)).lerp(warm, Math.max(0, n2) * 0.25);
+      if (stripes) {
+        // Bold radial stripes over the face, in the moon's own frame (they turn with it).
+        // The rim, where kids stand, stays plain snow so the parkas keep their contrast.
+        const sector = Math.floor(((Math.atan2(y, x) / (Math.PI * 2)) + 1) * stripes.n) % 2;
+        const face = Math.min(1, Math.max(0, (Math.abs(z) - 0.3) / 0.2));
+        if (sector) c.lerp(stripe, face * (0.85 + 0.15 * n2));
+      }
       if (peak) {
-        // Rocky flanks below a snow cap.
+        // Rocky flanks below a snow cap; on a warm look the peak catches the morning sun.
         const ph = peakH(x, y, z) / peak.h;
         if (ph > 0.08 && ph < 0.72) c.lerp(rock, Math.min(1, (0.5 - Math.abs(ph - 0.4)) * 2.4) * (0.6 + 0.4 * n2));
+        if (sunlit && ph > 0.05) c.lerp(sunlit, Math.min(1, ph * 1.4) * 0.55);
       }
       col.set([c.r, c.g, c.b], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
-    const moonMat = addRim(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }), 0x6fb2ff, 1.0, 3.0);
+    const moonMat = addRim(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }), rimColor(level, index), 1.0, 3.0);
     const mesh = new THREE.Mesh(geo, moonMat);
     group.add(mesh);
     group.userData.mesh = mesh;
 
     // Glow behind the rim.
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.soft, color: 0x4f86d9, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.soft, color: glowColor(level, index), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
     halo.scale.set(R * 3.4, R * 3.4, 1);
     halo.position.z = -R * 1.2;
     group.add(halo);
@@ -851,6 +978,7 @@ export class Renderer {
       case 'mountain': {
         const pk = bodies[0].peak.angle;
         flag(0, pk, 0xe5383b, -0.6, 1.0);                  // the summit flag: the hill to hold
+        place(0, buildCannon(), pk - 0.07, -1.5, 0.85);     // Newton's cannon, aimed level along the summit
         place(0, buildPine(3.6), pk + 0.75, -1.3, 0.9);
         place(0, buildPine(3.2), pk - 0.8, -1.5, 0.8);
         place(0, buildPine(4.0), pk + 2.4, -1.3);
@@ -1720,6 +1848,7 @@ export class Renderer {
     // Moons spin (Spinner) by rotating their groups; marks and props ride along.
     if (this.bodyGroups) game.bodies.forEach((b, i) => { this.bodyGroups[i].rotation.z = b.rot || 0; });
     dt = Number.isFinite(dt) ? Math.min(0.1, Math.max(0, dt)) : 0;   // never negative or NaN
+    for (const o of this.skyExtras || []) if (o.userData.drift) o.rotation.z += o.userData.drift * dt;   // the aurora turns slowly
     this.syncTitle(game, dt);
     this.updateCamera(game, dt);
     this.placePlanet(game, dt);

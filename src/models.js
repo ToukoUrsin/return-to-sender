@@ -323,6 +323,35 @@ export function buildIgloo() {
   return g;
 }
 
+/**
+ * Newton's cannon (his 1728 diagram): an iron barrel on a wooden carriage, aimed level
+ * along +x, about 2 units tall. For the summit of Newton's Mountain.
+ */
+export function buildCannon() {
+  const g = new THREE.Group();
+  const iron = addRim(mat(0x3b3f52, { roughness: 0.5, metalness: 0.3 }), 0xffc08a, 0.6);
+  const wood = mat(0x8a5a3a);
+  const dark = mat(0x4a2f20);
+  // Carriage: a sloped block under the barrel's back half.
+  g.add(mesh(new THREE.BoxGeometry(1.6, 0.55, 0.7), wood, -0.2, 0.75, 0));
+  // Barrel: tapered, with a muzzle ring and a round breech.
+  const barrel = mesh(new THREE.CylinderGeometry(0.26, 0.36, 2.4, 10), iron, 0.35, 1.2, 0);
+  barrel.rotation.z = -Math.PI / 2;
+  g.add(barrel);
+  const muzzle = mesh(new THREE.TorusGeometry(0.29, 0.08, 6, 12), iron, 1.55, 1.2, 0);
+  muzzle.rotation.y = Math.PI / 2;
+  g.add(muzzle);
+  g.add(mesh(new THREE.IcosahedronGeometry(0.38, 1), iron, -0.85, 1.2, 0));
+  // Two spoked-looking wheels (a rim and a hub) either side.
+  for (const z of [-0.45, 0.45]) {
+    const wheel = mesh(new THREE.TorusGeometry(0.48, 0.1, 6, 14), dark, -0.1, 0.5, z);
+    g.add(wheel);
+    g.add(mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.14, 8), dark, -0.1, 0.5, z).rotateX(Math.PI / 2));
+  }
+  g.rotation.y = -0.35;
+  return g;
+}
+
 // ------------------------------------------------------------------ background planet
 
 function bandTexture() {
