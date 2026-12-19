@@ -2,7 +2,9 @@
 // Drives Renderer.updateCamera through the cases that once produced a NaN camera
 // (a 0x0 viewport at boot, a negative first dt), the title, the opening, and duels on
 // every moon in landscape and portrait. Runs the same selfTest() as ?selftest, and checks
-// every kid stays on screen, clear of the score and the touch buttons. Also: the title arc
+// every kid's whole body stays on screen, between the score and the bottom UI (power meter,
+// touch buttons; as style.css lays them out), tags never on the meter, also while aiming in
+// Pebble round 1. Duels are seeded (Math.random and the bots' aim clock). Also: the title arc
 // sits fully on screen (12 px margin) and hides the moment the title ends; after a missed
 // opening throw the whole moon and the dummy bot are in frame; on a phone every ball in
 // flight is on screen or has an edge marker pointing at it; Spinner's camera holds still.
@@ -32,6 +34,24 @@ const { LEVELS } = await imp('src/levels.js');
 const { buildPlanet, buildKid, KID_STYLES } = await imp('src/models.js');
 const { KID } = await imp('src/game.js');
 const { MOTION } = await imp('src/motion.js');
+
+// Deterministic duels (the Spinner still-camera window used to flake): a seeded
+// Math.random (mulberry32), reseeded per duel, and a counting clock in place of
+// performance.now, which bots use to budget their aim search per frame (bots.js) -- on
+// the wall clock a busy machine aims fewer steps a frame and the duel plays out differently.
+let clock = 0;
+Object.defineProperty(globalThis, 'performance', { value: { now: () => (clock += 0.02) }, configurable: true, writable: true });
+function seed(n) {
+  let s = n >>> 0;
+  clock = 0;
+  Math.random = () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+seed(38);
 
 const warnings = [];
 console.warn = (...a) => warnings.push(a.join(' '));
@@ -80,13 +100,37 @@ function planetWatch() {
   };
 }
 
-/** Every kid's feet and hat (and your chevron) inside the view, and inside the band between the HUD pads. */
+/**
+ * The HUD as style.css lays it out, worked out here on its own (not from the renderer's
+ * pads): the score's bottom edge, and the power meter's box (orbit band included) and
+ * the touch buttons' top, in screen px from the top.
+ */
+function hudRects(w, h, isTouch) {
+  const vmin = Math.min(w, h) / 100;
+  const scoreBottom = 12 + 1.25 * Math.min(30, Math.max(18, 3.2 * vmin));
+  const meterBottom = h - 18 - (isTouch ? 92 : 4 * vmin), meterW = Math.min(0.46 * w, 360);
+  const meter = { l: w / 2 - meterW / 2, r: w / 2 + meterW / 2, t: meterBottom - 10 - 4, b: meterBottom + 4 };
+  const uiTop = isTouch ? Math.min(meter.t, h - 18 - 76) : meter.t;
+  return { scoreBottom, meter, uiTop };
+}
+
+/**
+ * Every kid's whole body (feet, hat, the sides of body and head; scaled up when wide)
+ * and your chevron inside the view, inside the band between the HUD pads, and inside the
+ * band between the score and the bottom UI (meter or touch buttons) as style.css puts them.
+ */
 function kidsInView(r, g) {
   r.camera.updateMatrixWorld();
+  const hud = hudRects(r.w, r.h, touch);
   for (const k of g.kids) {
-    // Feet, the top of the (scaled-up when wide) hat, and the top of your chevron.
-    const top = r.kidTop();
+    // Feet, the top of the (scaled-up when wide) hat, the sides of body and head, and
+    // the top of your chevron.
+    const top = r.kidTop(), s = r.kidScale(), a = g.kidAngle(k);
     const pts = [0, top].map((h) => g.kidPoint(k, h));
+    for (const [hy, hr] of [[KID.bodyY, KID.bodyR], [KID.headY, KID.headR]]) {
+      const c = g.kidPoint(k, r.kidTop(hy));
+      for (const side of [-1, 1]) pts.push({ x: c.x - Math.sin(a) * hr * s * side, y: c.y + Math.cos(a) * hr * s * side });
+    }
     if (k.isPlayer && r.wideness() > 0.01) {
       const m = r.markerPos(g, r.roll, 0.12);
       pts.push({ x: m.bx + Math.cos(r.roll) * m.top, y: m.by + Math.sin(r.roll) * m.top });
@@ -98,6 +142,8 @@ function kidsInView(r, g) {
       const air = k.alt > 0.05 && pts.indexOf(p) > 0;
       const top = air ? 1 : 1 - 2 * r.padTop, bottom = air ? -1 : -1 + 2 * r.padBottom;
       if (Math.abs(v.x) > 1 || v.y > top || v.y < bottom) return `${k.name} on moon ${k.bi + 1} at ndc (${v.x.toFixed(2)}, ${v.y.toFixed(2)}), point ${pts.indexOf(p)}, alt ${k.alt.toFixed(2)}, state ${g.state}, dist ${r.dist.toFixed(0)}`;
+      const sy = (1 - v.y) / 2 * r.h;
+      if (sy > hud.uiTop || (!air && sy < hud.scoreBottom)) return `${k.name} on moon ${k.bi + 1} at screen y ${sy.toFixed(0)}, outside the band between the score (${hud.scoreBottom.toFixed(0)}) and the bottom UI (${hud.uiTop.toFixed(0)}), point ${pts.indexOf(p)}, state ${g.state}, dist ${r.dist.toFixed(0)}`;
     }
   }
   return null;
@@ -239,12 +285,14 @@ function tagsOk(r, g, stats) {
   const want = g.kids.filter((k) => k.persona && !k.isPlayer).length;
   if (tags.length !== want) return `${tags.length} name tags for ${want} bots`;
   const band = r.tagBand(), chev = r.chevronRect(g);
-  const hudTop = r.padTop * r.h, hudBottom = r.h - r.padBottom * r.h;
+  const hudTop = r.padTop * r.h, hudBottom = r.h - r.padBottom * r.h, hud = hudRects(r.w, r.h, touch);
   for (const t of tags) {
     const at = `${t.name}'s tag at (${t.x.toFixed(0)}, ${t.y.toFixed(0)}), state ${g.state}, dist ${r.dist.toFixed(0)}`;
     const l = t.x - t.w / 2, rt = t.x + t.w / 2, top = t.y - t.h / 2, bot = t.y + t.h / 2;
     if (l < 0 || rt > r.w || top < 0 || bot > r.h) return `${at} is off screen`;
     if (top < hudTop || bot > hudBottom) return `${at} overlaps the HUD (band ${hudTop.toFixed(0)}..${hudBottom.toFixed(0)})`;
+    if (rt > hud.meter.l && l < hud.meter.r && bot > hud.meter.t && top < hud.meter.b) return `${at} overlaps the power meter (top ${hud.meter.t.toFixed(0)})`;
+    if (bot > hud.uiTop) return `${at} reaches below the top of the bottom UI (${hud.uiTop.toFixed(0)})`;
     if (l < band.l - 0.5 || rt > band.r + 0.5 || top < band.t - 0.5 || bot > band.b + 0.5) return `${at} is in the edge-marker strip`;
     for (const u of tags) {
       if (u !== t && Math.abs(t.x - u.x) < (t.w + u.w) / 2 && Math.abs(t.y - u.y) < (t.h + u.h) / 2) return `${at} overlaps ${u.name}'s`;
@@ -289,6 +337,7 @@ function tagsOk(r, g, stats) {
 // 5. Duels on every moon, both orientations: camera sane, every kid in view, name tags.
 for (let li = 0; li < LEVELS.length; li++) {
   for (const [w, h] of [[1280, 720], [390, 844]]) {
+    seed(1000 + li * 10 + (w < h ? 1 : 0));
     const L = LEVELS[li];
     const portrait = w / h < 0.85;
     const g = new Game({ level: li, up: L.up ? L.up(portrait) : Math.PI / 2 });
@@ -339,8 +388,10 @@ for (let li = 0; li < LEVELS.length; li++) {
     if (unshown) { console.log(`FAIL ${L.name} ${w}x${h}: ${unshown}`); fails++; }
     let extra = '';
     if (still) {
-      const span = (still.n || 0) / 60;
-      if (span < 19.9 || still.dp >= 0.5 || still.dr >= 1) { console.log(`FAIL ${L.name} ${w}x${h}: camera moved ${still.dp.toFixed(2)} units / rolled ${still.dr.toFixed(2)} deg over ${span.toFixed(1)} s (need < 0.5 / < 1 over 20 s)`); fails++; }
+      // The window ends with the duel: a duel won before 22.5 s needs only the time it had
+      // (but at least 10 s of it).
+      const span = (still.n || 0) / 60, need = Math.max(10, Math.min(still.to, t) - still.from - 0.1);
+      if (span < need || still.dp >= 0.5 || still.dr >= 1) { console.log(`FAIL ${L.name} ${w}x${h}: camera moved ${still.dp.toFixed(2)} units / rolled ${still.dr.toFixed(2)} deg over ${span.toFixed(1)} s (need < 0.5 / < 1 over ${need.toFixed(1)} s)`); fails++; }
       extra = `, still: ${still.dp.toFixed(2)} units / ${still.dr.toFixed(2)} deg over ${span.toFixed(0)} s`;
     }
     if (w < h) extra += `, edge markers on ${(marked / 60).toFixed(1)} s`;
@@ -348,9 +399,44 @@ for (let li = 0; li < LEVELS.length; li++) {
     check(`${L.name} ${w}x${h}`, r, `  max dist ${maxDist.toFixed(0)}, kids x${r.kidScale(maxDist).toFixed(2)} (${(r.kidTop(3.35, maxDist) * r.pxPerUnit(maxDist)).toFixed(0)} px), planet faded ${pw.seconds.toFixed(1)} s${extra}`);
   }
 }
+// 5b. Aiming in Pebble round 1 (the power meter is up): while you hold a drag preview,
+//     every kid's whole body stays between the score and the meter / touch buttons, and
+//     no tag touches the meter.
+for (const [w, h] of [[1280, 720], [390, 844]]) {
+  seed(3000 + (w < h ? 1 : 0));
+  const L = LEVELS[0];
+  const g = new Game({ level: 0, up: L.up ? L.up(w / h < 0.85) : Math.PI / 2 });
+  const r = cameraRig(w, h, g);
+  const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
+  let t = 0, aimT = 0, bad = null, lastMiss = null, samples = 0;
+  const tagStats = { n: 0, away: 0 };
+  while (t < 20 && g.state !== 'done' && aimT < 6) {
+    for (const b of bots) b.update(1 / 60);
+    g.events.length = 0;
+    const aiming = g.state === 'play' && !g.player.ko;
+    if (aiming) {
+      const f = g.frame(g.player);
+      r.aimPoints = g.preview(g.player, -f.tx * 0.9 + f.ux * 0.4, -f.ty * 0.9 + f.uy * 0.4, 16).points;
+      aimT += 1 / 60;
+    } else r.aimPoints = null;
+    g.update(1 / 60); r.updateCamera(g, 1 / 60); t += 1 / 60;
+    if (aiming && aimT > 1 && Math.abs(aimT % 0.25) < 1 / 60) {
+      samples++;
+      const miss = kidsInView(r, g);
+      if (miss && lastMiss) bad = bad || `kid out of view: ${lastMiss}; then ${miss}`;
+      lastMiss = miss;
+      if (r.wideness() > 0.5) bad = bad || tagsOk(r, g, tagStats);
+    }
+  }
+  if (samples < 10) { console.log(`FAIL aiming Pebble ${w}x${h}: only ${samples} samples while aiming`); fails++; }
+  if (bad) { console.log(`FAIL aiming Pebble ${w}x${h}: ${bad}`); fails++; }
+  const hud = hudRects(w, h, touch);
+  check(`aiming Pebble ${w}x${h}`, r, `  ${samples} samples, tags ${tagStats.n} ok, bottom UI top ${hud.uiTop.toFixed(0)} px, pad ${(r.padBottom * h).toFixed(0)} px`);
+}
 // 6. Reduced motion: no kick or shake reaches the camera, and with the slower camera
 //    every kid still stays in view (Pebble and Double Moon, phone and desktop).
 for (const [li, w, h] of [[0, 390, 844], [3, 390, 844], [3, 1280, 720]]) {
+  seed(2000 + li * 10 + (w < h ? 1 : 0));
   const L = LEVELS[li];
   const g = new Game({ level: li, up: L.up ? L.up(w / h < 0.85) : Math.PI / 2 });
   const r = cameraRig(w, h, g);
