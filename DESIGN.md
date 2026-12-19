@@ -172,6 +172,11 @@ show it a second time after the surprise is spent. The glowing ring gives the
     score; at the end of the duel the last survivors rise too, the camera
     pulls back to show the whole halo for a beat, and the results card says
     "Ring: n snowballs".
+  - Mid-round: a ball that gets 1.15 laps round the system without hitting
+    anyone rises into the halo right away, into that round's own lane, so the
+    ring grows during play. The first lap still comes back at head height (past
+    1 lap so the thrower's own return comes first). A knocked-down ball has to
+    survive another full lap before it rises again.
   - Grace: for 1.5 s after GO, carried-over balls (a knocked-down one, say)
     can't hit anyone.
   - Why a scripted climb, not physics: with every orbit lethal at head height,

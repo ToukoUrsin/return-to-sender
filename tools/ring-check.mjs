@@ -1,5 +1,6 @@
 // The ring builds up over a duel:  node tools/ring-check.mjs [duels per moon]
-// Balls still in orbit when a round ends rise into the halo (a lane above every head) during
+// Balls that get round the system once without hitting anyone rise into the halo (a lane above
+// every head) mid-round; balls still in orbit when a round ends rise during
 // the next round's banner, and each round's survivors stack a little higher.
 //
 // 1. The halo, forced on every moon: every ball in orbit at round end rises; after the banner
@@ -12,7 +13,8 @@
 //    after GO; the halo holds (a ball leaves it only when knocked down, or for the cap).
 //    Round 2 -> round 3 ring sizes and knock-downs are reported.
 //    Reported against the issue's targets (median >= 3 at round 2, >= 5 at round 3, peak >= 6
-//    on 3 moons), not asserted: they need longer rounds than today's bots allow (#23).
+//    on 3 moons), not asserted: too few orbit balls are thrown in round 1 to reach them, even
+//    with survivors rising mid-round (#33); #36 is for getting more orbit balls into play.
 import { Game, RING_GRACE, MAX_RING, KID } from '../src/game.js';
 import { makeParticle, BALL_R } from '../src/physics.js';
 import { Bot } from '../src/bots.js';
@@ -50,7 +52,7 @@ export function duel(level, novice) {
   const g = new Game({ level, up: L.up ? L.up(false) : Math.PI / 2 });
   const brains = g.bots.map((k, i) => new Bot(g, k, g.player, i));
   brains.push(novice ? new Novice(g, g.player) : new Bot(g, g.player, () => g.bots.find((b) => !b.ko), 0));
-  const r = { atStart: {}, peak: 0, earlyHits: 0, atw: 0, t: 0, dirtyStart: false, won: false, haloLost: 0, knocks: 0 };
+  const r = { atStart: {}, peak: 0, earlyHits: 0, atw: 0, t: 0, dirtyStart: false, won: false, haloLost: 0, knocks: 0, mid: 0 };
   let roundT = 0;
   while (g.state !== 'done' && r.t < 400) {
     for (const b of brains) b.update(DT);
@@ -67,6 +69,7 @@ export function duel(level, novice) {
       if (e.type === 'trick' && e.name === 'AROUND THE WORLD') r.atw++;
       if (e.type === 'ballGone' && e.ball.halo && e.why !== 'cap') r.haloLost++;
       if (e.type === 'knockDown') r.knocks++;
+      if (e.type === 'halo' && e.mid) r.mid++;
     }
     g.events.length = 0;
     r.peak = Math.max(r.peak, g.ringCount());
@@ -82,7 +85,7 @@ function moon(li, novice) {
     rs, r2: at(2), r3: at(3), peak: Math.max(...rs.map((r) => r.peak)),
     earlyHits: rs.reduce((a, r) => a + r.earlyHits, 0), dirty: rs.filter((r) => r.dirtyStart).length,
     atw: rs.reduce((a, r) => a + r.atw, 0), haloLost: rs.reduce((a, r) => a + r.haloLost, 0),
-    knocks: rs.reduce((a, r) => a + r.knocks, 0), won: rs.filter((r) => r.won).length,
+    knocks: rs.reduce((a, r) => a + r.knocks, 0), mid: rs.reduce((a, r) => a + r.mid, 0), won: rs.filter((r) => r.won).length,
   };
 }
 
@@ -137,7 +140,7 @@ function haloTest(li) {
 
 function main() {
 for (let li = 0; li < LEVELS.length; li++) haloTest(li);
-let peakMoons = 0, earlyHits = 0, dirty = 0, over = 0, haloLost = 0, knocks = 0;
+let peakMoons = 0, earlyHits = 0, dirty = 0, over = 0, haloLost = 0, knocks = 0, mid = 0;
 const r2all = [], r3all = [], pairs = [];
 for (let li = 0; li < LEVELS.length; li++) {
   const m = moon(li, true), b = moon(li, false);
@@ -145,7 +148,7 @@ for (let li = 0; li < LEVELS.length; li++) {
   for (const r of m.rs) if (r.atStart[3] !== undefined) pairs.push([r.atStart[2], r.atStart[3]]);
   if (m.peak >= 6) peakMoons++;
   over += [m, b].filter((x) => x.peak > MAX_RING).length;
-  haloLost += m.haloLost + b.haloLost; knocks += m.knocks + b.knocks;
+  haloLost += m.haloLost + b.haloLost; knocks += m.knocks + b.knocks; mid += m.mid + b.mid;
   earlyHits += m.earlyHits + b.earlyHits;
   dirty += m.dirty + b.dirty;
   console.log(`${LEVELS[li].name.padEnd(18)} novice: in orbit at round 2 start ${m.r2.join(',') || '-'} (median ${median(m.r2)}), ` +
@@ -155,9 +158,10 @@ for (let li = 0; li < LEVELS.length; li++) {
 }
 const m2 = median(r2all), m3 = median(r3all);
 const held = pairs.filter(([a, b]) => b >= a).length, gain = pairs.reduce((n, [a, b]) => n + b - a, 0) / (pairs.length || 1);
+ok(mid > 0, `balls that got round once rose into the halo mid-round: ${mid}`);
 ok(haloLost === 0, `the halo holds: balls lost from it other than by a knock-down or the cap: ${haloLost} (knock-downs ${knocks})`);
 console.log(`info round 3 started with at least round 2's ring in ${held}/${pairs.length} duels, ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} balls on average`);
-console.log(`info issue targets (need longer rounds, #23): round 2 median ${m2} (target >= 3), round 3 median ${r3all.length ? m3 : '-'} (>= 5), ` +
+console.log(`info issue targets (need more orbit balls in play, #36): round 2 median ${m2} (target >= 3), round 3 median ${r3all.length ? m3 : '-'} (>= 5), ` +
   `peak >= 6 on ${peakMoons} of ${LEVELS.length} moons (>= 3)`);
 ok(over === 0, `ring never above ${MAX_RING}: ${over ? 'over on ' + over : 'ok'}`);
 ok(earlyHits === 0, `hits during the banner, or by a carried-over ball in the first ${RING_GRACE} s after GO: ${earlyHits}`);
