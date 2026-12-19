@@ -79,8 +79,16 @@ html, body {
 #stamp.show.out { animation: fadeout .5s ease forwards; }
 #stamp.small .stamp-main { font-size: clamp(18px, 4.4vmin, 40px); }
 #stamp.small { top: 22%; }
-#stamp.info { color: var(--ink); }
-#stamp.info .stamp-main { border-color: transparent; outline-color: transparent; background: #0b1433b0; border-radius: 1em; font-size: clamp(20px, 4.6vmin, 44px); letter-spacing: .3em; -webkit-mask-image: none; text-shadow: 0 2px 12px #000a; }
+/* Banners (ROUND N, GO!, TIME): a stamp in reverse, white on an opaque navy plate with a
+   double rule and a dark outline on the letters, so they read on pale snow as well as sky. */
+#stamp.info { color: #fff; }
+#stamp.info .stamp-main {
+  border: .09em solid #fff; outline: .07em solid #0b1433; outline-offset: 0; background: #0b1433; border-radius: .22em;
+  font-size: clamp(20px, 4.6vmin, 44px); letter-spacing: .3em; -webkit-mask-image: none;
+  -webkit-text-stroke: .05em #0b1433; paint-order: stroke fill; text-shadow: 0 .06em 0 #0b1433, 0 2px 14px #000c;
+  box-shadow: 0 4px 18px #0009;
+}
+#stamp.info .stamp-sub { text-shadow: 0 0 2px #0b1433, 0 0 2px #0b1433, 0 1px 3px #0b1433, 0 2px 10px #000c; }
 @keyframes slam {
   0% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(2.2); }
   100% { opacity: .95; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(1); }
@@ -151,9 +159,10 @@ body.on-title #touch { display: none !important; }
 #title-ui {
   position: fixed; left: 0; right: 0; bottom: max(28px, env(safe-area-inset-bottom)); z-index: 8;
   display: grid; justify-items: center; gap: 14px; padding: 0 20px; text-align: center;
-  opacity: 0; pointer-events: none; transition: opacity .6s ease;
+  /* Leaving the title it is gone at once (0.15 s fade, then hidden), never left behind the first hint. */
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s ease, visibility 0s linear .15s;
 }
-#title-ui.show { opacity: 1; pointer-events: auto; }
+#title-ui.show { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .6s ease, visibility 0s; }
 #title-ui .newton {
   margin: 0; max-width: 34em; font-size: clamp(13px, 2.2vmin, 17px); line-height: 1.4; opacity: .72;
   font-style: italic; text-shadow: 0 2px 8px #000a;

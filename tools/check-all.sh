@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.." || exit 1
 ok=0
 for f in src/*.js; do node --check "$f" || { echo "FAIL node --check $f"; ok=1; }; done
 echo "node --check src/*.js: done"
-for c in static-check orbit-check intro-check camera-check levels-check run-check trick-check crew-check music-check motion-check aim-check drag-check perf-check ring-check film-check; do
+for c in static-check orbit-check intro-check camera-check levels-check run-check trick-check crew-check music-check motion-check aim-check drag-check perf-check ring-check film-check ui-check; do
   out=$(node tools/$c.mjs 2>&1); rc=$?
   echo "$c: $(echo "$out" | tail -1) (exit $rc)"
   [ $rc -ne 0 ] && { echo "$out" | grep FAIL; ok=1; }

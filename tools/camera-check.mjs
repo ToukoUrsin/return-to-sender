@@ -3,8 +3,11 @@
 // (a 0x0 viewport at boot, a negative first dt), the title, the opening, and duels on
 // every moon in landscape and portrait. Runs the same selfTest() as ?selftest, and checks
 // every kid's whole body stays on screen, between the score and the bottom UI (power meter,
-// touch buttons; as style.css lays them out), tags never on the meter, also while aiming in
-// Pebble round 1. Duels are seeded (Math.random and the bots' aim clock). Also: the title arc
+// touch buttons; as style.css lays them out), and name tags (whenever they show at all) never
+// on the meter, the hint line (always up here, a long one), a kid or each other, and next to
+// their own kid (within TAG_NEAR px, no other kid nearer), also while aiming in Pebble round
+// 1. Duels are seeded (Math.random and the bots' aim clock). The RETURN TO SENDER ring never
+// draws thick across the opening's close-up after the bonk. Also: the title arc
 // sits fully on screen (12 px margin) and hides the moment the title ends; after a missed
 // opening throw the whole moon and the dummy bot are in frame; on a phone every ball in
 // flight is on screen or has an edge marker pointing at it; Spinner's camera holds still.
@@ -31,6 +34,7 @@ const { Renderer } = await imp('src/render.js');
 const { Game } = await imp('src/game.js');
 const { Bot } = await imp('src/bots.js');
 const { LEVELS } = await imp('src/levels.js');
+const { TAG_NEAR } = await imp('src/render.js');
 const { buildPlanet, buildKid, KID_STYLES } = await imp('src/models.js');
 const { KID } = await imp('src/game.js');
 const { MOTION } = await imp('src/motion.js');
@@ -64,7 +68,7 @@ function cameraRig(w, h, game = null) {
   Object.assign(r, {
     camera: new THREE.PerspectiveCamera(32, 1, 1, 3000), roll: Math.PI / 2, focus: new THREE.Vector3(), dist: 60,
     wideHold: 0, lastWideR: 0, camWarned: false, aimPoints: null, kickOff: new THREE.Vector2(), kickVel: new THREE.Vector2(),
-    shake: 0, motion: MOTION.full, scene: new THREE.Scene(), padTop: 0.07, padBottom: 0.04, R: 10, renderer: { setSize() {}, getPixelRatio: () => 1, info: { render: { calls: 1 } } },
+    shake: 0, motion: MOTION.full, scene: new THREE.Scene(), padTop: 0.07, padBottom: 0.04, R: 10, hintW: HINT_W(w), renderer: { setSize() {}, getPixelRatio: () => 1, info: { render: { calls: 1 } } },
   });
   r.bodyGroups = (game ? game.bodies : [{ x: 0, y: 0, r: 10 }]).map((b) => ({ position: new THREE.Vector3(b.x, b.y, 0), userData: { r: b.r } }));
   r.moon = {};
@@ -111,7 +115,29 @@ function hudRects(w, h, isTouch) {
   const meterBottom = h - 18 - (isTouch ? 92 : 4 * vmin), meterW = Math.min(0.46 * w, 360);
   const meter = { l: w / 2 - meterW / 2, r: w / 2 + meterW / 2, t: meterBottom - 10 - 4, b: meterBottom + 4 };
   const uiTop = isTouch ? Math.min(meter.t, h - 18 - 76) : meter.t;
-  return { scoreBottom, meter, uiTop };
+  // The hint line (#hint), HINT_W px wide: its text box (line height ~1.2 em), plus the
+  // 10 px it rises as it shows and the 4 px nudge.
+  const font = Math.min(28, Math.max(17, 3.4 * vmin));
+  const hintBottom = h - 18 - (isTouch ? 120 : 12 * vmin);
+  const hintW = HINT_W(w);
+  const hint = { l: w / 2 - hintW / 2, r: w / 2 + hintW / 2, t: hintBottom - 1.2 * font - 4, b: hintBottom + 10 };
+  return { scoreBottom, meter, uiTop, hint };
+}
+/** The hint line's width in these checks: a long hint ("Drag back from your kid to aim (or hold F)"). */
+const HINT_W = (w) => Math.min(w - 16, 600);
+/** A tag with no free spot next to its kid is left out; at most this share of the time. */
+const MAX_HIDDEN_PCT = 10;
+
+/** A kid's drawn body as a screen box (feet, hat top, the sides of body and head). */
+function kidBox(r, g, k) {
+  const top = r.kidTop(k.ko ? 1.6 : 3.35), s = r.kidScale(), a = g.kidAngle(k);
+  const pts = [0, top].map((hh) => g.kidPoint(k, hh));
+  for (const [hy, hr] of [[KID.bodyY, KID.bodyR], [KID.headY, KID.headR]]) {
+    const c = g.kidPoint(k, r.kidTop(hy));
+    for (const side of [-1, 1]) pts.push({ x: c.x - Math.sin(a) * hr * s * side, y: c.y + Math.cos(a) * hr * s * side });
+  }
+  const sp = pts.map((p) => toScreen(r, p.x, p.y));
+  return { l: Math.min(...sp.map((p) => p.x)), r: Math.max(...sp.map((p) => p.x)), t: Math.min(...sp.map((p) => p.y)), b: Math.max(...sp.map((p) => p.y)) };
 }
 
 /**
@@ -210,17 +236,27 @@ for (const [w, h] of [[1280, 720], [390, 844]]) {
 // 4. The opening with a drag preview, then round 1 (Pebble).
 for (const [w, h] of [[1280, 720], [390, 844]]) {
   const g = new Game({ intro: true }), r = cameraRig(w, h, g);
-  let t = 0, worst = null, thrown = false;
+  let t = 0, worst = null, thrown = false, ringT = null, ringPx = 0, closePx = 0;
   while (t < 14) {
     const f = g.frame(g.player);
     if (!thrown && t > 0.5 && t < 1.5) r.aimPoints = g.preview(g.player, -f.tx, -f.ty, 19.5).points;
     else if (!thrown && t >= 1.5) { r.aimPoints = null; g.throwBall(g.player, -f.tx, -f.ty, 19.5); thrown = true; }
+    if (g.events.some((e) => e.type === 'returnToSender')) ringT = 0;
     g.events.length = 0;
     g.update(1 / 60); r.updateCamera(g, 1 / 60); t += 1 / 60;
     if (Math.abs(t % 1) < 1 / 60) worst = worst || r.selfTest();
+    // The RETURN TO SENDER ring (shown for 4.5 s from the bonk): its glow tube (radius
+    // 0.34) never draws as a thick bar across a close shot. Weight = px thick x opacity.
+    if (ringT !== null && (ringT += 1 / 60) < 4.5) {
+      const px = 0.68 * r.pxPerUnit() * r.ringFade();
+      ringPx = Math.max(ringPx, px);
+      closePx = Math.max(closePx, 0.68 * r.pxPerUnit());
+    }
   }
   if (worst) { console.log(`FAIL opening ${w}x${h}: ${worst}`); fails++; }
-  check(`opening ${w}x${h} (state ${g.state})`, r);
+  if (ringT === null) { console.log(`FAIL opening ${w}x${h}: the opening throw never came back (no ring to check)`); fails++; }
+  if (ringPx > 26) { console.log(`FAIL opening ${w}x${h}: the ring's glow draws ${ringPx.toFixed(0)} px thick (most 26)`); fails++; }
+  check(`opening ${w}x${h} (state ${g.state})`, r, `  ring glow at most ${ringPx.toFixed(0)} px (unfaded it would be ${closePx.toFixed(0)} px)`);
 }
 // 4b. A missed opening throw (too hard, then too soft): from 1 s after the miss until
 //     the next throw, the whole moon and the dummy bot stay in frame.
@@ -282,17 +318,29 @@ function ballsShown(r, g) {
 function tagsOk(r, g, stats) {
   r.syncTags(g);
   const tags = r.nameTags(g);
-  const want = g.kids.filter((k) => k.persona && !k.isPlayer).length;
-  if (tags.length !== want) return `${tags.length} name tags for ${want} bots`;
+  const bots = g.kids.filter((k) => k.persona && !k.isPlayer);
+  stats.hidden = (stats.hidden || 0) + bots.length - tags.length;
+  stats.want = (stats.want || 0) + bots.length;
+  if (tags.some((t) => !bots.includes(t.kid)) || new Set(tags.map((t) => t.kid)).size !== tags.length) return `name tags do not match the bots`;
   const band = r.tagBand(), chev = r.chevronRect(g);
   const hudTop = r.padTop * r.h, hudBottom = r.h - r.padBottom * r.h, hud = hudRects(r.w, r.h, touch);
+  const boxes = g.kids.map((k) => ({ k, ...kidBox(r, g, k) }));
+  const gapTo = (t, b) => Math.max(0, b.l - (t.x + t.w / 2), (t.x - t.w / 2) - b.r, b.t - (t.y + t.h / 2), (t.y - t.h / 2) - b.b);
+  const over = (t, b) => t.x + t.w / 2 > b.l && t.x - t.w / 2 < b.r && t.y + t.h / 2 > b.t && t.y - t.h / 2 < b.b;
   for (const t of tags) {
     const at = `${t.name}'s tag at (${t.x.toFixed(0)}, ${t.y.toFixed(0)}), state ${g.state}, dist ${r.dist.toFixed(0)}`;
     const l = t.x - t.w / 2, rt = t.x + t.w / 2, top = t.y - t.h / 2, bot = t.y + t.h / 2;
     if (l < 0 || rt > r.w || top < 0 || bot > r.h) return `${at} is off screen`;
     if (top < hudTop || bot > hudBottom) return `${at} overlaps the HUD (band ${hudTop.toFixed(0)}..${hudBottom.toFixed(0)})`;
     if (rt > hud.meter.l && l < hud.meter.r && bot > hud.meter.t && top < hud.meter.b) return `${at} overlaps the power meter (top ${hud.meter.t.toFixed(0)})`;
+    if (over(t, hud.hint)) return `${at} overlaps the hint line (${hud.hint.l.toFixed(0)}..${hud.hint.r.toFixed(0)} x ${hud.hint.t.toFixed(0)}..${hud.hint.b.toFixed(0)})`;
     if (bot > hud.uiTop) return `${at} reaches below the top of the bottom UI (${hud.uiTop.toFixed(0)})`;
+    for (const b of boxes) if (over(t, b)) return `${at} overlaps ${b.k.isPlayer ? 'your kid' : `${b.k.name || b.k.persona}`}`;
+    // Next to its own kid: within TAG_NEAR px, and no other kid nearer.
+    const own = gapTo(t, boxes.find((b) => b.k === t.kid));
+    if (own > TAG_NEAR + 1) return `${at} is ${own.toFixed(0)} px from its kid (most ${TAG_NEAR})`;
+    const other = boxes.find((b) => b.k !== t.kid && gapTo(t, b) < own);
+    if (other) return `${at} sits nearer ${other.k.isPlayer ? 'your kid' : other.k.persona} (${gapTo(t, other).toFixed(0)} px) than its own (${own.toFixed(0)} px)`;
     if (l < band.l - 0.5 || rt > band.r + 0.5 || top < band.t - 0.5 || bot > band.b + 0.5) return `${at} is in the edge-marker strip`;
     for (const u of tags) {
       if (u !== t && Math.abs(t.x - u.x) < (t.w + u.w) / 2 && Math.abs(t.y - u.y) < (t.h + u.h) / 2) return `${at} overlaps ${u.name}'s`;
@@ -375,7 +423,7 @@ for (let li = 0; li < LEVELS.length; li++) {
         maxDist = Math.max(maxDist, r.dist);
       }
       // Name tags, every 0.25 s of a wide shot during the duel.
-      if (Math.abs(t % 0.25) < 1 / 60 && t > 1.5 && ['card', 'roundStart', 'play'].includes(g.state) && r.wideness() > 0.5) {
+      if (Math.abs(t % 0.25) < 1 / 60 && t > 1.5 && ['card', 'roundStart', 'play'].includes(g.state) && r.wideness() > 0.01) {
         tagBad = tagBad || tagsOk(r, g, tagStats);
       }
     }
@@ -395,7 +443,9 @@ for (let li = 0; li < LEVELS.length; li++) {
       extra = `, still: ${still.dp.toFixed(2)} units / ${still.dr.toFixed(2)} deg over ${span.toFixed(0)} s`;
     }
     if (w < h) extra += `, edge markers on ${(marked / 60).toFixed(1)} s`;
-    extra += `, tags ${tagStats.n} ok (${Math.round((100 * tagStats.away) / Math.max(1, tagStats.n))}% away from the moon)`;
+    const hidPct = (100 * (tagStats.hidden || 0)) / Math.max(1, tagStats.want);
+    if (hidPct > MAX_HIDDEN_PCT) { console.log(`FAIL ${L.name} ${w}x${h}: ${hidPct.toFixed(0)}% of name tags left out (no free spot; most ${MAX_HIDDEN_PCT}%)`); fails++; }
+    extra += `, tags ${tagStats.n} ok (${Math.round((100 * tagStats.away) / Math.max(1, tagStats.n))}% away from the moon, ${hidPct.toFixed(0)}% left out)`;
     check(`${L.name} ${w}x${h}`, r, `  max dist ${maxDist.toFixed(0)}, kids x${r.kidScale(maxDist).toFixed(2)} (${(r.kidTop(3.35, maxDist) * r.pxPerUnit(maxDist)).toFixed(0)} px), planet faded ${pw.seconds.toFixed(1)} s${extra}`);
   }
 }
@@ -425,7 +475,7 @@ for (const [w, h] of [[1280, 720], [390, 844]]) {
       const miss = kidsInView(r, g);
       if (miss && lastMiss) bad = bad || `kid out of view: ${lastMiss}; then ${miss}`;
       lastMiss = miss;
-      if (r.wideness() > 0.5) bad = bad || tagsOk(r, g, tagStats);
+      if (r.wideness() > 0.01) bad = bad || tagsOk(r, g, tagStats);
     }
   }
   if (samples < 10) { console.log(`FAIL aiming Pebble ${w}x${h}: only ${samples} samples while aiming`); fails++; }

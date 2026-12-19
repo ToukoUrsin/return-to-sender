@@ -76,7 +76,8 @@ class FakeGL {
 }
 
 
-const SECS = Number(process.argv[2] || 20);
+const SECS = Number(process.argv.slice(2).find((a) => /^[\d.]+$/.test(a)) || 20);
+const TOP = process.argv.includes('--top');     // also list the biggest allocators per moon
 let bad = 0;
 const must = (c, m) => { if (!c) { console.log(`FAIL ${m}`); bad++; } };
 
@@ -142,14 +143,22 @@ for (const [w, h, label] of [[1280, 720, 'desktop'], [390, 844, 'phone']]) {
     let aR = 0, aG = 0;
     if (sampling) {
       const { profile } = await post('HeapProfiler.stopSampling');
+      const top = new Map();     // --top: the biggest allocators, by function
       const walk = (n, inRender, inFake) => {
         const fr = n.callFrame, file = path.basename(fr.url);
         const fake = inFake || (fr.functionName === 'render' && fr.url.endsWith('perf-check.mjs'));
         const rend = inRender || (fr.functionName === 'frame' && file === 'render.js');
-        if (!fake && n.selfSize) { if (rend) aR += n.selfSize; else if (fr.url) aG += n.selfSize; }
+        if (!fake && n.selfSize) {
+          if (rend) aR += n.selfSize; else if (fr.url) aG += n.selfSize;
+          const key = `${fr.functionName || '(anon)'} ${file}:${fr.lineNumber + 1}`;
+          top.set(key, (top.get(key) || 0) + n.selfSize);
+        }
         for (const c of n.children) walk(c, rend, fake);
       };
       walk(profile.head, false, false);
+      if (TOP) {
+        for (const [k, v] of [...top].sort((a, b) => b[1] - a[1]).slice(0, 12)) console.log(`    ${(v / frames / 1024).toFixed(1).padStart(6)} KB/frame  ${k}`);
+      }
       aR /= frames; aG /= frames;
     }
     cpu.sort((a, b) => a - b);

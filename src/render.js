@@ -26,7 +26,11 @@ const MAX_WIDE_R = 24;          // never frame more than this radius
 const KID_TOP = 3.35;           // top of a kid's hat above their feet, at scale 1
 const KID_PIVOT = 1.2;          // kids grow about this height (chest), so the drawn head stays on its hitbox
 const KID_MAX = 1.5;            // the most a kid is scaled up, in the widest shots
+export const FLIP_MIN = 0.45;   // a turning kid is never drawn narrower than this
+export const SQUASH = { sx: [0.85, 1.2], sy: [0.6, 1.15] };   // pose scale limits
 export const TAG_H = 20;        // name tag height, screen px
+export const TAG_NEAR = 3 * TAG_H;   // a name tag sits at most this far (px) from its own kid
+const TAG_CLEAR = 6;            // ...and at least this much (px) nearer it than any other kid
 /** A name tag's width in screen px (buildTag draws into the same box). */
 export const tagWidth = (name) => Math.round(30 + 7.6 * name.length);
 /**
@@ -37,6 +41,25 @@ export const tagWidth = (name) => Math.round(30 + 7.6 * name.length);
 export function bottomUI(w, h, touch) {
   const meterTop = 18 + (touch ? 92 : 0.04 * Math.min(w, h)) + 10 + 4;
   return touch ? Math.max(meterTop, 18 + 76) : meterTop;
+}
+
+/**
+ * The hint line's box in screen px, from style.css (#hint: bottom 18 px + 12vmin, or
+ * 18 + 120 px on touch; font clamp(17px, 3.4vmin, 28px); it rises 10 px as it shows and
+ * nudges 4 px up), for a line textW px wide, centred. Null when there is no hint.
+ */
+export function hintBox(w, h, touch, textW) {
+  if (!(textW > 0)) return null;
+  const vmin = Math.min(w, h) / 100;
+  const bottom = h - 18 - (touch ? 120 : 12 * vmin);
+  const font = Math.min(28, Math.max(17, 3.4 * vmin));
+  return { x: w / 2, y: bottom - font * 0.65 + 3, hw: textW / 2 + 8, hh: font * 0.65 + 9 };
+}
+
+/** A kid's contact shadow by height above the snow: fades in off the ground, out up high. */
+export function shadowOpacity(alt) {
+  if (!(alt > 0.02)) return 0;
+  return 0.42 * Math.min(1, alt / 0.15) / (1 + 0.5 * alt);
 }
 
 /** 0 below a, 1 above b, smooth in between. */
@@ -619,86 +642,98 @@ export class Renderer {
     return { x: c.x, y: c.y, hw: 18, hh: 21 };
   }
 
+  /** The hint line's box in screen px (hintBox), or null while no hint shows. */
+  hintRect() { return hintBox(this.w, this.h, this.touch, this.hintW); }
+
   /**
    * The bots' name tags laid out in screen px: [{ kid, name, glyph, color, x, y, w, h }],
-   * (x, y) the centre. Each starts just past its kid on the side away from the moon (above
-   * a kid standing on top, below one upside down at the bottom), then the tags are nudged
-   * apart, off your chevron and off every kid, and kept inside tagBand(). Pure: reads the
-   * camera, writes nothing. Shown only in wide shots (syncTags fades them with wideness()).
+   * (x, y) the centre. Each tag takes the free spot next to its own kid nearest the
+   * preferred one (just past the kid on the side away from the moon: above a kid standing
+   * on top, below one upside down), tried in rings round the kid. Free means: inside
+   * tagBand(), clear of every kid, your chevron, the hint line and the tags placed before
+   * it, within TAG_NEAR px of its own kid and no nearer any other kid. A tag with no free
+   * spot is left out (never drawn over something). Shown only in wide shots (syncTags
+   * fades them with wideness()). Reads the camera; remembers each tag's last spot so a
+   * tag doesn't flip between two equally good sides.
    */
   nameTags(game) {
     const out = [];
     if (!game.kids || !this.w) return out;
     this.camera.updateMatrixWorld();
-    const s = this.kidScale(), half = 0.75 * s * this.pxPerUnit();   // half a kid's width, px
-    const kids = [];
+    // Runs every frame: no per-candidate allocations (the perf budget counts them).
+    const s = this.kidScale(), v = (this.tmpS ||= new THREE.Vector3());
+    const kids = [], bots = [];
+    let x0, x1, y0, y1;
+    const at = (x, y) => {      // grow the box by a world point's screen position
+      v.set(x, y, 0).project(this.camera);
+      const sx = (v.x + 1) / 2 * this.w, sy = (1 - v.y) / 2 * this.h;
+      x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+    };
     for (const k of game.kids) {
+      // The drawn body's screen box: feet, hat, the sides of body and head (+2 px).
+      x0 = y0 = Infinity; x1 = y1 = -Infinity;
       const f = this.toScreen(game.feetPos(k).x, game.feetPos(k).y);
       const tp = game.kidPoint(k, this.kidTop(k.ko ? 1.6 : KID_TOP));
       const t = this.toScreen(tp.x, tp.y);
-      kids.push({ x: (f.x + t.x) / 2, y: (f.y + t.y) / 2, hw: Math.abs(f.x - t.x) / 2 + half, hh: Math.abs(f.y - t.y) / 2 + half });
+      at(game.feetPos(k).x, game.feetPos(k).y); at(tp.x, tp.y);
+      const a = game.kidAngle(k), sa = Math.sin(a), ca = Math.cos(a);
+      const cb = game.kidPoint(k, this.kidTop(KID.bodyY)), rb = KID.bodyR * s;
+      at(cb.x - sa * rb, cb.y + ca * rb); at(cb.x + sa * rb, cb.y - ca * rb);
+      const ch = game.kidPoint(k, this.kidTop(KID.headY)), rh = KID.headR * s;
+      at(ch.x - sa * rh, ch.y + ca * rh); at(ch.x + sa * rh, ch.y - ca * rh);
+      const box = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, hw: (x1 - x0) / 2 + 2, hh: (y1 - y0) / 2 + 2 };
+      kids.push(box);
       const crew = CREW[k.persona];
       if (k.isPlayer || !crew) continue;
       let dx = t.x - f.x, dy = t.y - f.y;
       const len = Math.hypot(dx, dy);
       if (len > 1e-6) { dx /= len; dy /= len; } else { dx = 0; dy = -1; }
-      const w = tagWidth(crew.name), h = TAG_H;
-      const ext = Math.abs(dx) * w / 2 + Math.abs(dy) * h / 2 + 5;
-      out.push({ kid: k, name: crew.name, glyph: crew.glyph, color: crew.trail, x: t.x + dx * ext, y: t.y + dy * ext, w, h });
+      const tag = { kid: k, name: crew.name, glyph: crew.glyph, color: crew.trail, x: 0, y: 0, w: tagWidth(crew.name), h: TAG_H };
+      bots.push({ box, top: t, dx, dy, tag });
     }
     const band = this.tagBand();
-    const chev = this.chevronRect(game);
-    const boxes = chev ? [chev, ...kids] : kids;
-    const clamp = (a) => {
-      a.x = Math.min(band.r - a.w / 2, Math.max(band.l + a.w / 2, a.x));
-      a.y = Math.min(band.b - a.h / 2, Math.max(band.t + a.h / 2, a.y));
-    };
-    // Push a out of a box (hw, hh half sizes) along the shorter way; `share` of the move.
-    const push = (a, bx, by, bhw, bhh, share) => {
-      const ox = a.w / 2 + bhw + 2 - Math.abs(a.x - bx), oy = a.h / 2 + bhh + 2 - Math.abs(a.y - by);
-      if (ox <= 0 || oy <= 0) return 0;
-      if (ox < oy) a.x += (a.x >= bx ? 1 : -1) * ox * share;
-      else a.y += (a.y >= by ? 1 : -1) * oy * share;
-      return 1;
-    };
-    out.forEach(clamp);
-    for (let it = 0; it < 16; it++) {
-      let moved = 0;
-      // Obstacles first (the chevron must win; kids are best effort), then each other.
-      for (const a of out) for (const b of boxes) moved += push(a, b.x, b.y, b.hw, b.hh, 1);
-      for (let i = 0; i < out.length; i++) {
-        for (let j = i + 1; j < out.length; j++) {
-          const a = out[i], b = out[j];
-          const ax = a.x, ay = a.y;
-          if (push(a, b.x, b.y, b.w / 2, b.h / 2, 0.5)) { moved++; b.x -= a.x - ax; b.y -= a.y - ay; }
+    const walls = kids.slice();
+    const chev = this.chevronRect(game), hint = this.hintRect();
+    if (chev) walls.push(chev);
+    if (hint) walls.push(hint);
+    const prev = (this.tagPrev ||= new Map());
+    const SLIDE = [0, -0.5, 0.5, -1, 1];
+    for (const { box, top, dx, dy, tag } of bots) {
+      const hw = tag.w / 2, hh = tag.h / 2;
+      // Gap from a tag centred at (x, y) to box b (0 when touching), and whether they overlap (2 px margin).
+      const gap = (x, y, b) => Math.max(0, Math.abs(x - b.x) - hw - b.hw, Math.abs(y - b.y) - hh - b.hh);
+      const hits = (x, y, b) => Math.abs(x - b.x) < hw + b.hw + 2 && Math.abs(y - b.y) < hh + b.hh + 2;
+      const ext = Math.abs(dx) * hw + Math.abs(dy) * hh + 5;
+      const px = top.x + dx * ext, py = top.y + dy * ext;
+      const last = prev.get(tag.kid.persona), lx = last ? last.x : 0, ly = last ? last.y : 0;
+      let found = false, bx = 0, by = 0, bestC = Infinity;
+      // Candidate 0: the preferred spot; then 4 rings round the kid, each 5 slides x 4 sides.
+      for (let i = 0; i < 81; i++) {
+        let x = px, y = py;
+        if (i > 0) {
+          const j = i - 1, ring = Math.floor(j / 20), f = SLIDE[Math.floor((j % 20) / 4)], side = j % 4;
+          const g = 4 + ring * (hh + 3);
+          if (side < 2) { x = box.x + f * (box.hw + hw); y = box.y + (side ? 1 : -1) * (box.hh + hh + g); }
+          else { x = box.x + (side === 3 ? 1 : -1) * (box.hw + hw + g); y = box.y + f * (box.hh + hh); }
         }
+        x = Math.min(band.r - hw, Math.max(band.l + hw, x));
+        y = Math.min(band.b - hh, Math.max(band.t + hh, y));
+        const own = gap(x, y, box);
+        if (own > TAG_NEAR) continue;
+        let clear = true;
+        for (let n = 0; n < walls.length && clear; n++) if (hits(x, y, walls[n])) clear = false;
+        // Next to its own kid: clearly nearer it than any other kid.
+        for (let n = 0; n < kids.length && clear; n++) if (kids[n] !== box && gap(x, y, kids[n]) < own + TAG_CLEAR) clear = false;
+        if (!clear) continue;
+        const ex = x - px, ey = y - py, qx = x - lx, qy = y - ly;
+        const c = Math.sqrt(ex * ex + ey * ey) + (last ? 0.6 * Math.sqrt(qx * qx + qy * qy) : 0);
+        if (c < bestC) { bestC = c; bx = x; by = y; found = true; }
       }
-      if (chev) for (const a of out) push(a, chev.x, chev.y, chev.hw, chev.hh, 1);
-      out.forEach(clamp);
-      if (!moved) break;
-    }
-    // Pinned against the band's edge, a tag can end up back on the chevron (or a pair can
-    // stay stuck): move it to the nearest free spot around the chevron or its own spot.
-    const hits = (a, b, bhw, bhh) => Math.abs(a.x - b.x) < a.w / 2 + bhw && Math.abs(a.y - b.y) < a.h / 2 + bhh;
-    const clash = (a) => (chev && hits(a, chev, chev.hw, chev.hh)) || out.some((b) => b !== a && hits(a, b, b.w / 2, b.h / 2));
-    for (const a of out) {
-      if (!clash(a)) continue;
-      const cands = [];
-      for (const o of chev ? [chev, a] : [a]) {
-        const ow = o === chev ? chev.hw : 0, oh = o === chev ? chev.hh : 0;
-        for (let k = 1; k <= 3; k++) {
-          const sx = (ow + a.w / 2 + 3) * (o === chev ? 1 : k * 0.5), sy = (oh + a.h / 2 + 3) * (o === chev ? 1 : k);
-          cands.push([o.x, o.y - sy * k], [o.x, o.y + sy * k], [o.x - sx * k, o.y], [o.x + sx * k, o.y]);
-        }
-      }
-      let best = null, bestD = Infinity;
-      const x0 = a.x, y0 = a.y;
-      for (const [x, y] of cands) {
-        a.x = x; a.y = y; clamp(a);
-        const d = Math.hypot(a.x - x0, a.y - y0);
-        if (!clash(a) && d < bestD) { best = [a.x, a.y]; bestD = d; }
-      }
-      [a.x, a.y] = best || [x0, y0];
+      if (!found) { prev.delete(tag.kid.persona); continue; }
+      tag.x = bx; tag.y = by;
+      if (last) { last.x = bx; last.y = by; } else prev.set(tag.kid.persona, { x: bx, y: by });
+      walls.push({ x: bx, y: by, hw, hh });     // later tags keep off this one
+      out.push(tag);
     }
     return out;
   }
@@ -1102,6 +1137,7 @@ export class Renderer {
     }
     this.w = w; this.h = h;
     const touch = document.body.classList.contains('touch');
+    this.touch = touch;
     // Keep the action clear of the score at the top and the bottom UI (the power meter,
     // and on touch the buttons) with a 10 px gap.
     this.padTop = Math.min(0.12, 60 / h);
@@ -1313,6 +1349,7 @@ export class Renderer {
     // Kids from a previous moon (or the title) leave with it.
     for (const [id, m] of this.kidMeshes) {
       if (game.kids.some((k) => k.id === id)) continue;
+      if (m.userData.shadow) this.scene.remove(m.userData.shadow);
       this.scene.remove(m);
       this.kidMeshes.delete(id);
     }
@@ -1331,11 +1368,14 @@ export class Renderer {
       const feet = game.feetPos(k);
       const a = feet.a;
       this.placeKid(m, feet, this.kidScale());
+      this.syncShadow(game, k, m);
       const ease = (rate) => 1 - Math.exp(-dt * rate);
 
-      // Facing: flip like a paper cut-out.
+      // Facing: flip like a paper cut-out, but snap through the edge-on middle (never a
+      // paper-thin needle in a still).
       const face = k.facing > 0 ? -1 : 1;
-      mirror.scale.x += (face - mirror.scale.x) * ease(20);
+      u.flip = (u.flip ?? face) + (face - (u.flip ?? face)) * ease(20);
+      mirror.scale.x = (u.flip >= 0 ? 1 : -1) * Math.max(FLIP_MIN, Math.abs(u.flip));
       const back = face;   // sign of rotation.z that leans backwards
 
       const grounded = k.alt <= 0.001;
@@ -1420,6 +1460,9 @@ export class Renderer {
         stars.visible = false;
       }
 
+      // Squash and stretch stay cartoon-sized however they stack (a duck landing, a KO).
+      sx = Math.min(SQUASH.sx[1], Math.max(SQUASH.sx[0], sx));
+      sy = Math.min(SQUASH.sy[1], Math.max(SQUASH.sy[0], sy));
       pose.scale.x += (sx - pose.scale.x) * ease(22);
       pose.scale.y += (sy - pose.scale.y) * ease(22);
       pose.scale.z = pose.scale.x;
@@ -1448,6 +1491,41 @@ export class Renderer {
       }
     }
   }
+
+  /**
+   * A soft dark contact shadow on the snow under a kid in the air, so a hop reads as a hop
+   * (not a kid hanging in space): stretched along the surface, smaller and fainter the
+   * higher they are, gone on the ground. The moon is a ball seen side-on (a shadow lying on
+   * it would be edge-on), so this is a screen-facing smudge at the ground point, drawn
+   * without depth so the ball's bulge doesn't hide it. Returns its opacity.
+   */
+  syncShadow(game, k, m) {
+    let sh = m.userData.shadow;
+    if (!sh) {
+      this.shadowGeo ||= new THREE.PlaneGeometry(1, 1);
+      sh = new THREE.Mesh(this.shadowGeo, new THREE.MeshBasicMaterial({ map: this.soft, color: 0x0b1433, transparent: true, opacity: 0, depthWrite: false, depthTest: false }));
+      sh.renderOrder = 1;
+      m.userData.shadow = sh;
+      this.scene.add(sh);
+    }
+    const op = k.ko ? 0 : shadowOpacity(k.alt);
+    sh.visible = op > 0.01;
+    if (!sh.visible) return 0;
+    const a = game.kidAngle(k), s = this.kidScale() / (1 + 0.35 * k.alt);
+    const g = game.kidPoint(k, -k.alt - 0.2 * s);             // on the snow, clear of the boots
+    sh.position.set(g.x, g.y, 0.05);
+    sh.rotation.set(0, 0, a + Math.PI / 2);
+    sh.scale.set(1.9 * s, 0.5 * s, 1);
+    sh.material.opacity = op;
+    return op;
+  }
+
+  /**
+   * The RETURN TO SENDER ring fades out in close shots: its glow is world-sized, so near the
+   * lens (the opening's close-up after the bonk) it would be thick bars across the frame.
+   * 1 in whole-moon shots (~20 px per unit), 0 from 60 px per unit.
+   */
+  ringFade(dist = this.dist) { return smooth(60, 35, this.pxPerUnit(dist)); }
 
   // ------------------------------------------------------------------ balls
 
@@ -1963,7 +2041,7 @@ export class Renderer {
       this.ring.children[0].geometry.setDrawRange(0, n);
       this.ring.children[1].geometry.setDrawRange(0, n);
       const pulse = 0.75 + 0.25 * Math.sin(u * 6);
-      const fade = Math.min(1, Math.max(0, 4.5 - u));
+      const fade = Math.min(1, Math.max(0, 4.5 - u)) * this.ringFade();
       this.ring.children[0].material.opacity = pulse * fade;
       this.ring.children[1].material.opacity = 0.35 * pulse * fade;
       if (u > 4.5) this.clearRing();

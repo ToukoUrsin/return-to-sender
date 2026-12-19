@@ -125,11 +125,11 @@ export class Bot {
     for (const [id, d] of this.decided) {
       d.t -= dt;
       if (d.t < -1) { this.decided.delete(id); continue; }
-      if (d.act === 'jump' && d.t <= (d.early ? 0.45 : 0.2) && d.t > -0.2) act = 'jump';
+      if (d.act === 'jump' && d.t <= (d.early ? 0.45 : 0.2) && d.t > -0.2) act = d.early ? 'hop' : 'jump';
       if (d.act === 'duck' && d.t <= 0.18 && d.t > -0.25) act = act || 'duck';
       if (d.act === 'walk' && d.t > -0.2) { c.move = d.dir; }
     }
-    if (act === 'jump' && k.alt <= 0) c.jump = true;
+    if ((act === 'jump' || act === 'hop') && k.alt <= 0) { c.jump = true; c.hop = act === 'hop'; }   // Pip's far-too-early panic: a short low flinch
     if (act === 'duck') c.duck = true;
     if (act || c.move) { k.windup = 0; return; }
 
@@ -142,7 +142,7 @@ export class Bot {
       const near = g.balls.some((b) => !b.ghost && !b.title && !b.halo && b.owner !== k && !this.decided.has(b.id) &&
         (b.x - h.x) ** 2 + (b.y - h.y) ** 2 < 49);
       if (near && this.hopT <= 0 && k.alt <= 0 && Math.random() < pl.hop * dt * 4) {
-        c.jump = true;
+        c.jump = true; c.hop = true;      // short and low: a flinch, not a jump
         this.hopT = 0.6;
         g.emit('panic', { kid: k });
       }
@@ -166,7 +166,7 @@ export class Bot {
     if (this.throwT > pre) c.move = this.walkDir;
     else if (!this.primed) {
       this.primed = true;
-      if (k.alt <= 0 && Math.random() < pl.preJump) c.jump = true;
+      if (k.alt <= 0 && Math.random() < pl.preJump) { c.jump = true; c.hop = true; }
     }
     k.windup = this.throwT < wind ? Math.min(1, (wind - this.throwT) / (0.8 * wind)) : 0;
 
