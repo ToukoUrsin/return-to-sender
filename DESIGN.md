@@ -119,10 +119,24 @@ on a 720 px-high desktop, on every moon. The keyboard power uses the same curve.
   behave physically (matters on the spinning moon).
 - A dotted preview: white = lands, ice blue = orbits, red = escapes.
   - Intro: the whole flight, one full lap.
-  - Rounds: only the first 0.4 s. You know the colour (= the outcome), not
-    where it lands. It stays a fight instead of line-matching.
-- The power meter appears while dragging and always shows the orbit band (the
-  "goes all the way round" zone) for the current angle, on every moon.
+  - **Change (#42, round-2 judges: "aiming feels like luck", 0 hits from 8
+    throws on the hard moons):** rounds used to show only the first 0.4 s.
+    Now Pebble and Big Slow show the whole path (to the landing, the escape
+    or one lap), fading along its length; Spinner, Double Moon and the
+    Mountain show the first 60% of a lap. Still a fight there, but you can
+    see where it's going.
+  - The preview flies against every kid, carried round by the moon's spin
+    (no walking or jumps: what you can see). When it meets an opponent, that
+    kid gets a target ring in your colour and the dots stop there; when it
+    comes back at your own head, a small amber warning sign shows by your kid.
+  - Escaping throws keep their red dots bold to the end.
+  - A novice who wiggles the drag until the ring lights (tools/novice.mjs,
+    `ring: true`) hits at least once in every duel on every moon
+    (tools/aim-check.mjs): ~4-6 hits per 10 throws, against 1-2 without it.
+- The power meter appears while dragging and always shows an orbit band (the
+  "goes all the way round" zone), on every moon: the current angle's, or,
+  where that angle has none (too steep, or blocked), the flat throw's,
+  dashed.
 - **No silent releases** (playtest 1: 5 drags, 3 throws). A release up to
   0.4 s early (the 0.35 s cooldown, the ROUND banner before GO!) is held and
   thrown as soon as it can be; at 8–10 fps that cooldown is only 3 frames.

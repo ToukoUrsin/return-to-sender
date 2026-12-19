@@ -4,10 +4,16 @@
 //    hints with the arrow keys only ("harder" = hold ↑, "softer" = hold ↓, "flatter" =
 //    swing back towards flat), let go. Starting from bad aims too.
 // 3. The keyboard reaches every throw a drag can (direction and speed).
-import { Game } from '../src/game.js';
+// 4. Keyboard power and drags share the throw curve.
+// 5. The preview (#42): how far it shows, the target ring, the self warning, the meter band.
+// 6. A novice aiming with the target ring hits at least once per duel on every moon.
+//    (AIM_DUELS=n sets the duels per moon, default 6.)
+import { Game, FULL_PREVIEW, PART_LAP } from '../src/game.js';
 import { LEVELS } from '../src/levels.js';
+import { Bot } from '../src/bots.js';
+import { Novice } from './novice.mjs';
 import { KeyAim, aimToWorld } from '../src/aim.js';
-import { throwFor, dragFrac, fullDrag, BAND_U } from '../src/throwcurve.js';
+import { throwFor, dragFrac, fullDrag, BAND_U, meterBandFor } from '../src/throwcurve.js';
 
 let bad = 0;
 const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) bad++; };
@@ -110,6 +116,135 @@ for (const [i, L] of LEVELS.entries()) {
   }
   const first = new KeyAim().power;
   ok(same && first > BAND_U[0] && first < BAND_U[1], `${L.name}: keyboard power and drag share the throw curve; first aim ${first} is in the band ${BAND_U.join('..')}`);
+}
+
+// 5. The preview (#42). Its window: whole paths on Pebble and Big Slow (to the landing, the
+//    escape or one lap), the first PART_LAP of a lap elsewhere. A throw aimed straight at a
+//    kid rings that kid and the dots stop there; a full lap comes back at your own head.
+for (const [i, L] of LEVELS.entries()) {
+  const g = new Game({ level: i, up: L.up ? L.up(false) : Math.PI / 2 });
+  g.state = 'play';
+  const k = g.player, f = g.frame(k), full = FULL_PREVIEW.has(L.id);
+  ok(g.previewWindow() === (full ? 1 : PART_LAP), `${L.name}: preview shows ${full ? 'the whole path' : `${PART_LAP * 100}% of a lap`}`);
+  // Flat throws both ways across the orbit band: how far each preview gets.
+  let longest = 0, ends = new Set();
+  for (const side of [-1, 1]) {
+    for (let u = 0.3; u <= 0.8; u += 0.05) {
+      const th = throwFor(g, k, f.tx * side, f.ty * side, u);
+      const pv = g.preview(k, th.dx, th.dy, th.speed);
+      ends.add(pv.end);
+      if (pv.end !== 'hit' && pv.end !== 'land') longest = Math.max(longest, pv.points.length / 2);
+      if (pv.points.length / 2 > 380) longest = Infinity;
+    }
+  }
+  ok(longest <= 380, `${L.name}: previews stay within the dot pool (${longest} dots at most; ends: ${[...ends].join(', ')})`);
+  // A throw at a kid: find one by search, then the preview must ring that kid and stop.
+  let found = null;
+  for (let a = -10; a <= 60 && !found; a += 2) {
+    for (const side of [-1, 1]) {
+      for (let u = 0.05; u <= 1 && !found; u += 0.025) {
+        const r = a * Math.PI / 180;
+        const dx = f.tx * side * Math.cos(r) + f.ux * Math.sin(r), dy = f.ty * side * Math.cos(r) + f.uy * Math.sin(r);
+        const th = throwFor(g, k, dx, dy, u);
+        const pv = g.preview(k, th.dx, th.dy, th.speed);
+        if (pv.hit && !pv.hit.self) found = { pv, th };
+      }
+    }
+  }
+  ok(!!found, `${L.name}: some throw from the spawn rings an opponent in the preview`);
+  if (found) {
+    const { pv, th } = found, n = pv.points.length;
+    const lx = pv.points[n - 2], ly = pv.points[n - 1];
+    ok(pv.end === 'hit' && lx === pv.hit.x && ly === pv.hit.y, `${L.name}: the dots stop where the ball meets ${pv.hit.kid.name} (t ${pv.hit.t.toFixed(2)} s)`);
+    // ...and the real throw does hit that kid, when nobody moves (no brains: kids stand).
+    const g2 = new Game({ level: i, up: L.up ? L.up(false) : Math.PI / 2 });
+    g2.state = 'play';
+    for (const b of g2.kids) b.locked = false;
+    const target = g2.kids[g.kids.indexOf(pv.hit.kid)];
+    g2.throwBall(g2.player, th.dx, th.dy, th.speed);
+    let who = null;
+    for (let t = 0; t < 8 && !who; t += 1 / 60) {
+      g2.update(1 / 60);
+      for (const e of g2.events) if (e.type === 'hit') who = e.kid;
+      g2.events.length = 0;
+    }
+    ok(who === target, `${L.name}: thrown for real, the ball hits the ringed kid (${who ? who.name : 'nobody'})`);
+  }
+}
+// The opening on Pebble: a flat throw in the band comes all the way back at you.
+{
+  const g = new Game({ level: 0 });
+  g.state = 'play';
+  for (const b of g.bots) b.ghost = true;
+  const k = g.player, f = g.frame(k);
+  const th = throwFor(g, k, f.tx, f.ty, 0.5);
+  const pv = g.preview(k, th.dx, th.dy, th.speed);
+  ok(pv.hit && pv.hit.self, `Pebble: with nobody else up, a lap in the band warns of your own head (${pv.end}, ${pv.hit?.t.toFixed(2)} s)`);
+}
+// The meter always has a band, on every moon and in every direction.
+for (const [i, L] of LEVELS.entries()) {
+  const g = new Game({ level: i, up: L.up ? L.up(false) : Math.PI / 2 });
+  g.state = 'play';
+  const k = g.player, f = g.frame(k);
+  let missing = 0, refs = 0;
+  for (let a = -20; a <= 200; a += 10) {
+    const r = a * Math.PI / 180;
+    const th = throwFor(g, k, f.tx * Math.cos(r) + f.ux * Math.sin(r), f.ty * Math.cos(r) + f.uy * Math.sin(r), 0.5);
+    const mb = meterBandFor(g, k, th);
+    if (!mb.band || !(mb.band[1] > mb.band[0])) missing++;
+    if (mb.ref) refs++;
+  }
+  ok(missing === 0, `${L.name}: the meter shows an orbit band in every direction (${refs} of 23 the flat throw's, dashed)`);
+}
+
+// 6. A novice who aims with the ring (tools/novice.mjs, ring: true) lands at least one hit
+//    in every duel on every moon, against the usual bots. Seeded like bot-check, so it
+//    doesn't flake; the plain novice is reported alongside for comparison.
+{
+  const realNow = performance.now.bind(performance);
+  let st = 0, fakeT = 0;
+  const seed = (n) => { st = (n * 2654435761) >>> 0; };
+  Math.random = () => {
+    st = (st + 0x6d2b79f5) >>> 0;
+    let t = st;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  Object.defineProperty(globalThis, 'performance', { value: { now: () => (fakeT += 0.04) }, configurable: true, writable: true });
+  const DUELS = Number(process.env.AIM_DUELS || 6);
+  const duel = (li, ring) => {
+    const L = LEVELS[li];
+    const g = new Game({ level: li, up: L.up ? L.up(false) : Math.PI / 2 });
+    const brains = g.bots.map((k, j) => new Bot(g, k, g.player, j));
+    const nov = new Novice(g, g.player, () => g.bots.find((b) => !b.ko), { ring });
+    brains.push(nov);
+    let t = 0, hits = 0, throws = 0, ringed = 0;
+    while (g.state !== 'done' && t < 400) {
+      for (const b of brains) b.update(1 / 60);
+      g.update(1 / 60); t += 1 / 60;
+      for (const e of g.events) {
+        if (e.type === 'hit' && e.ball.owner.isPlayer && !e.kid.isPlayer) hits++;
+        if (e.type === 'throw' && e.kid.isPlayer) throws++;
+        if (e.type === 'round') { ringed += nov.ringed; for (const b of brains) b.reset(); }
+      }
+      g.events.length = 0;
+    }
+    return { hits, throws, ringed: ringed + nov.ringed };
+  };
+  for (const [li, L] of LEVELS.entries()) {
+    const r = { ring: [], plain: [] };
+    for (let d = 0; d < DUELS; d++) {
+      seed(4200 + li * 100 + d); r.ring.push(duel(li, true));
+      seed(4200 + li * 100 + d); r.plain.push(duel(li, false));
+    }
+    const sum = (a, key) => a.reduce((s, x) => s + x[key], 0);
+    const per10 = (a) => (sum(a, 'hits') / Math.max(1, sum(a, 'throws')) * 10).toFixed(1);
+    const least = Math.min(...r.ring.map((x) => x.hits));
+    ok(least >= 1, `${L.name}: a novice aiming with the ring hits at least once in every duel (${r.ring.map((x) => x.hits).join(' ')}; ` +
+      `${per10(r.ring)} per 10 throws, ${sum(r.ring, 'ringed')}/${sum(r.ring, 'throws')} let go on a ring; without the ring ${per10(r.plain)} per 10, hits ${r.plain.map((x) => x.hits).join(' ')})`);
+  }
+  Object.defineProperty(globalThis, 'performance', { value: { now: realNow }, configurable: true, writable: true });
 }
 
 console.log(bad ? `FAIL: ${bad}` : 'aim checks ok');

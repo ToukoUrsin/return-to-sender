@@ -38,7 +38,7 @@ globalThis.window = { innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1 };
 
 const THREE = await imp('vendor/three/three.module.js');
 const { Renderer } = await imp('src/render.js');
-const { Game } = await imp('src/game.js');
+const { Game, FULL_PREVIEW: FULL } = await imp('src/game.js');
 const { Bot } = await imp('src/bots.js');
 const { LEVELS } = await imp('src/levels.js');
 
@@ -191,6 +191,61 @@ for (const [w, h, label] of [[1280, 720, 'desktop'], [390, 844, 'phone']]) {
       `${name}: fade shader code injected exactly once after three moons`);
   }
 }
-console.log(`budget: cpu avg <= ${BUDGET.cpuAvg} ms, p95 <= ${BUDGET.cpuP95} ms, draws <= ${BUDGET.drawsMax}, alloc/frame <= ${BUDGET.allocTotal / 1024} KB`);
+// The aiming marks (#42), on every moon at both sizes: a throw the preview says hits an
+// opponent rings that kid on screen (round its middle, at least 64 px across); one coming
+// back at you puts the warning sign by your kid, on screen; letting go clears both.
+{
+  const { throwFor } = await imp('src/throwcurve.js');
+  const must = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) bad++; };
+  for (const [w, h, label] of [[1280, 720, 'desktop'], [390, 844, 'phone']]) {
+    window.innerWidth = w; window.innerHeight = h; touch = w < h;
+    const r = new Renderer({}, { gl: new FakeGL() });
+    for (const [li, L] of LEVELS.entries()) {
+      const g = new Game({ level: li, up: L.up ? L.up(w < h) : Math.PI / 2 });
+      r.setLevel(L, g);
+      g.state = 'play';
+      const k = g.player, f = g.frame(k);
+      const find = (want) => {
+        for (let a = -10; a <= 70; a += 2) for (const side of [-1, 1]) for (let u = 0.05; u <= 1; u += 0.025) {
+          const q = a * Math.PI / 180;
+          const th = throwFor(g, k, f.tx * side * Math.cos(q) + f.ux * Math.sin(q), f.ty * side * Math.cos(q) + f.uy * Math.sin(q), u);
+          const pv = g.preview(k, th.dx, th.dy, th.speed);
+          if (pv.hit && want(pv.hit)) return { pv, th };
+        }
+        return null;
+      };
+      const show = (pv, th) => {
+        r.setPreview(pv.points, pv.outcome, { dir: { x: th.dx, y: th.dy }, power: 0.5 });
+        r.setAimTarget(pv.hit);
+        r.aimPoints = pv.points;
+        for (let i = 0; i < 90; i++) r.frame(g, 1 / 60, i / 60);   // let the camera settle on the aim
+      };
+      const onScreen = (s, m = 0) => s.x > m && s.x < r.w - m && s.y > m && s.y < r.h - m;
+      const hit = find((x) => !x.self);
+      if (hit) {
+        show(hit.pv, hit.th);
+        const ring = r.targetRing, c = r.toScreen(ring.position.x, ring.position.y);
+        const kid = hit.pv.hit.kid, mid = r.toScreen(...Object.values(g.kidPoint(kid, 1.6)));
+        const edge = r.toScreen(ring.position.x + ring.scale.x, ring.position.y);
+        const px = 2 * Math.hypot(edge.x - c.x, edge.y - c.y);
+        must(ring.visible && !r.warnMark.visible && Math.hypot(c.x - mid.x, c.y - mid.y) < px / 2 && px >= 63 && onScreen(c),
+          `${label} ${L.name}: the ring sits on ${kid.name} (${ring.visible ? `${px.toFixed(0)} px, ${Math.hypot(c.x - mid.x, c.y - mid.y).toFixed(0)} px off centre` : 'hidden'})`);
+      } else must(false, `${label} ${L.name}: no throw from the spawn rings an opponent`);
+      // Your own head: everyone else out of the way.
+      for (const b of g.bots) b.ghost = true;
+      const back = find((x) => x.self);
+      if (back) {
+        show(back.pv, back.th);
+        const s = r.toScreen(r.warnMark.position.x, r.warnMark.position.y), me = r.toScreen(...Object.values(g.headPos(k)));
+        must(r.warnMark.visible && !r.targetRing.visible && onScreen(s, 8) && Math.hypot(s.x - me.x, s.y - me.y) < 120,
+          `${label} ${L.name}: a throw coming back at you shows the warning by your kid (${r.warnMark.visible ? `${Math.hypot(s.x - me.x, s.y - me.y).toFixed(0)} px from your head` : 'hidden'})`);
+      } else if (FULL.has(L.id)) must(false, `${label} ${L.name}: no throw comes back at you inside the preview`);
+      r.hidePreview();
+      r.frame(g, 1 / 60, 2);
+      must(!r.targetRing.visible && !r.warnMark.visible, `${label} ${L.name}: letting go clears the marks`);
+    }
+  }
+}
+console.log(`budget: cpu avg <=${BUDGET.cpuAvg} ms, p95 <= ${BUDGET.cpuP95} ms, draws <= ${BUDGET.drawsMax}, alloc/frame <= ${BUDGET.allocTotal / 1024} KB`);
 console.log(bad ? `FAIL: ${bad}` : 'perf checks ok');
 process.exit(bad ? 1 : 0);

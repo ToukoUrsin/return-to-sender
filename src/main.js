@@ -17,7 +17,7 @@ import { tuneFor } from './music.js';
 import { PerfMeter, perfLine } from './perf.js';
 import { MotionSetting } from './motion.js';
 import { KeyAim, AIM_KEYS, aimToWorld } from './aim.js';
-import { dragFrac, throwFor, curveFrac, orbitBandFor, whyNot, ReleaseQueue } from './throwcurve.js';
+import { dragFrac, throwFor, curveFrac, meterBandFor, whyNot, ReleaseQueue } from './throwcurve.js';
 
 const params = new URLSearchParams(location.search);
 // ?film=S1..S10: the trailer's shots (film.js). Film mode owns the page: the game below
@@ -325,12 +325,9 @@ function frame(now) {
     const t = keyThrow || dragToThrow(drag.dx, drag.dy, drag.len);
     const pv = game.preview(p, t.dx, t.dy, t.speed);
     renderer.setPreview(pv.points, pv.outcome, { fadeTail: game.state !== 'intro', dir: { x: t.dx, y: t.dy }, power: t.frac });
-    // The orbit band for this direction on the meter, on every moon. Simulated on Double
-    // Moon and the Mountain, so there only near flat (where the orbits are).
-    const steep = Math.abs(t.dx * f.ux + t.dy * f.uy) > 0.5;
-    const vb = game.keplerian || !steep ? orbitBandFor(game, p, t.dx, t.dy, { scripted: game.state === 'intro' }) : null;
-    const band = vb ? vb.map((v) => curveFrac(v, t.curve)) : null;
-    ui.meter(true, curveFrac(pv.speed, t.curve), band, pv.outcome, !!whyNot(game, p));
+    renderer.setAimTarget(pv.hit);
+    const mb = meterBandFor(game, p, t);
+    ui.meter(true, curveFrac(pv.speed, t.curve), mb.band, pv.outcome, !!whyNot(game, p), mb.ref);
     p.windup = t.frac;
     renderer.aimPoints = pv.points;
     // Turn to face the throw.
