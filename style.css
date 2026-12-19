@@ -222,3 +222,28 @@ body.on-title #touch { display: none !important; }
 }
 #bubble.show { animation: bubbleIn .22s cubic-bezier(.3, 1.7, .5, 1) forwards; }
 @keyframes bubbleIn { to { opacity: 1; transform: translate(-50%, calc(-100% - 12px)) scale(1); } }
+
+/* Reduced motion toggle, left of mute. Wave = full motion; flat line = reduced. */
+#motion {
+  position: fixed; z-index: 10; top: max(10px, env(safe-area-inset-top)); right: calc(max(10px, env(safe-area-inset-right)) + 48px);
+  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; opacity: .55; transition: opacity .2s;
+}
+#motion:hover { opacity: .9; }
+#motion svg { width: 24px; height: 24px; }
+#motion .flat { display: none; }
+body.reduced-motion #motion .flat { display: inline; }
+body.reduced-motion #motion .wave { display: none; }
+
+/* Reduced motion: no slams, bounces, nudges or breathing; things fade instead. */
+body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::after { animation-iteration-count: 1 !important; }
+body.reduced-motion #hint.show, body.reduced-motion #title-ui .go, body.reduced-motion .splash-moon { animation: none !important; }
+/* The splash shows before any script runs: follow the system setting directly. */
+@media (prefers-reduced-motion: reduce) { .splash-moon { animation: none; } }
+body.reduced-motion #stamp.show { animation: calmIn .35s ease forwards; }
+body.reduced-motion #stamp.show.out { animation: fadeout .5s ease forwards; }
+body.reduced-motion #namecard.show { animation: calmInCard .35s ease forwards; }
+body.reduced-motion #namecard.show.out { animation: ncOut .5s ease forwards; }
+body.reduced-motion #bubble.show { animation: calmInBubble .25s ease forwards; }
+@keyframes calmIn { from { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(1); } to { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(1); } }
+@keyframes calmInCard { from { opacity: 0; transform: translate(-50%, -50%) rotate(-4deg) scale(1); } to { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg) scale(1); } }
+@keyframes calmInBubble { from { opacity: 0; transform: translate(-50%, calc(-100% - 12px)) scale(1); } to { opacity: 1; transform: translate(-50%, calc(-100% - 12px)) scale(1); } }
