@@ -17,6 +17,13 @@ const MAX_SPLATS = 40;
 const MAX_PRINTS = 50;
 const KEY_DIR = new THREE.Vector3(-0.75, 0.45, 0.5).normalize();   // low warm sun, from the sun sprite's side
 const MAX_WIDE_R = 24;          // never frame more than this radius
+const KID_TOP = 3.35;           // top of a kid's hat above their feet, at scale 1
+
+/** 0 below a, 1 above b, smooth in between. */
+function smooth(a, b, x) {
+  const u = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return u * u * (3 - 2 * u);
+}
 
 function discTexture(soft = false) {
   const c = document.createElement('canvas');
@@ -123,6 +130,7 @@ export class Renderer {
     this.buildLights();
     this.buildSky();
     this.buildPools();
+    this.buildMarker();
 
     this.kidMeshes = new Map();
     this.ballMeshes = new Map();
@@ -179,6 +187,79 @@ export class Renderer {
     this.planet = buildPlanet();
     this.planetFade = 1;
     this.scene.add(this.planet);
+  }
+
+  /** Kids are drawn up to 35% bigger as the camera pulls out (looks only; hitboxes stay). */
+  kidScale(dist = this.dist) { return 1 + 0.35 * smooth(50, 90, dist); }
+
+  /** 0 in close shots, 1 when the camera is wide: drives the "that's you" chevron. */
+  wideness(dist = this.dist) { return smooth(62, 85, dist); }
+
+  /** Screen pixels per world unit on the play plane. */
+  pxPerUnit(dist = this.dist) {
+    return (this.h || 1) / (2 * dist * Math.tan((this.camera.fov * Math.PI) / 360));
+  }
+
+  /**
+   * The chevron over your kid, in world units: gap above the head and its size.
+   * Constant on screen (a gap of 6 px, 20 px wide), so it reads the same at every zoom.
+   */
+  markerSize(dist = this.dist) {
+    const u = 1 / this.pxPerUnit(dist);
+    return { gap: 6 * u, size: 20 * u };
+  }
+
+  buildMarker() {
+    // A soft red chevron pointing down at your kid (local -y points at the kid).
+    const sh = new THREE.Shape();
+    sh.moveTo(-0.5, 0.35); sh.lineTo(0, -0.25); sh.lineTo(0.5, 0.35);
+    sh.lineTo(0.5, 0.05); sh.lineTo(0, -0.55); sh.lineTo(-0.5, 0.05); sh.closePath();
+    const geo = new THREE.ShapeGeometry(sh);
+    geo.translate(0, 0.1, 0);
+    const marker = new THREE.Group();
+    const fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xff6f6f, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
+    const edge = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x3a0d18, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
+    edge.scale.setScalar(1.28);
+    edge.position.y = 0.02;
+    edge.renderOrder = 20; fill.renderOrder = 21;
+    marker.add(edge, fill);
+    marker.visible = false;
+    this.marker = marker;
+    this.scene.add(marker);
+  }
+
+  /**
+   * Where the chevron goes: straight up the screen from whichever end of your kid is
+   * highest on screen (the hat, or the feet when they're upside down at the bottom).
+   * Screen-up keeps it out of the side margins that set the zoom on a phone.
+   */
+  markerPos(game, roll = this.roll, bob = 0) {
+    const p = game.player;
+    const feet = game.feetPos(p);
+    const ux = Math.cos(roll), uy = Math.sin(roll);
+    const tall = (p.ko ? 1.6 : KID_TOP) * this.kidScale();
+    const hx = feet.x + Math.cos(feet.a) * tall, hy = feet.y + Math.sin(feet.a) * tall;
+    const [bx, by] = hx * ux + hy * uy >= feet.x * ux + feet.y * uy ? [hx, hy] : [feet.x, feet.y];
+    const { gap, size } = this.markerSize();
+    const off = gap + size * (0.5 + bob);
+    return { x: bx + ux * off, y: by + uy * off, top: off + size * 0.6, bx, by, size, rot: roll - Math.PI / 2 };
+  }
+
+  /** Places the chevron over the player's kid; fades with the camera's wideness. */
+  syncMarker(game, t) {
+    const mk = this.marker;
+    if (!mk) return;
+    const p = game.player;
+    const show = p && game.state !== 'title' && !(game.state === 'intro' && game.intro?.slowmo);
+    const op = show ? this.wideness() * 0.92 : 0;
+    mk.visible = op > 0.01;
+    if (!mk.visible) return;
+    const m = this.markerPos(game, this.roll, 0.12 * Math.sin(t * 4));
+    mk.position.set(m.x, m.y, 3);
+    mk.rotation.z = m.rot;
+    mk.scale.setScalar(m.size);
+    mk.children[1].material.opacity = op;
+    mk.children[0].material.opacity = op * 0.55;
   }
 
   buildPools() {
@@ -692,6 +773,7 @@ export class Renderer {
       const a = feet.a;
       m.position.set(feet.x, feet.y, 0);
       m.rotation.z = a - Math.PI / 2;
+      m.scale.setScalar(this.kidScale());
       const ease = (rate) => 1 - Math.exp(-dt * rate);
 
       // Facing: flip like a paper cut-out.
@@ -1060,14 +1142,20 @@ export class Renderer {
       add(feet.x - ps * 6, feet.y + pc * 6);
       add(feet.x + ps * 6, feet.y - pc * 6);
       if (!close) {
-        // Every moon in full, with a kid-height margin, so no kid is ever off-screen.
+        // Every moon in full, with a kid-height margin (kids grow when wide), so no kid
+        // is ever off-screen. Your chevron is framed as one extra point.
+        const kidM = KID_TOP * this.kidScale() + 0.55;
         for (const body of game.bodies) {
-          const m = body.r + 3.9;
+          const m = body.r + kidM;
           for (let i = 0; i < 16; i++) { const q = (i / 16) * Math.PI * 2; add(body.x + Math.cos(q) * m, body.y + Math.sin(q) * m); }
           if (body.peak) {
-            const pa2 = body.peak.angle + body.rot, pr = body.r + body.peak.h + 3.9;
+            const pa2 = body.peak.angle + body.rot, pr = body.r + body.peak.h + kidM;
             add(body.x + Math.cos(pa2) * pr, body.y + Math.sin(pa2) * pr);
           }
+        }
+        if (this.wideness() > 0) {
+          const m = this.markerPos(game, rollTarget, 0.12);    // at the top of its bob
+          add(m.bx + ux * m.top, m.by + uy * m.top);
         }
       }
       // Wide: anything flying or being aimed (capped on portrait so kids stay readable).
@@ -1172,6 +1260,7 @@ export class Renderer {
     this.updateCamera(game, dt);
     this.placePlanet(game, dt);
     this.syncKids(game, dt, t);
+    this.syncMarker(game, t);
     this.syncBalls(game);
     this.syncPuffs(dt);
     this.syncDecor(dt, t);
