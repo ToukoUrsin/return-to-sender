@@ -180,6 +180,19 @@ Detected from each ball's swept angle around the primary:
 - **Double Return:** your own ball hits you after ≥ 2 laps.
 - **Moon Bank** (Double Moon): a hit after the ball passed close to the other moon.
 
+Each trick is an event: a postal stamp in its own ink with a short line
+under it (Around the World blue, "ONE FULL LAP" / "2 LAPS"; Moon Bank gold,
+"OFF THE OTHER MOON"; Return to Sender red, "YOUR OWN BALL" / "THEIR OWN
+BALL"; Double Return violet, "TWICE AROUND. TWICE."), and a sting made in
+code (a run up the scale; a ping-pong; a sad slide down; the slide twice).
+No extra pause beyond the 80 ms hit-stop. One stamp at a time: stamps have a
+priority (trick > round result > info), and a lower one waits until the
+higher one has gone, so "ROUND 2" never cuts off a trick.
+
+The results card counts Around the World and (on Double Moon) Moon Bank
+hits, bots returned to sender, and Double Returns you took; the finish
+card totals them.
+
 ## Moons (levels)
 
 Each moon opens with a name card (2.8 s). While it shows, the kids stand
