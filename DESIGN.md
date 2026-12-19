@@ -1,0 +1,208 @@
+# Return to Sender — design
+
+Winter GenJam 2026, theme "snowball". Solo, five days, browser.
+
+## Pitch
+
+A snowball fight on an ice moon so small that every throw goes into orbit.
+Miss, and your own snowball comes all the way round and hits you in the back
+of the head.
+
+Inspiration: Newton's cannonball (*A Treatise of the System of the World*,
+1728). Fire a ball from a mountain fast enough and it falls around the Earth
+forever. Our cannonball is a snowball and our Earth is a moon you can walk
+round in ten seconds.
+
+## The one fact the game is built on
+
+With a single moon, every bound throw that doesn't hit the ground is a closed
+ellipse, and a closed ellipse goes back through the point it started from.
+So **every orbiting snowball comes back to the exact spot it was thrown from,
+at head height, once per lap**. If you're still standing there, it hits you.
+No scripting needed: it's Kepler.
+
+Two consequences shape the play:
+
+- **Only flat throws orbit.** The release point is 1.25 units above a radius-10
+  surface, so the orbit's lowest point must stay within that 1.25. On Pebble a
+  throw more than ~15° above horizontal always comes down (checked numerically,
+  see `tools/orbit-check.mjs`). That gives two weapons: the **lob** (direct hit,
+  lands) and the **flat fast throw** (orbits, comes back, threatens everyone
+  including you).
+- **Your orbits come back at head height.** So ducking is the natural
+  counter to orbit traffic and jumping is the counter to low direct throws.
+  I added a duck (S / ↓); it costs one key and makes the ring readable as a
+  hazard you can actually play against.
+
+## View
+
+- Gameplay is 2D in the moon's equatorial plane (z = 0), rendered in 3D with
+  three.js. The camera looks straight down the moon's axis, so every orbit is
+  a true circle or ellipse on screen and the kids stand on the rim, in
+  silhouette against space.
+- **Change: the camera rolls to keep your kid at the top of the screen.**
+  With a fixed camera, walking to the bottom of the moon flips left/right and
+  puts you upside down. Rolling keeps "left is left" and "up is up" for the
+  player, and the ball coming "over the horizon behind you" always arrives
+  from the same screen side it left on. The bot ends up upside down at the
+  bottom, which is fine and a bit funny.
+- Framing: 15.5 world units must fit the smaller screen half-dimension, so the
+  moon (radius 10) and low orbits fit in portrait on a phone and in landscape
+  on a monitor. The view centre sits 1.5 units towards the player for sky
+  above them.
+
+## Numbers (moon 1, "Pebble")
+
+| quantity | value | why |
+|---|---|---|
+| moon radius R | 10 | kids are 1.7 tall, so the moon reads as tiny (kid ≈ 1/6 of radius) |
+| release height | 1.25 | head centre; throws start at the head so returns hit the head |
+| lap time at release height | **4.0 s** | short enough that a missed throw returns before you've forgotten it |
+| GM | 4π²·11.25³ / 4² ≈ **3513** | derived from the lap time |
+| surface gravity | ≈ 35 u/s² | snappy jumps |
+| circular speed v_c | ≈ 17.7 u/s | |
+| escape speed | ≈ 25.0 u/s | √2 · v_c |
+| throw speed range | 4.4 – 28.3 u/s (0.25 – 1.6 v_c) | linear in drag length; full power past escape so "too hard" exists |
+| orbit band (flat throw) | ≈ 17.2 – 22.9 u/s ≈ power 54–77% | wide enough to hit by feel; checked by `orbitBand()` |
+| escape cut-off | 60 units | balls with apoapsis beyond this are gone (preview shows red) |
+| walk | 5.5 u/s (moon lap ≈ 11 s) | |
+| jump | 10.5 u/s up, 1.7× gravity falling | apex ≈ 1.6, airtime ≈ 0.55 s |
+| ball radius | 0.22, shrinks 0.03/s after 2 laps | the ring thins out instead of growing forever; also cap of 32 balls |
+| throw cooldown | 0.35 s (player) | |
+| physics step | 1/240 s, velocity Verlet | energy drift 1e-14 over 50 laps |
+
+Drag length → power: full power at 30% of the smaller screen dimension, so a
+thumb on a phone and a mouse on a monitor feel the same.
+
+## Physics
+
+- Point-mass gravity a = −Σ GM·r/|r|³ over a list of fixed bodies (one for
+  now; the list is ready for the double moon).
+- Velocity Verlet at 240 Hz with an accumulator; slow motion scales simulated
+  time, never the step size, so slow-mo can't change outcomes.
+- `src/physics.js` and `src/game.js` have no DOM and no three.js, so the
+  whole game, including the scripted opening and bot rounds, runs under node.
+- For a single body the throw outcome (land / orbit / escape) is computed
+  analytically from the orbital elements, which is exact and cheap enough to
+  draw the orbit band on the power meter. The preview dots use the same
+  integrator as the game.
+
+## Throwing
+
+- Slingshot: press, drag back, release. Direction is opposite the drag, power
+  is drag length.
+- **Change: the drag can start anywhere on the screen, not on the kid.** On a
+  phone the kid is a few millimetres tall and under your thumb; on desktop it
+  saves aiming twice.
+- The kid inherits its own walking/jumping velocity, so throws on the run
+  behave physically (matters on the spinning moon).
+- A dotted preview: white = lands, ice blue = orbits, red = escapes.
+  - Intro: the whole flight, one full lap.
+  - Rounds: only the first 0.4 s. You know the colour (= the outcome), not
+    where it lands. It stays a fight instead of line-matching.
+- The power meter appears while dragging; in the intro, after a miss, it also
+  shows the orbit band for the current angle.
+
+## Scripted opening ("the joke always lands")
+
+1. The player kid on top, one bot on the far side. Hint: **Drag back and let go**.
+   The intro bot is a dummy: balls pass through it and it ducks when one comes close.
+2. Throw:
+   - **Lands:** hint "A bit harder, and flatter". Power meter starts showing the orbit band.
+   - **Escapes:** hint "A bit softer".
+   - After two misses, training wheels: the throw is quietly clamped to within
+     6° of horizontal and into the middle of the orbit band.
+   - **Orbits:** the player kid is frozen in place (controls off, so you can't
+     accidentally dodge). The bot ducks. Long lazy ellipses are fast-forwarded
+     (up to 3×) through the far side so it never takes more than a few seconds.
+3. At 86% of the lap, time eases to 0.2× and the camera pushes in on the
+   player's head. The ball comes over the horizon behind them. Bonk.
+4. The lap is drawn as a glowing ring, the postal stamp **RETURN TO SENDER**
+   slams onto the screen, then round 1 starts.
+
+**Change: live slow motion instead of an after-the-fact replay.** The player
+watches the real ball come back in slow motion as it happens; a replay would
+show it a second time after the surprise is spent. The glowing ring gives the
+"look what happened" beat afterwards.
+
+## Rounds
+
+- Under 60 s each, one hit knocks a kid out and ends the round. Score at the
+  top as two coloured dots. Time-out: no point.
+- Balls are cleared between rounds; the orbit ring is a hazard you build
+  during a round.
+- Bot difficulty rises per round (0.25 → 1.0).
+
+## Bots
+
+- **Aim:** simulate candidate throws (both directions, a fan of angles and
+  speeds) with the real integrator and pick the one that comes closest to the
+  target's predicted head position, penalising flight time. 30% of throws are
+  "show-off" shots: flat, long flights (Around the World attempts).
+  Aiming is a generator that runs ~2.5 ms per frame over a few frames (it
+  reads as a wind-up) so phones don't hitch.
+- **Error** by difficulty: Gaussian noise on angle (≈7.5° → 1.5°) and speed.
+- **Dodge:** every 50 ms each ball is simulated 0.75 s ahead; if it would hit
+  the bot, the bot decides once whether it noticed (more likely at higher
+  difficulty). Then: walk away if there's time, duck if it's high, jump if it's low.
+- **Self-hits:** easy bots don't consider their own returns when aiming, and
+  notice their own returning balls less often (they come from behind). In
+  headless bot-vs-bot rounds about one in four rounds ends in a bot
+  returning to sender. Funny, and it teaches the rule.
+
+## Trick shots
+
+Detected from each ball's swept angle around the primary:
+
+- **Around the World:** hit someone else after ≥ 1 full lap.
+- **Return to Sender:** your own ball hits you (round goes to the other side).
+- **Double Return:** your own ball hits you after ≥ 2 laps.
+- **Moon Bank** (moon 4): a hit after a close pass of the second moon. *Planned.*
+
+## Moons (levels)
+
+1. **Pebble** — R 10, 4 s lap. *Built.*
+2. **Big and Slow** — larger radius, ~7 s lap; lobs travel far, orbits are lazy.
+3. **Spinning** — the surface turns under you. An orbit returns to its
+   inertial release point, but you have been carried away, so it hits
+   whoever is standing there now. Throwing with or against the spin changes
+   the speed you need.
+4. **Double Moon** — two bodies; figure-eight orbits; preview uses the
+   integrator (no analytic band). Moon Bank trick.
+5. **Newton's Mountain** — a tall peak (an extra surface bump in the hitbox
+   and the mesh); throw from the top like the 1728 diagram.
+
+## Controls
+
+- Mouse: drag anywhere to throw. A/D or ←/→ walk, W/Space/↑ jump, S/↓ duck.
+- Touch: drag anywhere to throw; on-screen ◀ ▶ bottom-left, jump bottom-right.
+  Multi-touch: walk with one thumb while aiming with the other.
+
+## Look
+
+- Cozy, clean, low-poly: flat-shaded icosphere moon with soft icy colour
+  patches, kids in bright parkas (player red, bot blue) with fur hoods and pom
+  hats, turned three-quarters to the camera.
+- Light: hemisphere fill, warm key from the distant sun, a cool rim light from
+  behind and a pink one below, so silhouettes on the rim glow.
+- Starfield and a soft sun sprite; faint additive trails on balls (ice blue
+  for orbiting ones); snow lumps left on the rim where balls land; puffs on
+  splats, hits and ball-ball collisions; a postal-stamp style for big moments.
+- Text kept to: one hint line, the score, a small timer, stamps.
+
+## Sound (all WebAudio, no files)
+
+Throw whoosh (swept band-passed noise), splat (low-passed noise + thump),
+bonk (falling triangle + click), puff, jump blip, a whistle with Doppler for
+the nearest ball (fake speed of sound so the pitch drop is audible), stamp
+chord, and a small loop: I–vi–IV–V pads, pentatonic bells, sleigh-bell ticks,
+through a soft echo. Mute button top-right, remembered in localStorage.
+
+## Tech
+
+- Static site: `index.html`, `style.css`, ES modules in `src/`, three.js r187
+  vendored in `vendor/three/` (MIT). No build step, no server code.
+- A CSS-only splash shows instantly while three.js loads.
+- `?skip` skips the intro. `window.__rts` exposes the game for debugging.
+- Node checks: `node tools/orbit-check.mjs`, `node tools/intro-check.mjs`,
+  `node tools/bot-check.mjs`.
