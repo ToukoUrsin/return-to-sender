@@ -67,15 +67,24 @@ function planetWatch() {
   };
 }
 
-/** Every kid's feet and hat inside the view, and inside the band between the HUD pads. */
+/** Every kid's feet and hat (and your chevron) inside the view, and inside the band between the HUD pads. */
 function kidsInView(r, g) {
   r.camera.updateMatrixWorld();
   for (const k of g.kids) {
-    for (const h of [0, 3.3]) {
-      const p = g.kidPoint(k, h);
+    // Feet, the top of the (scaled-up when wide) hat, and the top of your chevron.
+    const top = 3.35 * r.kidScale();
+    const pts = [0, top].map((h) => g.kidPoint(k, h));
+    if (k.isPlayer && r.wideness() > 0.01) {
+      const m = r.markerPos(g, r.roll, 0.12);
+      pts.push({ x: m.bx + Math.cos(r.roll) * m.top, y: m.by + Math.sin(r.roll) * m.top });
+    }
+    for (const p of pts) {
       const v = new THREE.Vector3(p.x, p.y, 0).project(r.camera);
-      const top = 1 - 2 * r.padTop, bottom = -1 + 2 * r.padBottom;
-      if (Math.abs(v.x) > 1 || v.y > top || v.y < bottom) return `${k.name} on moon ${k.bi + 1} at ndc (${v.x.toFixed(2)}, ${v.y.toFixed(2)})`;
+      // Mid-jump a hat may brush the score's band (framing every hop would make the
+      // camera pump); it must still be on screen.
+      const air = k.alt > 0.05 && pts.indexOf(p) > 0;
+      const top = air ? 1 : 1 - 2 * r.padTop, bottom = air ? -1 : -1 + 2 * r.padBottom;
+      if (Math.abs(v.x) > 1 || v.y > top || v.y < bottom) return `${k.name} on moon ${k.bi + 1} at ndc (${v.x.toFixed(2)}, ${v.y.toFixed(2)}), point ${pts.indexOf(p)}, alt ${k.alt.toFixed(2)}, state ${g.state}, dist ${r.dist.toFixed(0)}`;
     }
   }
   return null;
@@ -141,7 +150,7 @@ for (let li = 0; li < LEVELS.length; li++) {
     const r = cameraRig(w, h, g);
     const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
     bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
-    let t = 0, worst = null, offscreen = null, maxDist = 0;
+    let t = 0, worst = null, offscreen = null, maxDist = 0, lastMiss = null;
     const pw = planetWatch();
     while (t < 40 && g.state !== 'done') {
       for (const b of bots) b.update(1 / 60);
@@ -150,14 +159,18 @@ for (let li = 0; li < LEVELS.length; li++) {
       g.update(1 / 60); r.updateCamera(g, 1 / 60); pw.step(r, g); t += 1 / 60;
       if (Math.abs(t % 0.5) < 1 / 60 && t > 1.5) {
         worst = worst || r.selfTest();
-        if (['card', 'roundStart', 'play'].includes(g.state)) offscreen = offscreen || kidsInView(r, g);
+        // The camera eases (and a kid can hop off the summit), so allow a moment:
+        // out of view on two samples in a row (0.5 s apart) fails.
+        const miss = ['card', 'roundStart', 'play'].includes(g.state) ? kidsInView(r, g) : null;
+        if (miss && lastMiss) offscreen = offscreen || `${lastMiss}; then ${miss}`;
+        lastMiss = miss;
         maxDist = Math.max(maxDist, r.dist);
       }
     }
     if (worst) { console.log(`FAIL ${L.name} ${w}x${h}: ${worst}`); fails++; }
     if (offscreen) { console.log(`FAIL ${L.name} ${w}x${h}: kid out of view: ${offscreen}`); fails++; }
     if (pw.bad) { console.log(`FAIL ${L.name} ${w}x${h}: ${pw.bad}`); fails++; }
-    check(`${L.name} ${w}x${h}`, r, `  max dist ${maxDist.toFixed(0)}, planet faded ${pw.seconds.toFixed(1)} s`);
+    check(`${L.name} ${w}x${h}`, r, `  max dist ${maxDist.toFixed(0)}, kids x${r.kidScale(maxDist).toFixed(2)} (${(3.35 * r.kidScale(maxDist) * r.pxPerUnit(maxDist)).toFixed(0)} px), planet faded ${pw.seconds.toFixed(1)} s`);
   }
 }
 // 6. The guard itself: force a NaN target and make sure the camera keeps its last good state.
