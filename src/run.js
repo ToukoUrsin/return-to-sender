@@ -173,7 +173,8 @@ export class Run {
     g.update(dt);
     for (const e of g.events) {
       if (e.type === 'round') for (const b of this.bots) b.reset();
-      if (e.type === 'returnToSender' && e.intro) { this.introDone = true; this.save(INTRO_KEY, true); }
+      // The opening is done with its joke, or when it gave up waiting for one (#58).
+      if ((e.type === 'returnToSender' && e.intro) || e.type === 'introDone') { this.introDone = true; this.save(INTRO_KEY, true); }
       if (e.type === 'duelEnd' && this.state === 'moon') {
         if (!e.won) this.mittens = Math.max(0, this.mittens - 1);
         const r = moonResult(this.moonIndex, e, this.mittens, this.retry);

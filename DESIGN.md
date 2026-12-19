@@ -163,6 +163,9 @@ on a 720 px-high desktop, on every moon. The keyboard power uses the same curve.
    - **Escapes:** hint "A bit softer".
    - After two misses, training wheels: the throw is quietly clamped to within
      6° of horizontal and into the middle of the orbit band.
+   - **8 s and still no orbit (#58):** "Watch Mabel": you duck, Mabel throws a
+     flat orbit, it comes round and bonks her (RETURN TO SENDER in slow
+     motion). Then "Your turn"; one more miss and round 1 starts anyway.
    - **Orbits:** the player kid is frozen in place (controls off, so you can't
      accidentally dodge). The bot ducks. Long lazy ellipses are fast-forwarded
      (up to 3×) through the far side so it never takes more than a few seconds.
@@ -286,6 +289,15 @@ every run. `--seed n` checks another sample, `--moon id` one moon.
     as ever. Against a player standing still, the first bot hit in rounds 2+
     now comes at a median 10–14 s (16–31 s before); a player who keeps
     throwing (the novice) mostly meets the old bots.
+  - **straight play (#58, round-4 judges: a player who never threw won, the
+    bots hit themselves; repeating one drag beat them):** in every round,
+    a player with no throw since GO (from 4.5 s), 7–10 s without a throw, or
+    the same throw 2–3 times in a row turns the bots careful: no lobs, warm-ups
+    or ring throws, any angle, nothing that comes back on the thrower within
+    6 s, their own balls watched, a duck instead of a jump under the halo, and
+    a repeated throw is seen coming. Bots on the same moon keep 2.5 units
+    apart. In bot-check an idle player loses every duel, first hit at a
+    median 8.9 s; the repeated drag wins 13% on Pebble.
 - **Dodge:** every 50 ms each ball is simulated 0.75 s ahead; if it would hit
   the bot, the bot decides once whether it noticed (more likely at higher
   effort). Then: walk away if there's time, duck if it's high, jump if it's low.
@@ -410,6 +422,11 @@ so none is on screen at GO (tools/levels-check.mjs).
   keys (not on touch screens), and the opening's first hint adds "(or hold F)".
   `tools/aim-check.mjs` gets through the opening with keys only and checks the
   keyboard reaches every throw a drag can.
+- On a name card, a press (the start of a drag) or F skips it, and the aim
+  goes on through the ROUND N banner; a release there is held for GO like a
+  drag's (#58).
+- Pause (#58): P, or Esc when not aiming; on phones a pause button beside
+  motion and mute. Leaving the tab pauses too. A tap on the overlay plays on.
 - Touch: drag anywhere to throw; on-screen ◀ ▶ bottom-left, jump bottom-right.
   Multi-touch: walk with one thumb while aiming with the other.
 - **Reduced motion** (the wave button left of mute; follows the system's
@@ -473,6 +490,15 @@ so none is on screen at GO (tools/levels-check.mjs).
   for the opening's hints and for every banner with ten different previews
   held. On two-bot moons the score has a dot per bot; a knocked-out bot's
   dot goes hollow on the hit's frame.
+- **#58 (round-4 judges: the banner still covered the moon while you could
+  aim; the card sat on a kid; tags lagged fast bots; the chevron hit the
+  score; a ghost "Tap to start"):** ROUND N / RING OF N and GO! are a small
+  opaque banner in the top-left corner. The name card is on an opaque plate
+  at a spot no kid stands on (Renderer.cardSpot), its name sized to fit. Name
+  tags keep their place relative to their kid's box, so they move with it on
+  the same frame. Your chevron moves beside your kid when it would touch the
+  score. The title UI is display: none the frame you start. camera-check
+  asserts the banner, the card, the tags' trail and the chevron.
 
 ## Sound (all WebAudio, no files)
 

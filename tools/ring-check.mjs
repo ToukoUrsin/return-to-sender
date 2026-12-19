@@ -218,18 +218,19 @@ export function haloDanger(li, n, { jumps = 200, summit = false, hop = false } =
 
 /**
  * Double Moon: a throw that goes round one moon (a figure-eight's loop), not round the pair,
- * rises into the halo once it has gone LAP_TO_HALO round that moon. Searched for from Pip's
- * spot; the first that rises must have done so on a moon's lap.
+ * rises into the halo once it has gone LAP_TO_HALO round that moon. Searched for from each
+ * kid's spot in turn (#58: Pip moved to Dex's moon); the first that rises must have done so
+ * on a moon's lap.
  */
 function oneMoonLap() {
   const li = LEVELS.findIndex((L) => L.id === 'double');
-  for (const side of [1, -1]) {
+  for (let who = 0; who < 3; who++) for (const side of [1, -1]) {
     for (let deg = -8; deg <= 8; deg += 4) {
       for (let sp = 14; sp <= 19; sp += 0.5) {
         const g = new Game({ level: li, up: Math.PI / 2 });
         while (g.state !== 'play') run(g, 1 / 60);
         for (const k of g.kids) k.ghost = true;
-        const k = g.bots[0], f = g.frame(k), a = (deg * Math.PI) / 180;
+        const k = g.kids[who], f = g.frame(k), a = (deg * Math.PI) / 180;
         const ball = g.throwBall(k, f.tx * side * Math.cos(a) + f.ux * Math.sin(a), f.ty * side * Math.cos(a) + f.uy * Math.sin(a), sp);
         for (let i = 0; i < 60 * 10 && g.balls.includes(ball) && !ball.halo; i++) run(g, 1 / 60);
         if (!ball.halo) continue;
@@ -240,7 +241,7 @@ function oneMoonLap() {
       }
     }
   }
-  ok(false, 'Double Moon: no throw from Pip\'s spot rose into the halo');
+  ok(false, 'Double Moon: no throw from any kid\'s spot rose into the halo');
 }
 
 /** Share of jumps a halo of HALO_FULL balls must bring down on the jumper (single moons). */

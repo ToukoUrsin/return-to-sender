@@ -1,10 +1,11 @@
 // DOM overlay checks under node (no browser):  node tools/ui-check.mjs
-// 1. Leaving the title, the title UI (Newton line, keyboard help, start button) is hidden
-//    within 0.3 s: style.css fades #title-ui out and sets visibility: hidden by then, and
-//    nothing else delays it; UI.title(false) drops .show (and body.on-title) at once, and
+// 1. Leaving the title, the title UI (Newton line, keyboard help, start button) is hidden on
+//    the start frame (#58): style.css sets #title-ui display: none without .show, with no
+//    fade out, and nothing else delays it; UI.title(false) drops .show (and body.on-title) at once, and
 //    main.js calls it the moment start is pressed (not a frame later).
-// 2. The round banners (ROUND N, GO!, TIME) use the outlined banner stamp (opaque plate,
-//    dark outline on the letters), so they read on a pale moon.
+// 2. TIME uses the outlined banner stamp (opaque plate, dark outline on the letters), so it
+//    reads on a pale moon; ROUND N and GO!, up while you can aim, are the small opaque
+//    corner banner (#58).
 // 3. The title's Newton line has the right date: the cannonball figure was published in
 //    1728 (A Treatise of the System of the World); Newton died in 1727.
 // 4. #54 (round-3 judges): the opening never goes still (NUDGE_AFTER s without a throw
@@ -12,6 +13,8 @@
 //    reload and the balls in the air; the meter goes on release; the score changes on the
 //    hit's frame (a round-ending own return in the same update, a two-bot moon's knocked-out
 //    bot as a hollow dot at once).
+// 5. #58: a press or F on the name card skips it and the aim goes on through the banner;
+//    pause on P / Esc, with a button on phones.
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -53,11 +56,13 @@ function transitionEnds(t = '') {
   const base = Object.assign({}, ...rules('#title-ui'));
   const shown = Object.assign({}, ...rules('#title-ui.show'));
   ok(base.visibility === 'hidden' && shown.visibility === 'visible', `#title-ui is visibility: hidden unless .show (got ${base.visibility} / ${shown.visibility})`);
-  const ends = transitionEnds(base.transition);
-  const opacityEnd = ends.opacity ?? 0, visEnd = ends.visibility ?? 0;
-  ok(opacityEnd <= 0.3 && visEnd <= 0.3, `the title UI is hidden ${Math.max(opacityEnd, visEnd).toFixed(2)} s after start (fade ${opacityEnd.toFixed(2)} s, visibility at ${visEnd.toFixed(2)} s; need <= 0.3)`);
+  // #58: gone on the start frame itself: display: none without .show, and no fade out.
+  ok(base.display === 'none' && shown.display && shown.display !== 'none', `#title-ui is display: none unless .show (got ${base.display} / ${shown.display})`);
+  const ends = transitionEnds(base.transition === 'none' ? '' : base.transition);
+  const outEnd = Math.max(0, ...Object.values(ends));
+  ok(outEnd === 0 && !base.animation, `the title UI is hidden on the start frame (fade out ${outEnd.toFixed(2)} s, animation ${base.animation || 'none'})`);
   // Nothing else (a reduced-motion rule, a child's own transition) keeps it around.
-  const extra = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /#title-ui(?!\.show)\b[^,]*$/.test(m[1].trim()) && m[1].trim() !== '#title-ui' && /(^|;)\s*(transition|visibility|opacity)\s*:/.test(m[2]) && !/\.(go|newton|keys)\b/.test(m[1]));
+  const extra = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /#title-ui(?!\.show)\b[^,]*$/.test(m[1].trim()) && m[1].trim() !== '#title-ui' && /(^|;)\s*(transition|visibility|opacity|display|animation)\s*:/.test(m[2]) && !/\.(go|newton|keys)\b/.test(m[1]));
   ok(!extra.length, `no other rule changes the title UI's fade${extra.length ? ` (found: ${extra.map((m) => m[1].trim()).join(' | ')})` : ''}`);
 }
 
@@ -80,11 +85,18 @@ function transitionEnds(t = '') {
   ok(!!start && /ui\.title\(false\)/.test(start[1]), 'startFromTitle hides the title UI itself (not a frame later)');
 }
 
-// 2. Round banners: the outlined stamp.
+// 2. Round banners: TIME uses the outlined stamp; ROUND N and GO!, up while you can aim, the
+//    small corner banner (#58), opaque too.
 {
   const main = read('src/main.js');
-  const kinds = ['ROUND', 'GO!', 'TIME'].map((t) => (main.match(new RegExp(`ui\\.stamp\\(\`?'?${t.replace('!', '\\!')}[^,]*,\\s*'([^']+)'`)) || [])[1]);
-  ok(kinds.every((k) => k && k.split(' ').includes('info')), `ROUND / GO! / TIME use the banner stamp (kinds: ${kinds.join(', ')})`);
+  const kind = (t) => (main.match(new RegExp(`ui\\.stamp\\(\`?'?${t.replace('!', '\\!')}[^,]*,\\s*'([^']+)'`)) || [])[1];
+  ok((kind('TIME') || '').split(' ').includes('info'), `TIME uses the banner stamp (kind: ${kind('TIME')})`);
+  const corner = ['ROUND', 'GO!'].filter((t) => new RegExp(`ui\\.banner\\(\`?'?${t.replace('!', '\\!')}`).test(main) && !kind(t));
+  ok(corner.length === 2, `ROUND N and GO! use the corner banner, not the big stamp (${corner.join(', ') || 'neither'})`);
+  const cb = Object.assign({}, ...rules('#banner'));
+  const vmax = parseFloat((cb['font-size'] || '').match(/([\d.]+)vmin/)?.[1] ?? 99), pxMax = parseFloat((cb['font-size'] || '').match(/,\s*([\d.]+)px\)/)?.[1] ?? 99);
+  ok(/^#[0-9a-f]{6}$/i.test(cb.background || '') && /left/.test(Object.keys(cb).join(' ')) && /top/.test(Object.keys(cb).join(' ')) && vmax <= 2.5 && pxMax <= 18,
+    `the corner banner is opaque, small (${cb['font-size']}) and pinned top-left`);
   const b = Object.assign({}, ...rules('#stamp.info .stamp-main'));
   const opaque = /^#[0-9a-f]{6}$/i.test(b.background || '') || /^#[0-9a-f]{3}$/i.test(b.background || '');
   ok(opaque && /-webkit-text-stroke/.test(Object.keys(b).join(' ')) && b['-webkit-mask-image'] === 'none', `the banner has an opaque plate and outlined letters (background ${b.background}, stroke ${b['-webkit-text-stroke']})`);
@@ -98,7 +110,7 @@ function transitionEnds(t = '') {
 
 // 4. #54, the judges' third round.
 {
-  const { Game, NUDGE_AFTER, MAX_IN_AIR } = await import(pathToFileURL(path.join(root, 'src/game.js')));
+  const { Game, NUDGE_AFTER, MAX_IN_AIR, DEMO_AFTER } = await import(pathToFileURL(path.join(root, 'src/game.js')));
   const { UI } = await import(pathToFileURL(path.join(root, 'src/ui.js')));
   const { BAND_U } = await import(pathToFileURL(path.join(root, 'src/throwcurve.js')));
   const main = read('src/main.js');
@@ -124,12 +136,16 @@ function transitionEnds(t = '') {
     let missAt = null;
     for (let i = 0; i < 600 && missAt === null; i++) { step(1 / 60); if (g.intro.misses) missAt = g.time; }
     const hint = ev.filter((e) => e.type === 'hint').at(-1);
-    step(NUDGE_AFTER - 0.2);
-    const quiet = nudges().length;
-    step(0.4);
-    const again = nudges().at(-1);
-    ok(early === 0 && first?.on === true && off?.on === false && missAt !== null && quiet === 2 && again?.on === true && again.at - missAt <= NUDGE_AFTER + 0.25 && hint?.showBand,
-      `opening: the nudge comes ${NUDGE_AFTER} s after the hint (none before), goes with the throw, and comes back ${again ? (again.at - missAt).toFixed(2) : '-'} s after the miss ("${hint?.text}")`);
+    // After the miss, the next prompt: the nudge again NUDGE_AFTER s on, or the bot's demo
+    // (#58) at DEMO_AFTER s into the opening, whichever is due first. Nothing goes still.
+    const due = Math.min(missAt + NUDGE_AFTER, DEMO_AFTER);
+    const next = () => ev.find((e) => e.at > missAt && ((e.type === 'nudge' && e.on) || (e.type === 'introDemo' && e.on)));
+    step(due - g.time - 0.2);
+    const quiet = next();
+    step(0.45);
+    const again = next();
+    ok(early === 0 && first?.on === true && off?.on === false && missAt !== null && !quiet && again && again.at <= due + 0.25 && hint?.showBand,
+      `opening: the nudge comes ${NUDGE_AFTER} s after the hint (none before), goes with the throw; after the miss ("${hint?.text}") the ${again?.type === 'introDemo' ? 'bot\'s demo' : 'nudge'} comes ${again ? (again.at - missAt).toFixed(2) : '-'} s on`);
   }
   // 4b. The nudge on screen: the meter stays up with the orbit band (BAND_U), the hand shows;
   //     main.js wires the event and places the hand every frame; off again with the throw.
@@ -190,6 +206,35 @@ function transitionEnds(t = '') {
     ok(same && hollow && /sound\.bonk\(\);[^]*?ui\.score\(game\.score, game\.bots\.map\(\(b\) => b\.ko\)\)/.test(main),
       `score on the hit frame: own return ends the round in the same update (${batch.join(' ')}); a bot's own return on Big Slow hollows its dot at once (${hollow})`);
   }
+}
+
+// 5. #58: a press on the name card skips it, and the aim it starts goes on: the drag's press
+//    (input.onPress) and F (any key) skip it, the keyboard aim runs through the banner, and a
+//    keyboard release in the banner is held for GO and thrown then. Pause: P or Esc, a button
+//    on phones, and the game stands still meanwhile.
+{
+  const { Game } = await import(pathToFileURL(path.join(root, 'src/game.js')));
+  const { ReleaseQueue, BUFFER } = await import(pathToFileURL(path.join(root, 'src/throwcurve.js')));
+  const main = read('src/main.js'), input = read('src/input.js');
+  ok(/this\.onPress\?\.\(\)/.test(input) && /input\.onPress = \(\) => \{[^}]*skipCard\(\)/.test(main), 'a press on the play field skips the name card (input.onPress)');
+  ok(/const canAim = [^;]*'roundStart'|const banner = game\.state === 'roundStart'/.test(main) && /if \(banner\) onReleaseResult\(releases\.release\(game, p, \{ key: t \}/.test(main) && /r\.drag\.key \|\|/.test(main),
+    'the keyboard aim runs through the round banner, its release through the release queue');
+  const g = new Game({ level: 0 });
+  while (g.state !== 'card') g.update(1 / 60);
+  const skipped = g.skipCard();
+  g.update(1 / 60);
+  const banner = g.state === 'roundStart' && !g.player.locked;
+  while (g.stateT > BUFFER - 0.1) g.update(1 / 60);
+  const q = new ReleaseQueue(), t = { dx: 0, dy: 1, speed: 1, key: true };
+  const r0 = q.release(g, g.player, { key: t }, 0);
+  let r1 = null, n = 0;
+  while (!r1 && n++ < 60) { g.update(1 / 60); r1 = q.tick(g, g.player, n / 60); }
+  ok(skipped && banner && r0.type === 'held' && r1?.type === 'throw' && r1.drag.key === t,
+    `skip, then a key release just before GO: card skipped ${skipped}, banner with your kid free ${banner}, ${r0.type} then ${r1?.type} at GO`);
+  ok(/k === 'p'\) this\.pauseQueued/.test(input) && /input\.takePause\(\) \|\| \(!keyAim\.active && input\.takeEscape\(\)\)/.test(main) && /if \(paused\) \{[^}]*return;/.test(main),
+    'P, or Esc when not key-aiming, pauses; a paused frame updates nothing');
+  const pb = Object.assign({}, ...rules('body.touch #pause'));
+  ok(/<button id="pause"/.test(read('index.html')) && pb.display === 'grid' && /id="pause-ui"/.test(read('index.html')), 'phones get a pause button beside mute, and a paused overlay');
 }
 
 console.log(fails ? `FAIL: ${fails}` : 'ui checks ok');

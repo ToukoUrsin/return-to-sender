@@ -30,7 +30,9 @@ export const FLIP_MIN = 0.45;   // a turning kid is never drawn narrower than th
 export const SQUASH = { sx: [0.85, 1.2], sy: [0.6, 1.15] };   // pose scale limits
 export const TAG_H = 20;        // name tag height, screen px
 export const TAG_NEAR = 3 * TAG_H;   // a name tag sits at most this far (px) from its own kid
-const TAG_CLEAR = 6;            // ...and at least this much (px) nearer it than any other kid
+/** Your chevron's half size on screen, px, over its whole bob (26 px wide, chevronRect). */
+export const CHEV = { hw: 18, hh: 21 };
+const TAG_CLEAR = 6;          // ...and at least this much (px) nearer it than any other kid
 /** A name tag's width in screen px (buildTag draws into the same box). */
 export const tagWidth = (name) => Math.round(30 + 7.6 * name.length);
 /**
@@ -74,6 +76,47 @@ export function bannerBox(w, h, x, y, text, sub = '') {
   const sw = sub ? sub.length * sf * (0.72 + 0.2) : 0, sh = sub ? sf * (1.2 + 0.4) : 0;
   const W = Math.max(bw, sw), H = bh + sh, tilt = (10 * Math.PI) / 180;
   return { x, y, hw: (W * Math.cos(tilt) + H * Math.sin(tilt)) / 2, hh: (H * Math.cos(tilt) + W * Math.sin(tilt)) / 2 };
+}
+
+/**
+ * The moon's name card (#58, style.css #namecard: an opaque plate, padding 14 x 22 px, tilted
+ * 4 deg) in screen px, centred on (x, y), from its lines: card = { num, name, vs (text, a dot
+ * per kid), dots, mittens (shown or not), skip }. Fonts as style.css sets them: the number
+ * clamp(12px, 2.2vmin, 18px); the name nameFont(); vs clamp(13px, 2.4vmin, 20px) with .5em
+ * above; the mittens 18 px with .5em above; the skip line clamp(12px, 2vmin, 16px) with .6em
+ * above. Widths are generous (heavy capitals ~0.82 em with their spacing). { x, y, hw, hh }.
+ */
+export function cardBox(w, h, card, x = 0, y = 0) {
+  const vmin = Math.min(w, h) / 100, clamp = (lo, v, hi) => Math.min(hi, Math.max(lo, v));
+  const n = clamp(12, 2.2 * vmin, 18), F = nameFont(w, h, card.name), v = clamp(13, 2.4 * vmin, 20), s = clamp(12, 2 * vmin, 16);
+  const rows = [
+    [card.num.length * 0.95 * n, 1.25 * n],                       // .35em spacing
+    [card.name.length * 0.82 * F, 1.05 * F],
+    [card.vs ? card.vs.length * 0.62 * v + (card.dots || 0) * 1.3 * v : 0, card.vs ? 1.7 * v : 0],
+    [card.mittens ? 3 * 21 : 0, card.mittens ? 18 + 8 : 0],
+    [card.skip ? card.skip.length * 0.68 * s : 0, card.skip ? 1.85 * s : 0],
+  ];
+  const W = Math.max(...rows.map((r) => r[0])) + 44, H = rows.reduce((a, r) => a + r[1], 0) + 28, t = (4 * Math.PI) / 180;
+  return { x, y, hw: (W * Math.cos(t) + H * Math.sin(t)) / 2, hh: (H * Math.cos(t) + W * Math.sin(t)) / 2 };
+}
+
+/**
+ * The name's font size on the card (style.css .nc-name: clamp(20px, min(5vmin, 90vw /
+ * letters), 56px), ui.js sets --nc-len): long names shrink to fit a phone.
+ */
+export const nameFont = (w, h, name) => Math.min(56, Math.max(20, Math.min(5 * Math.min(w, h) / 100, (90 * w / 100) / Math.max(1, name.length))));
+
+/**
+ * The score and the timer under it, as style.css lays them out (#score: top 12 px, font
+ * clamp(18px, 3.2vmin, 30px), "● 0:0 ●● ◯ 12" ~7.5 em wide; #timer: top 12 px +
+ * clamp(26px, 4.6vmin, 42px), font clamp(13px, 2.2vmin, 18px)), with 4 px to spare:
+ * { x, y, hw, hh } in screen px. Your chevron keeps off it (#58).
+ */
+export function scoreBox(w, h) {
+  const vmin = Math.min(w, h) / 100;
+  const f = Math.min(30, Math.max(18, 3.2 * vmin)), tf = Math.min(18, Math.max(13, 2.2 * vmin));
+  const bottom = Math.max(12 + 1.25 * f, 12 + Math.min(42, Math.max(26, 4.6 * vmin)) + 1.2 * tf) + 4;
+  return { x: w / 2, y: bottom / 2, hw: 3.75 * f + 6, hh: bottom / 2 };
 }
 
 /** A kid's contact shadow by height above the snow: fades in off the ground, out up high. */
@@ -540,6 +583,24 @@ export class Renderer {
     return { x: bx + ux * off, y: by + uy * off, top: off + size * 0.6, bx, by, size, rot: roll - Math.PI / 2 };
   }
 
+  /**
+   * Where the chevron goes this frame (#58): over your kid (markerPos), unless that is on the
+   * score and timer (scoreBox: your kid near the top of the screen); then beside your kid's
+   * head, on the side towards the middle of the screen, pointing sideways at it.
+   */
+  markerAt(game, bob = 0) {
+    const m = this.markerPos(game, this.roll, bob);
+    if (!this.w) return m;
+    this.camera.updateMatrixWorld();
+    const sb = scoreBox(this.w, this.h), c = this.toScreen(m.x, m.y);
+    if (Math.abs(c.x - sb.x) >= sb.hw + CHEV.hw || Math.abs(c.y - sb.y) >= sb.hh + CHEV.hh) return m;
+    const h = game.kidPoint(game.player, this.kidTop(KID.headY)), hs = this.toScreen(h.x, h.y);
+    const side = hs.x <= this.w / 2 ? 1 : -1;       // +1: screen right
+    const ux = Math.cos(this.roll), uy = Math.sin(this.roll), rx = uy * side, ry = -ux * side;
+    const off = KID.headR * this.kidScale() + m.size * (0.75 + bob);
+    return { ...m, x: h.x + rx * off, y: h.y + ry * off, rot: side > 0 ? this.roll + Math.PI : this.roll, beside: side };
+  }
+
   /** Places the chevron over the player's kid; fades with the camera's wideness. */
   syncMarker(game, t) {
     const mk = this.marker;
@@ -549,7 +610,7 @@ export class Renderer {
     const op = show ? this.wideness() * 0.92 : 0;
     mk.visible = op > 0.01;
     if (!mk.visible) return;
-    const m = this.markerPos(game, this.roll, 0.12 * Math.sin(t * 4) * this.motion.bob);
+    const m = this.markerAt(game, 0.12 * Math.sin(t * 4) * this.motion.bob);
     mk.position.set(m.x, m.y, 3);
     mk.rotation.z = m.rot;
     mk.scale.setScalar(m.size);
@@ -657,9 +718,9 @@ export class Renderer {
   /** Your chevron's box in screen px (over its whole bob), or null when it isn't showing. */
   chevronRect(game) {
     if (!game.player || this.wideness() <= 0.01) return null;
-    const m = this.markerPos(game, this.roll, 0);
+    const m = this.markerAt(game, 0);
     const c = this.toScreen(m.x, m.y);
-    return { x: c.x, y: c.y, hw: 18, hh: 21 };
+    return m.beside ? { x: c.x, y: c.y, hw: CHEV.hh, hh: CHEV.hw, beside: m.beside } : { x: c.x, y: c.y, hw: CHEV.hw, hh: CHEV.hh };
   }
 
   /** The hint line's box in screen px (hintBox, on uiSpot), or null while no hint shows. */
@@ -684,7 +745,26 @@ export class Renderer {
    * the aim preview you hold (aimPoints). If no spot is clear, the moon's middle.
    */
   uiSpot(game) {
-    const w = this.w || 1, h = this.h || 1, { hw, hh } = this.spotSize();
+    const { hw, hh } = this.spotSize();
+    return this.freeSpot(game, hw, hh, 'spot');
+  }
+
+  /**
+   * The moon's name card's spot (#58), in screen px: like uiSpot, for the card's own box
+   * (cardBox, from its lines), so the card is never drawn on a kid.
+   */
+  cardSpot(game, card) {
+    const b = cardBox(this.w || 1, this.h || 1, card);
+    return this.freeSpot(game, b.hw + 4, b.hh + 4, 'card');
+  }
+
+  /**
+   * The spot nearest the middle of your moon for a box hw x hh px (half sizes) on screen,
+   * between the score and the bottom UI, on none of the kids and none of the aim preview;
+   * last frame's while it stays clear (one memory per `slot`). See uiSpot.
+   */
+  freeSpot(game, hw, hh, slot) {
+    const w = this.w || 1, h = this.h || 1;
     this.camera.updateMatrixWorld();
     const top = this.padTop * h + 4 + hh, bottom = h - this.padBottom * h - 4 - hh, left = 8 + hw, right = w - 8 - hw;
     const fx = (x) => Math.min(right, Math.max(left, x)), fy = (y) => Math.min(bottom, Math.max(top, y));
@@ -716,12 +796,12 @@ export class Renderer {
       for (let i = 0; i < nd; i++) if (Math.abs(dot[i * 2] - x) < hw + 3 && Math.abs(dot[i * 2 + 1] - y) < hh + 3) return false;
       return true;
     };
-    const out = (this.spotOut ||= { x: 0, y: 0 });
-    const keep = (x, y) => { out.x = x; out.y = y; this.spotPrev = { x, y, w, h }; return { x, y }; };
+    const prevs = (this.spotPrevs ||= {});
+    const keep = (x, y) => { prevs[slot] = { x, y, w, h }; return { x, y }; };
     // The moon's middle if it's clear; else last frame's spot if that still is (so it holds
     // still through a banner); else the nearest clear spot, in rings round the middle.
     if (clear(hx, hy)) return keep(hx, hy);
-    const prev = this.spotPrev;
+    const prev = prevs[slot];
     if (prev && prev.w === w && prev.h === h && clear(fx(prev.x), fy(prev.y))) return keep(fx(prev.x), fy(prev.y));
     const step = Math.max(12, Math.min(w, h) / 40);
     for (let ring = 1; ring < 40; ring++) {
@@ -797,7 +877,9 @@ export class Renderer {
       const hits = (x, y, b) => Math.abs(x - b.x) < hw + b.hw + 2 && Math.abs(y - b.y) < hh + b.hh + 2;
       const ext = Math.abs(dx) * hw + Math.abs(dy) * hh + 5;
       const px = top.x + dx * ext, py = top.y + dy * ext;
-      const last = prev.get(tag.kid.persona), lx = last ? last.x : 0, ly = last ? last.y : 0;
+      // Last frame's spot, as an offset from the kid (#58): a fast kid takes its tag along. (A
+      // spot remembered on the screen held the tag back: it trailed fast bots by 50-100 px.)
+      const last = prev.get(tag.kid.persona), lx = last ? box.x + last.x : 0, ly = last ? box.y + last.y : 0;
       let found = false, bx = 0, by = 0, bestC = Infinity;
       // Candidate 0: the preferred spot; then 4 rings round the kid, each 5 slides x 4 sides.
       for (let i = 0; i < 81; i++) {
@@ -823,7 +905,7 @@ export class Renderer {
       }
       if (!found) { prev.delete(tag.kid.persona); continue; }
       tag.x = bx; tag.y = by;
-      if (last) { last.x = bx; last.y = by; } else prev.set(tag.kid.persona, { x: bx, y: by });
+      if (last) { last.x = bx - box.x; last.y = by - box.y; } else prev.set(tag.kid.persona, { x: bx - box.x, y: by - box.y });
       walls.push({ x: bx, y: by, hw, hh });     // later tags keep off this one
       out.push(tag);
     }
@@ -2020,7 +2102,8 @@ export class Renderer {
       const portrait = this.camera.aspect < 0.85;
       // Close on your kid only before the first throw of the opening (landscape). After
       // a miss the shot pulls out to the whole moon and the dummy bot.
-      const close = !portrait && game.state === 'intro' && !game.intro.ball && !game.intro.misses;
+      // (Nor once the bot shows the throw, #58: its kid and its lap are the shot.)
+      const close = !portrait && game.state === 'intro' && !game.intro.ball && !game.intro.misses && !game.intro.demo && !game.intro.demoDone;
       // Always: the player, with sky above them.
       add(feet.x - pc * 2.5, feet.y - ps * 2.5);
       add(feet.x + pc * 7.5, feet.y + ps * 7.5);

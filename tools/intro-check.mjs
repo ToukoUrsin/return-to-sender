@@ -1,5 +1,5 @@
 // Plays the scripted opening headlessly:  node tools/intro-check.mjs
-import { Game } from '../src/game.js';
+import { Game, DEMO_AFTER } from '../src/game.js';
 
 function run(label, throws) {
   const g = new Game({ intro: true });
@@ -29,11 +29,54 @@ function run(label, throws) {
   return g.round === 1;
 }
 
+/**
+ * #58: a player who never gets an orbit. `before`: throws before the demo ([deg, speed], a
+ * lob or one off the screen), then nothing until DEMO_AFTER s in: the bot shows it (you
+ * duck, it throws a flat orbit that comes round and bonks it: RETURN TO SENDER, its own;
+ * you are never hit); then "Your turn", the bot back on its feet; one more miss and the
+ * duel's card comes anyway, the opening marked done ('introDone').
+ */
+function demo(label, before) {
+  const g = new Game({ intro: true });
+  const log = [], seen = {};
+  let t = 0, ti = 0, after = false, up = false, demoOn = null, bonk = null, turn = null, card = null, playerHit = false;
+  const throwIt = ([deg, speed]) => {
+    const f = g.frame(g.player), a = deg * Math.PI / 180;
+    const dx = -f.tx * Math.cos(a) + f.ux * Math.sin(a), dy = -f.ty * Math.cos(a) + f.uy * Math.sin(a);
+    const b = g.throwBall(g.player, dx, dy, speed);
+    log.push(`${t.toFixed(2)}s throw ${deg}deg v=${speed} -> ${b?.outcome}`);
+  };
+  while (t < 40 && g.state === 'intro') {
+    if (ti < before.length && t > 0.5 + ti * 2.5 && g.canThrow(g.player)) throwIt(before[ti++]);
+    // After "Your turn": one more miss (a lob).
+    if (turn !== null && !after && t > turn + 0.5 && g.canThrow(g.player)) { throwIt([45, 10]); after = true; }
+    g.update(1 / 60); t += 1 / 60;
+    for (const e of g.events) {
+      seen[e.type] = true;
+      if (e.type === 'introDemo' && e.on) demoOn = t;
+      if (e.type === 'hit' && e.kid.isPlayer) playerHit = true;
+      if (e.type === 'trick' && e.name === 'RETURN TO SENDER' && e.kid === g.bot && e.thrower === g.bot) bonk = t;
+      if (e.type === 'hint' && e.text === 'Your turn') { turn = t; up = !g.bot.ko && !g.player.locked && g.canThrow(g.player); }
+      if (e.type === 'card') card = t;
+      if (['hint', 'introDemo', 'trick', 'hit', 'card', 'introDone', 'throw'].includes(e.type))
+        log.push(`${t.toFixed(2)}s ${e.type}${e.text !== undefined ? ` "${e.text}"` : ''}${e.on !== undefined ? ` on=${e.on}` : ''}${e.name ? ` ${e.name}` : ''}${e.kid ? ` ${e.kid.name}` : ''}`);
+    }
+    g.events.length = 0;
+  }
+  const good = demoOn !== null && Math.abs(demoOn - DEMO_AFTER) < 0.1 && bonk !== null && !playerHit && turn !== null && up && card !== null && seen.introDone && g.state === 'card';
+  console.log(`--- ${label}: demo at ${demoOn?.toFixed(2)} s, bonk ${bonk?.toFixed(2)} s, your turn ${turn?.toFixed(2)} s, card ${card?.toFixed(2)} s, player hit ${playerHit} -> ${good ? 'ok' : 'FAIL'}`);
+  console.log(log.map((l) => '  ' + l).join('\n'));
+  return good;
+}
+
 const ok = [
   run('good first throw', [[0, 19]]),
   run('fast near-escape orbit', [[2, 22.5]]),
   run('short, long, then assisted', [[30, 12], [5, 27], [40, 15]]),
   run('upwards throw left side', [[175, 19]]),
+  demo('no throw at all: the bot shows it', []),
+  demo('a lob, then nothing', [[50, 12]]),
+  demo('off the screen, then nothing', [[5, 30]]),
 ].every(Boolean);
 console.log(ok ? 'PASS: every script reached round 1' : 'FAIL');
 process.exit(ok ? 0 : 1);

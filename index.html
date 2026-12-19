@@ -23,6 +23,7 @@
     <div id="timer"></div>
     <div id="hint"></div>
     <div id="stamp"></div>
+    <div id="banner"><div class="b-main"></div><div class="b-sub"></div></div>
     <div id="meter"><div id="meter-band"></div><div id="meter-fill"></div><div id="meter-reload"></div><div id="meter-ammo"></div></div>
     <div id="hand" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M12 4a2 2 0 0 1 4 0v10l1-6a2 2 0 0 1 4 .6l-1 7 1.6-4.4a2 2 0 0 1 3.8 1.3L22 24a6 6 0 0 1-5.8 4H15a6 6 0 0 1-5-2.7l-4.6-7a2 2 0 0 1 3.2-2.4L12 19z" fill="#fff" stroke="#0b1433" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
     <div id="namecard"><div class="nc-num"></div><div class="nc-name"></div><div class="nc-vs"></div><div class="nc-skip">watch the throw · tap to skip</div></div>
@@ -31,12 +32,16 @@
 
   <div id="title-ui">
     <p class="newton">Newton's cannonball (A Treatise of the System of the World, 1728): throw it fast enough and it falls around the world forever.</p>
-    <p class="keys">Keyboard: ← → walk · ↑ jump · ↓ duck · hold F to aim, arrows to adjust, let go to throw</p>
+    <p class="keys">Keyboard: ← → walk · ↑ jump · ↓ duck · hold F to aim, arrows to adjust, let go to throw · P pause</p>
     <button id="start" class="go">Tap to start</button>
   </div>
 
   <div id="card" role="dialog" aria-live="polite"></div>
 
+  <div id="pause-ui" role="dialog" aria-label="Paused"><div class="p-main">PAUSED</div><div class="p-sub"><span class="p-keys">Esc or P to play on</span><span class="p-tap">Tap to play on</span></div></div>
+  <button id="pause" aria-label="Pause" aria-pressed="false" title="Pause"><svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+  </svg></button>
   <button id="motion" aria-label="Reduce motion" aria-pressed="false" title="Reduce motion"><svg viewBox="0 0 24 24" aria-hidden="true">
     <path class="wave" d="M3 12c2.5-4 4.5-4 7 0s4.5 4 7 0 3-3 4-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
     <path class="flat" d="M3 12h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>

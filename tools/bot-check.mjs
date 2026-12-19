@@ -30,10 +30,14 @@ const moonI = args.indexOf('--moon');
 const ONLY = moonI >= 0 ? args.splice(moonI, 2)[1] : null;   // a moon id, e.g. bigslow
 const N = Number(args.find((a) => /^\d+$/.test(a)) || 4);
 const MODES = args.filter((a) => /^[a-z]+$/.test(a));
-const modes = MODES.length ? MODES : ['idle', 'bots', 'novice'];
-// The novice targets are rates: they need more duels than the quick modes.
+const MODE_NAMES = ['idle', 'bots', 'novice', 'spam'];
+const modes = MODES.length ? MODES : MODE_NAMES;
+// The novice targets are rates: they need more duels than the quick modes. So do the idle
+// and spam targets (#58).
 const NN = Math.max(N, 60);
 const NB = Math.max(N, 20);
+const NI = Math.max(N, 20);
+const NS = Math.max(N, 30);
 
 // Asserted rates must not flake: Math.random is seeded (per moon and mode, from --seed), and
 // duels run on a counting clock, so the bots' time-sliced aim (performance.now) ends on the
@@ -60,6 +64,7 @@ async function modulesAt(ref) {
   return out;
 }
 const mods = await modulesAt(AT);
+const angleDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 // The novice's power: the throw curve (#20) if the build has one, else 1ac6acd's linear drag.
 let POWER = 'curve';
 if (AT) { try { execFileSync('git', ['-C', ROOT, 'cat-file', '-e', `${AT}:src/throwcurve.js`], { stdio: 'ignore' }); } catch { POWER = 'linear'; } }
@@ -80,25 +85,56 @@ export const NOVICE_TARGETS = {
   firstHit: 12,         // s after GO, round 1, median, by a bot's ball
 };
 
+/**
+ * #58: standing still never wins. Per moon, the idle player loses at least IDLE.lose of its
+ * duels; over every moon, the median time from GO to a bot's first hit on it (every round;
+ * a round in which no bot hit it counts as never) is at most IDLE.firstHit s, and at most
+ * IDLE.ownDuels of the duels see a bot knocked out by its own return (halo drops aside).
+ * A spammer (one drag, repeated: Novice.spam) wins at most SPAM_WIN of its duels on Pebble.
+ */
+export const IDLE = { lose: 0.95, firstHit: 10, ownDuels: 0.1 };
+export const SPAM_WIN = { pebble: 0.2 };
+/**
+ * #58: a bot (not knocked out) never comes nearer the player than this (surface units): two
+ * kids' bodies are 1.4 wide, so nobody stands on anybody's spot (bots stop 2.5 short).
+ */
+const APART = 1.5;
+
+// Personalities are measured where the player plays (bots and novice modes): against an idle
+// player or a spammer the bots play it straight (#58), out of style on purpose.
 const crew = {};   // persona -> sums over throws and play time
-const crewOf = (k) => (crew[k.persona] ||= { throws: 0, rings: 0, deg: 0, speed: 0, jumps: 0, preJumps: 0, wind: 0, time: 0, ownReturns: 0, hitPlayer: 0, hitLapped: 0 });
+const blank = () => ({ throws: 0, rings: 0, deg: 0, speed: 0, jumps: 0, preJumps: 0, wind: 0, time: 0, ownReturns: 0, hitPlayer: 0, hitLapped: 0 });
+let tally = true;
+const crewOf = (k) => (tally ? (crew[k.persona] ||= blank()) : blank());
 
 function duel(level, mode) {
+  tally = mode === 'bots' || mode === 'novice';
   const L = LEVELS[level];
   const g = new Game({ level, up: L.up ? L.up(false) : Math.PI / 2 });
   const brains = g.bots.map((k, i) => new Bot(g, k, g.player, i));
   let novice = null;
   if (mode === 'bots') brains.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko), 0, STRONG));
-  if (mode === 'novice') brains.push(novice = new Novice(g, g.player, () => g.bots.find((b) => !b.ko), { power: POWER }));
+  if (mode === 'novice' || mode === 'spam') brains.push(novice = new Novice(g, g.player, () => g.bots.find((b) => !b.ko), { power: POWER, spam: mode === 'spam' }));
   const s = { firstHit: null, firstBotHit: null, tricks: {}, aimMs: 0, t: 0, roundsWon: 0, hits: 0, throws: 0, byBot: 0, byOwn: 0, botOwn: 0, r1: 0, early3: 0 };
   const wind = new Map(), lastJump = new Map();   // kid -> wind-up seconds so far / time of last jump
-  let roundStart = 0, later = null;
+  let roundStart = 0, later = null, hitAt = null;
   s.later = [];
+  s.hitAt = [];      // per round: s from GO to a bot's first hit on the player (Infinity: none)
+  s.minSep = Infinity;
+  s.sharedMoon = g.bots.some((k) => k.bi === g.player.bi);
   while (g.state !== 'done' && s.t < 400) {
     const t0 = realNow();
     for (const b of brains) b.update(DT);
     s.aimMs = Math.max(s.aimMs, realNow() - t0);
     g.update(DT); s.t += DT;
+    // #58: how near (surface units) a bot standing on the player's moon ever comes to it.
+    if (g.state === 'play' && !g.player.ko) {
+      for (const k of g.bots) {
+        if (k.ko || k.bi !== g.player.bi) continue;
+        const d = Math.abs(angleDiff(g.kidAngle(k), g.kidAngle(g.player))) * g.groundR(g.player);
+        if (d < s.minSep) s.minSep = d;
+      }
+    }
     for (const k of g.bots) {
       if (!k.persona) continue;
       if (g.state === 'play' && !k.ko) crewOf(k).time += DT;
@@ -131,14 +167,16 @@ function duel(level, mode) {
       if (c && e.type === 'hit' && e.self) c.ownReturns++;
       const hc = e.type === 'hit' && e.kid.isPlayer && e.ball.owner.persona ? crewOf(e.ball.owner) : null;
       if (hc) { hc.hitPlayer++; if (e.laps > 0.8) hc.hitLapped++; }
-      if (e.type === 'round') { for (const b of brains) b.reset(); roundStart = s.t; later = null; }
+      if (e.type === 'round') { for (const b of brains) b.reset(); roundStart = s.t; later = null; hitAt = null; }
+      if (e.type === 'hit' && e.kid.isPlayer && !e.self && !e.ball.dropped && hitAt === null) hitAt = s.t - roundStart - 1.3;
+      if (e.type === 'roundEnd') s.hitAt.push(hitAt ?? Infinity);
       // #54, after round 1: when a bot's ball first knocks the player out (null: it never did).
       if (e.type === 'hit' && g.round >= 2 && e.kid.isPlayer && !e.self && later === null) later = s.t - roundStart - 1.3;
       if (e.type === 'roundEnd' && g.round >= 2) s.later.push(later);
       if (e.type === 'roundEnd' && e.won === true) s.roundsWon++;
       if (e.type === 'hit' && e.ball.owner.isPlayer && !e.kid.isPlayer) s.hits++;
       if (e.type === 'hit') {
-        if (e.kid.isPlayer) { if (e.self) s.byOwn++; else s.byBot++; } else if (e.self) s.botOwn++;
+        if (e.kid.isPlayer) { if (e.self) s.byOwn++; else s.byBot++; } else if (e.self && !e.ball.dropped) s.botOwn++;
       }
       if (e.type === 'roundEnd' && g.round === 1) s.r1 = s.t - roundStart - 1.3;
       if (e.type === 'hit' && g.round === 1 && s.firstHit === null && e.kid.isPlayer) s.firstHit = s.t - roundStart - 1.3;
@@ -163,14 +201,15 @@ const pct = (x) => `${Math.round(x * 100)}%`;
 const secs = (rs) => (rs.length ? `${median(rs.map((r) => r.t)).toFixed(0)}s` : '-');   // median duel length
 const all = { throws: 0, hits: 0, lost02: 0, duels: 0 };
 const strong = { won: 0, duels: 0, t: [] };
+const idle = { hitAt: [], own: 0, duels: 0 };
 let early3 = 0;
 
 for (let li = 0; li < LEVELS.length; li++) {
   const L = LEVELS[li];
   if (ONLY && L.id !== ONLY) continue;
   for (const mode of modes) {
-    const n = mode === 'novice' ? NN : mode === 'bots' ? NB : N;
-    seed(SEED * 1000 + li * 10 + ['idle', 'bots', 'novice'].indexOf(mode));
+    const n = { novice: NN, bots: NB, idle: NI, spam: NS }[mode] ?? N;
+    seed(SEED * 1000 + li * 10 + MODE_NAMES.indexOf(mode));
     useClock(true);
     const rs = Array.from({ length: n }, () => duel(li, mode));
     useClock(false);
@@ -184,6 +223,29 @@ for (let li = 0; li < LEVELS.length; li++) {
     const head = `${L.name.padEnd(18)} ${mode.padEnd(6)}:`;
     early3 += rs.reduce((a, r) => a + r.early3, 0);
     if (mode === 'bots') { strong.won += won; strong.duels += n; strong.t.push(+avg((r) => r.t)); }
+    // #58: no bot ever stands on your spot; on Double Moon your moon is your own.
+    if (!AT) {
+      const near = Math.min(...rs.map((r) => r.minSep));
+      must(near >= APART, `${L.name} ${mode}: a bot came within ${near.toFixed(2)} units of the player on its moon (need >= ${APART})`);
+      if (L.id === 'double') must(!rs.some((r) => r.sharedMoon), `Double Moon: a bot shares the player's moon`);
+    }
+    if (mode === 'idle') {
+      // #58: standing still loses.
+      const hitAt = rs.flatMap((r) => r.hitAt), own = rs.filter((r) => r.botOwn > 0).length;
+      idle.hitAt.push(...hitAt); idle.own += own; idle.duels += n;
+      console.log(`${head} player won ${won}/${n} (lost ${pct(1 - won / n)}), a bot's first hit median ${median(hitAt).toFixed(1)} s from GO (${hitAt.length} rounds, ` +
+        `${hitAt.filter((x) => x === Infinity).length} with none), bots took their own returns in ${own}/${n} duels, duel ${avg((r) => r.t)}s, rounds ${avg((r) => r.rounds)}` +
+        (unfinished ? `  UNFINISHED ${unfinished}` : ''));
+      if (!AT) must(1 - won / n >= IDLE.lose, `an idle player on ${L.name} loses ${pct(1 - won / n)} of duels (need >= ${pct(IDLE.lose)})`);
+      continue;
+    }
+    if (mode === 'spam') {
+      const ph = rs.reduce((a, r) => a + r.hits, 0), pt = rs.reduce((a, r) => a + r.throws, 0);
+      console.log(`${head} one drag repeated: won ${won}/${n} (${pct(won / n)}), hits ${ph}/${pt} throws, bots by their own ${rs.reduce((a, r) => a + r.botOwn, 0)}, duel ${avg((r) => r.t)}s` +
+        (unfinished ? `  UNFINISHED ${unfinished}` : ''));
+      if (!AT && SPAM_WIN[L.id] !== undefined) must(won / n <= SPAM_WIN[L.id], `a spammer on ${L.name} wins ${pct(won / n)} (most ${pct(SPAM_WIN[L.id])})`);
+      continue;
+    }
     if (mode !== 'novice') {
       const ph = rs.reduce((a, r) => a + r.hits, 0), pt = rs.reduce((a, r) => a + r.throws, 0);
       console.log(`${head} player won ${won}/${n}, hits ${ph}/${pt} throws, duel ${avg((r) => r.t)}s, rounds ${avg((r) => r.rounds)}, ` +
@@ -225,6 +287,14 @@ if (strong.duels) {
     must(rate >= STRONG_RANGE.win[0] && rate <= STRONG_RANGE.win[1], `strong player wins ${pct(rate)} (today's range ${pct(STRONG_RANGE.win[0])}-${pct(STRONG_RANGE.win[1])})`);
     must(Math.min(...strong.t) >= STRONG_RANGE.duel[0] && Math.max(...strong.t) <= STRONG_RANGE.duel[1],
       `strong player's duels ${Math.min(...strong.t)}-${Math.max(...strong.t)} s (range ${STRONG_RANGE.duel.join('-')} s)`);
+  }
+}
+if (idle.duels) {
+  const m = median(idle.hitAt);
+  console.log(`idle overall: a bot's first hit median ${m.toFixed(1)} s from GO over ${idle.hitAt.length} rounds; bots took their own returns in ${idle.own}/${idle.duels} duels`);
+  if (!AT && !ONLY) {
+    must(m <= IDLE.firstHit, `an idle player's first hit by a bot: median ${m.toFixed(1)} s from GO (most ${IDLE.firstHit})`);
+    must(idle.own <= IDLE.ownDuels * idle.duels, `bots took their own returns in ${idle.own}/${idle.duels} idle duels (most ${pct(IDLE.ownDuels)})`);
   }
 }
 if (!AT) must(early3 === 0, `bots never throw at anyone in a round's first 3 s: ${early3} did`);

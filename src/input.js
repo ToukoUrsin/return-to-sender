@@ -16,6 +16,7 @@ export class Input {
     this.drag = null;         // { id, x0, y0, x, y }
     this.onRelease = null;    // (dx, dy, len) in CSS pixels, drag vector (end - start)
     this.onTap = null;        // (len) a short press without a drag (starts the game on the title)
+    this.onPress = null;      // () a press on the play field starts (skips a name card, #58)
     this.enterQueued = false;
     this.escQueued = false;
     this.aiming = false;      // set by main while keyboard-aiming: arrows aim, they don't jump
@@ -35,6 +36,7 @@ export class Input {
       if (k === 'w' || k === ' ' || k === 'arrowup') { if (!this.aiming) this.jumpQueued = true; e.preventDefault(); }
       if (k === 'enter') this.enterQueued = true;
       if (k === 'escape') this.escQueued = true;
+      if (k === 'p') this.pauseQueued = true;
       if (k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
@@ -46,6 +48,7 @@ export class Input {
       canvas.setPointerCapture(e.pointerId);
       this.drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
       e.preventDefault();
+      this.onPress?.();
     });
     canvas.addEventListener('pointermove', (e) => {
       if (!this.drag || e.pointerId !== this.drag.id) return;
@@ -98,6 +101,11 @@ export class Input {
   takeEnter() { const j = this.enterQueued; this.enterQueued = false; return j; }
 
   takeEscape() { const j = this.escQueued; this.escQueued = false; return j; }
+
+  takePause() { const j = !!this.pauseQueued; this.pauseQueued = false; return j; }
+
+  /** Drop everything queued (while paused, keys pressed don't fire on the way back). */
+  flush() { this.jumpQueued = this.enterQueued = this.escQueued = this.pauseQueued = this.anyKeyQueued = false; }
 
   takeAnyKey() { const j = !!this.anyKeyQueued; this.anyKeyQueued = false; return j; }
 

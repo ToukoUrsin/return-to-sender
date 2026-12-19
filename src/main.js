@@ -149,7 +149,8 @@ releases = new ReleaseQueue();
 function onReleaseResult(r) {
   if (!r) return;
   if (r.type === 'throw') {
-    const t = dragToThrow(r.drag.dx, r.drag.dy, r.drag.len);
+    // A drag, or a keyboard aim released in the banner (#58: its throw, worked out then).
+    const t = r.drag.key || dragToThrow(r.drag.dx, r.drag.dy, r.drag.len);
     if (!game.throwBall(game.player, t.dx, t.dy, t.speed)) ui.meterNo('Can’t throw now');
     else ui.meterDone();
   } else if (r.type === 'held') ui.meterDone();
@@ -159,9 +160,14 @@ const playing = () => game.state === 'intro' || game.state === 'play' || game.st
 
 /** Any input on a name card skips it and its demo throw (#54). True if it did. */
 const skipCard = () => game.state === 'card' && game.skipCard();
+// #58: the press itself skips the card, so the drag it starts goes on as an aim (released
+// in the banner it is held for GO, or says "Wait for GO").
+let pressSkipped = false;
+input.onPress = () => { pressSkipped = skipCard(); };
 
 input.onRelease = (dx, dy, len) => {
   if (run.state === 'title') { startFromTitle(); return; }
+  pressSkipped = false;
   if (skipCard()) return;
   if (!playing()) {
     // The name card, between rounds: no throw, but not in silence either.
@@ -172,7 +178,8 @@ input.onRelease = (dx, dy, len) => {
 };
 input.onTap = (len) => {
   if (run.state === 'title') { startFromTitle(); return; }
-  if (skipCard()) return;
+  // The tap that skipped the card did its job; no "drag back" for it.
+  if (skipCard() || pressSkipped) { pressSkipped = false; return; }
   if (playing() && !game.player.ko) ui.meterNo(len > 4 ? 'Drag further back' : 'Drag back, then let go');
 };
 
@@ -257,12 +264,13 @@ function handle(e) {
       break;
     case 'round':
       ui.hint('');
-      ui.stamp(`ROUND ${e.round}`, 'info', 900, game.ringCount() ? `RING OF ${game.ringCount()}` : '');
+      // Small, in the corner (#58): aiming is live under it.
+      ui.banner(`ROUND ${e.round}`, game.ringCount() ? `RING OF ${game.ringCount()}` : '', 1300);
       ui.score(game.score, game.bots.map((b) => b.ko));
       break;
     case 'state':
       // The banner's end, named: a release before it says "Wait for GO".
-      if (e.state === 'play') ui.stamp('GO!', 'info', 600);
+      if (e.state === 'play') ui.banner('GO!', '', 700);
       break;
     case 'results':
       // With a halo, the camera pulls back to show it for a beat before the card.
@@ -280,6 +288,26 @@ function handle(e) {
       break;
   }
 }
+
+// ------------------------------------------------------------------ pause
+
+let paused = false;
+/** Pausing is for a moon in progress (not the title or a results card); going on, always. */
+function setPaused(on) {
+  if (on && (paused || run.state !== 'moon' || game.state === 'title')) return;
+  if (!on && !paused) return;
+  paused = on;
+  ui.pause(on);
+  keyAim.cancel();
+  releases.cancel();
+  input.drag = null;
+  if (on) sound.ctx?.suspend?.();
+  else sound.ctx?.resume?.();
+}
+document.getElementById('pause')?.addEventListener('click', (e) => { e.stopPropagation(); setPaused(!paused); });
+document.getElementById('pause-ui')?.addEventListener('click', (e) => { e.stopPropagation(); setPaused(false); });
+// Leaving the tab or the app (a phone call, a swipe home) pauses too.
+document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 
 // ------------------------------------------------------------------ frame loop
 
@@ -300,6 +328,16 @@ function frame(now) {
   if (last === null) last = now;
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)) || 0;
   last = now;
+
+  // Pause (#58): P, or Esc when not aiming with the keys (there Esc drops the aim).
+  if (input.takePause() || (!keyAim.active && input.takeEscape())) setPaused(!paused);
+  if (paused) {
+    // Nothing moves and nothing pressed meanwhile fires on the way back; the scene still draws.
+    input.flush();
+    renderer.frame(game, 0, clock);
+    requestAnimationFrame(frame);
+    return;
+  }
   clock += dt;
 
   // Player controls: screen-left/right mapped to the moon's tangent.
@@ -322,7 +360,10 @@ function frame(now) {
   p.ctrl.duck = input.duck;
 
   // Keyboard aiming (hold F or J): arrows aim instead of walking; release throws.
-  const canAim = !p.ko && (game.state === 'intro' || game.state === 'play') && !p.locked && game.canThrow(p);
+  // #58: also through the round banner (F on the name card skips it and starts the aim); a
+  // release there goes through the release queue like a drag's, held for GO if close.
+  const banner = game.state === 'roundStart';
+  const canAim = !p.ko && (game.state === 'intro' || game.state === 'play' || banner) && !p.locked && (banner || game.canThrow(p));
   const aimHeld = input.held(...AIM_KEYS);
   if (aimHeld && !keyAim.active && canAim && !input.drag) keyAim.start(p.facing * rightIsPlus > 0);
   let keyThrow = null;
@@ -331,7 +372,8 @@ function frame(now) {
     else if (!aimHeld) {
       const a = keyAim.release();
       const t = keyAimToThrow(a, f, rightIsPlus);
-      if (game.throwBall(p, t.dx, t.dy, t.speed)) ui.meterDone();
+      if (banner) onReleaseResult(releases.release(game, p, { key: t }, clock));
+      else if (game.throwBall(p, t.dx, t.dy, t.speed)) ui.meterDone();
       else ui.meterNo(whyNot(game, p)?.text || 'Can’t throw now');
     } else {
       keyAim.update(dt, {
@@ -400,6 +442,8 @@ function frame(now) {
   // The hint line and the round banners sit over your moon (#54).
   const spot = renderer.uiSpot(game);
   ui.setSpot(spot.x, spot.y);
+  // The moon's name card on a spot where no kid stands (#58).
+  if (game.state === 'card' && ui.card) { const cs = renderer.cardSpot(game, ui.card); ui.setCardSpot(cs.x, cs.y); }
   // The opening's nudge: the hand drags back from your kid, the way a flat throw goes round.
   if (ui.nudgeOn) {
     const h = game.headPos(p), d = handDrag(game, p);

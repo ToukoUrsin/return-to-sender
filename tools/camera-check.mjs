@@ -42,6 +42,9 @@ const { buildPlanet, buildKid, KID_STYLES } = await imp('src/models.js');
 const { KID } = await imp('src/game.js');
 const { MOTION } = await imp('src/motion.js');
 const { throwFor } = await imp('src/throwcurve.js');
+const { cardBox } = await imp('src/render.js');
+const { cardLines } = await imp('src/ui.js');
+const { crewOfLevel } = await imp('src/crew.js');
 
 // Deterministic duels (the Spinner still-camera window used to flake): a seeded
 // Math.random (mulberry32), reseeded per duel, and a counting clock in place of
@@ -130,17 +133,14 @@ function hudRects(w, h, isTouch, spot = null) {
 }
 
 /**
- * #54: the round banner ("ROUND 3" over "RING OF 12", the longest it gets) as style.css
- * sets #stamp.info, centred on the spot: font clamp(20px, 4.6vmin, 44px), letters ~0.78 em
- * plus .3em spacing, padding .28em .5em, .09em rules; the sub line clamp(14px, 2.6vmin,
- * 22px), .2em spacing, .4em above; then the tilt it slams in at (up to 10 deg).
+ * #58: the round banner ("ROUND 3" over "RING OF 12", the longest it gets) as style.css sets
+ * #banner, in the top-left corner: font clamp(12px, 2vmin, 16px), letters ~0.75 em plus .2em
+ * spacing, padding .25em .7em, 2px border; the sub line .7 em with .15em spacing.
  */
-function bannerRect(w, h, spot) {
-  const vmin = Math.min(w, h) / 100;
-  const f = Math.min(44, Math.max(20, 4.6 * vmin)), sf = Math.min(22, Math.max(14, 2.6 * vmin));
-  const W = Math.max(7 * f * 1.08 + 1.18 * f, 10 * sf * 0.92), H = 1.74 * f + 1.6 * sf, t = (10 * Math.PI) / 180;
-  const hw = (W * Math.cos(t) + H * Math.sin(t)) / 2, hh = (H * Math.cos(t) + W * Math.sin(t)) / 2;
-  return { l: spot.x - hw, r: spot.x + hw, t: spot.y - hh, b: spot.y + hh };
+function bannerRect(w, h) {
+  const f = Math.min(16, Math.max(12, (2 * Math.min(w, h)) / 100));
+  const W = Math.max(7 * 0.95 * f, 10 * 0.87 * 0.7 * f) + 1.4 * f + 4, H = 1.2 * f + 1.2 * 0.7 * f + 0.5 * f + 4;
+  return { l: 12, r: 12 + W, t: 10, b: 10 + H };
 }
 const overlaps = (a, b) => a.r > b.l && a.l < b.r && a.b > b.t && a.t < b.b;
 
@@ -177,6 +177,30 @@ function bannerPreviews(g) {
 }
 /** The hint line's width in these checks: a long hint ("Drag back from your kid to aim (or hold F)"). */
 const HINT_W = (w) => Math.min(w - 16, 600);
+/** #58: the score and the timer under it, from style.css (#score, #timer), with 7.5 em of score. */
+function scoreRect(w, h) {
+  const vmin = Math.min(w, h) / 100, f = Math.min(30, Math.max(18, 3.2 * vmin)), tf = Math.min(18, Math.max(13, 2.2 * vmin));
+  const b = Math.max(12 + 1.25 * f, 12 + Math.min(42, Math.max(26, 4.6 * vmin)) + 1.2 * tf);
+  return { l: w / 2 - 3.75 * f, r: w / 2 + 3.75 * f, t: 0, b };
+}
+/**
+ * #58: name tags pinned to their kids. A tag left behind by a fast kid trailed it by 50-100
+ * px. Every frame a kid moves on screen (> TAG_PIN.moving px), how far its tag sits behind
+ * it, along the way it moves (px; negative: ahead). Tags pushed aside by something in the way
+ * go either way; one that trails goes one way. Mean and 95% over the duel.
+ */
+// (A tag remembered by its screen spot, before #58: Big Slow on a phone trailed 7.5 px on
+// average, 95% within 54 px; remembered by its offset from the kid: 5.8 and 31.)
+const TAG_PIN = { moving: 0.4, mean: 6, p95: 40 };
+const lastAt = new Map();   // kid -> its hat's screen point last frame
+function tagGap(r, g, t) {
+  const tp = g.kidPoint(t.kid, r.kidTop(3.35)), b = toScreen(r, tp.x, tp.y), was = lastAt.get(t.kid);
+  lastAt.set(t.kid, { x: b.x, y: b.y });
+  if (!was) return null;
+  const vx = b.x - was.x, vy = b.y - was.y, v = Math.hypot(vx, vy);
+  if (v < TAG_PIN.moving) return null;
+  return -((t.x - b.x) * vx + (t.y - b.y) * vy) / v;
+}
 /** A tag with no free spot next to its kid is left out; at most this share of the time. */
 const MAX_HIDDEN_PCT = 10;
 
@@ -451,7 +475,8 @@ for (let li = 0; li < LEVELS.length; li++) {
     const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
     bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
     let t = 0, worst = null, offscreen = null, maxDist = 0, lastMiss = null, unshown = null, marked = 0, tagBad = null, bannerBad = null, banners = 0;
-    const tagStats = { n: 0, away: 0 };
+    const tagStats = { n: 0, away: 0 }, tagGaps = [];
+    let chevN = 0, chevBeside = 0, chevBad = null, cards = 0, cardBad = null;
     // Spinner: from 2.5 s (settled) the camera holds its position and roll.
     const still = L.spin ? { p: null, roll: 0, dp: 0, dr: 0, from: 2.5, to: 22.5 } : null;
     const pw = planetWatch();
@@ -481,24 +506,43 @@ for (let li = 0; li < LEVELS.length; li++) {
         maxDist = Math.max(maxDist, r.dist);
       }
       // Name tags, every 0.25 s of a wide shot during the duel.
-      if (Math.abs(t % 0.25) < 1 / 60 && t > 1.5 && ['card', 'roundStart', 'play'].includes(g.state) && r.wideness() > 0.01) {
+      const wide = t > 1.5 && ['card', 'roundStart', 'play'].includes(g.state) && r.wideness() > 0.01;
+      if (Math.abs(t % 0.25) < 1 / 60 && wide) {
         tagBad = tagBad || tagsOk(r, g, tagStats);
       }
-      // #54: the ROUND N / RING OF N banner (shown 0.9 s from the round's start, slammed in
-      // by 0.3 s) on none of the kids nor an aim preview held through the banner.
-      const into = 1.3 - g.stateT;
-      if (g.state === 'roundStart' && [0.3, 0.6, 0.9].some((s) => Math.abs(into - s) < 0.5 / 60)) {
-        banners++;
-        // No hint in a duel; the spot as main.js gets it, with nothing held, then with each
-        // of the previews held (Renderer.aimPoints, as main.js sets it while you drag).
-        const hw = r.hintW;
-        r.hintW = 0;
-        for (const pv of [null, ...bannerPreviews(g)]) {
-          r.aimPoints = pv ? pv.points : null;
-          bannerBad = bannerBad || uiClear(r, g, bannerRect(r.w, r.h, r.uiSpot(g)), `round ${g.round} banner${pv ? ` (holding ${pv.label})` : ''}`, pv ? [pv] : []);
+      // #58: every frame, as the game lays them out, how far each tag sits from its own kid.
+      if (wide) {
+        r.camera.updateMatrixWorld();
+        // #58: your chevron never on the score or the timer (style.css, worked out here).
+        const ch = r.chevronRect(g);
+        if (ch) {
+          chevN++; if (ch.beside) chevBeside++;
+          const sr = scoreRect(w, h);
+          if (ch.x + ch.hw > sr.l && ch.x - ch.hw < sr.r && ch.y + ch.hh > sr.t && ch.y - ch.hh < sr.b) chevBad = chevBad || `your chevron at (${ch.x.toFixed(0)}, ${ch.y.toFixed(0)}) is on the score / timer (to y ${sr.b.toFixed(0)}), state ${g.state}`;
         }
-        r.aimPoints = null;
-        r.hintW = hw;
+        for (const tg of r.nameTags(g)) { const lag = tagGap(r, g, tg); if (lag !== null) tagGaps.push(lag); }
+      } else lastAt.clear();
+      // #58: the moon's name card (its lines as ui.js writes them; its box as style.css draws
+      // it, render.js cardBox) on none of the kids, wherever main.js puts it (cardSpot).
+      if (g.state === 'card' && t > 0.4 && Math.abs(t % 0.2) < 1 / 60) {
+        cards++;
+        const card = cardLines(L.name, li + 1, LEVELS.length, crewOfLevel(L), 3, false, true, touch);
+        const s = r.cardSpot(g, card), b = cardBox(w, h, card, s.x, s.y);
+        const box = { l: b.x - b.hw, r: b.x + b.hw, t: b.y - b.hh, b: b.y + b.hh };
+        cardBad = cardBad || uiClear(r, g, box, 'name card');
+        if (box.l < 0 || box.r > w || box.t < 0 || box.b > h) cardBad = cardBad || `name card off screen (${box.l.toFixed(0)}..${box.r.toFixed(0)} x ${box.t.toFixed(0)}..${box.b.toFixed(0)})`;
+      }
+      // #54/#58: the ROUND N / RING OF N banner (up 1.3 s from the round's start) and GO!
+      // (0.7 s into play), small in the top-left corner, on none of the kids nor on an aim
+      // preview you may hold meanwhile.
+      const into = 1.3 - g.stateT;
+      const roundUp = g.state === 'roundStart' && [0.3, 0.6, 0.9].some((s) => Math.abs(into - s) < 0.5 / 60);
+      const goUp = g.state === 'play' && [0.1, 0.4, 0.65].some((s) => Math.abs(g.stateT - s) < 0.5 / 60);
+      if (roundUp || goUp) {
+        banners++;
+        for (const pv of [null, ...bannerPreviews(g)]) {
+          bannerBad = bannerBad || uiClear(r, g, bannerRect(r.w, r.h), `round ${g.round} ${goUp ? 'GO!' : 'banner'}${pv ? ` (holding ${pv.label})` : ''}`, pv ? [pv] : []);
+        }
       }
     }
     if (worst) { console.log(`FAIL ${L.name} ${w}x${h}: ${worst}`); fails++; }
@@ -518,6 +562,17 @@ for (let li = 0; li < LEVELS.length; li++) {
       extra = `, still: ${still.dp.toFixed(2)} units / ${still.dr.toFixed(2)} deg over ${span.toFixed(0)} s`;
     }
     if (w < h) extra += `, edge markers on ${(marked / 60).toFixed(1)} s`;
+    // #58: tags pinned to their kids (they once trailed fast bots by 50-100 px).
+    tagGaps.sort((a, b) => a - b);
+    const gq = (q) => tagGaps[Math.min(tagGaps.length - 1, Math.floor(q * tagGaps.length))] ?? 0;
+    const gm = tagGaps.reduce((a, b) => a + b, 0) / Math.max(1, tagGaps.length);
+    if (gm > TAG_PIN.mean || gq(0.95) > TAG_PIN.p95) { console.log(`FAIL ${L.name} ${w}x${h}: name tags trail their moving kids by ${gm.toFixed(1)} px on average (95% within ${gq(0.95).toFixed(0)} px; need <= ${TAG_PIN.mean} / ${TAG_PIN.p95})`); fails++; }
+    extra += `, tags trail moving kids ${gm.toFixed(1)}/${gq(0.95).toFixed(0)} px (mean/95%, ${tagGaps.length} frames)`;
+    lastAt.clear();
+    if (chevBad) { console.log(`FAIL ${L.name} ${w}x${h}: ${chevBad}`); fails++; }
+    if (cardBad || cards < 5) { console.log(`FAIL ${L.name} ${w}x${h}: ${cardBad || `the name card checked only ${cards} times`}`); fails++; }
+    extra += `, name card clear of the kids ${cards} times`;
+    extra += `, chevron clear of the score ${chevN} frames (${chevBeside} beside the kid)`;
     const hidPct = (100 * (tagStats.hidden || 0)) / Math.max(1, tagStats.want);
     if (hidPct > MAX_HIDDEN_PCT) { console.log(`FAIL ${L.name} ${w}x${h}: ${hidPct.toFixed(0)}% of name tags left out (no free spot; most ${MAX_HIDDEN_PCT}%)`); fails++; }
     extra += `, tags ${tagStats.n} ok (${Math.round((100 * tagStats.away) / Math.max(1, tagStats.n))}% away from the moon, ${hidPct.toFixed(0)}% left out), banner clear ${banners} times`;

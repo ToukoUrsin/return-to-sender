@@ -1,10 +1,11 @@
 // Bot brains. Pure logic on top of Game; runs under node.
 import { touchingBody, angleDelta, surfaceR, BALL_R } from './physics.js';
-import { KID } from './game.js';
+import { KID, HALO_REACH } from './game.js';
 import { playOf } from './crew.js';
 
 const AIM_DT = 1 / 120;
 const AIM_T = 3.0;
+const SELF_T = 6.0;         // s a candidate throw is flown to see if it comes down on its thrower
 const THREAT_T = 0.75;
 const QUIET = 3.0;          // s after GO in which a bot never throws
 const GAP = 3.0;            // s between throws at difficulty 0, before style and comeback
@@ -56,12 +57,29 @@ const LONG_FROM = 15, LONG_FULL = 30, LONG_MAX = 0.6;
 const PRESS_EFFORT = 0.6;   // effort added at full pressure
 const PRESS_PACE = 0.5;     // x the pause between throws at full pressure
 const PRESS_NEAR = 1.3;     // rad: a bot under pressure walks towards a kid further round its moon than this
+// Idle players (#58): in any round, round 1 included, a player who hasn't thrown since GO
+// brings full pressure from IDLE_FROM to IDLE_FULL s after GO (the novice's first throw comes
+// by 4.5 s), and one who has gone quiet for R1_FROM..R1_FULL s since a throw (the novice
+// throws again within 6.5 s). That pressure (Bot.straight > CAREFUL) makes a bot play it straight: no
+// lobs, warm-ups or ring throws, it watches its own balls come back (OWN_CAREFUL) and doesn't
+// jump into the halo. Standing still and waiting is never the way to win.
+const IDLE_FROM = 4.5, IDLE_FULL = 5.5;
+const R1_FROM = 7, R1_FULL = 10;
+const CAREFUL = 0.5;
+const OWN_CAREFUL = 0.97;   // chance to notice its own (or a teammate's) ball under pressure
+// The same throw again and again (#58): pressure from SPAM_FROM repeats in a row, full at
+// SPAM_FULL, and a ball of the player's is seen coming at least SPAM_NOTICE of the time.
+const SPAM_FROM = 2, SPAM_FULL = 3, SPAM_NOTICE = 0.85;
+const KEEP_APART = 2.5;     // surface units: a bot never walks nearer another kid than this
+const HALO_LOOK = 1.2;     // s ahead a careful bot looks for a halo ball over it before a jump
 
 // Reading the player (see Bot.watch): bots facing a player who keeps moving try harder.
 const READ = 0.8;           // effort added against a player on the move >= 40% of the time
 const MOBILE_T = 6;         // s of play the read averages over
 const reads = new WeakMap(); // game -> { mobile, time }
 const readOf = (g) => { let r = reads.get(g); if (!r) reads.set(g, r = { mobile: 0, time: g.time }); return r; };
+
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
 
 function gauss() {
   return (Math.random() + Math.random() + Math.random() - 1.5) * 1.414;
@@ -128,14 +146,41 @@ export class Bot {
     return Math.max(-0.6, Math.min(1, d + READ * rf - EASE_WON * g.score.bot * (1 - rf) * (1 - pr) + PUSH_LOST * g.score.player + PRESS_EFFORT * pr));
   }
 
-  /** 0..1 from round 2 on (see PRESS_*; 0 for the player's own bot in the checks). */
+  /**
+   * 0..1 (see PRESS_* and IDLE_*; 0 for the player's own bot in the checks): from round 2 on
+   * with the time since the player's last throw and the round's length; in every round with
+   * no throw from the player since GO; in round 1 with a long quiet.
+   */
   get pressure() {
     const g = this.game;
-    if (this.kid.isPlayer || g.round < 2) return 0;
-    const clamp = (x) => Math.max(0, Math.min(1, x));
-    return Math.max(clamp((g.playerQuietT - PRESS_FROM) / (PRESS_FULL - PRESS_FROM)),
-      LONG_MAX * clamp((g.roundElapsed - LONG_FROM) / (LONG_FULL - LONG_FROM)));
+    if (this.kid.isPlayer || g.state !== 'play' || g.round < 2) return this.straight;
+    return Math.max(this.straight, clamp01((g.playerQuietT - PRESS_FROM) / (PRESS_FULL - PRESS_FROM)),
+      LONG_MAX * clamp01((g.roundElapsed - LONG_FROM) / (LONG_FULL - LONG_FROM)));
   }
+
+  /**
+   * 0..1, the part of the pressure that makes a bot play it straight (#58): no throw from
+   * the player since GO, a long quiet (R1_*, any round), or the same throw again (spamRead).
+   * A player who keeps throwing different throws (the novice) never brings it.
+   */
+  get straight() {
+    const g = this.game;
+    if (this.kid.isPlayer || g.state !== 'play') return 0;
+    const idle = g.playerThrows === 0 ? clamp01((g.roundElapsed - IDLE_FROM) / (IDLE_FULL - IDLE_FROM)) : 0;
+    return Math.max(idle, clamp01((g.playerQuietT - R1_FROM) / (R1_FULL - R1_FROM)), this.spamRead);
+  }
+
+  /**
+   * 0..1: the player keeps throwing the same throw (Game.playerRepeats, #58): from
+   * SPAM_FROM repeats in a row to full at SPAM_FULL. The bots have seen that one before.
+   */
+  get spamRead() {
+    const n = this.game.playerRepeats || 0;
+    return Math.max(0, Math.min(1, (n - SPAM_FROM + 1) / (SPAM_FULL - SPAM_FROM + 1)));
+  }
+
+  /** Under enough pressure to play it straight (see CAREFUL). */
+  get careful() { return this.straight > CAREFUL; }
 
   /** 0 (stands and throws: a new player) .. 1 (on the move 40%+ of the time). */
   get readFrac() { return Math.max(0, Math.min(1, (readOf(this.game).mobile - 0.1) / 0.3)); }
@@ -232,8 +277,10 @@ export class Bot {
       if (d.ring && d.t > -0.5) hold = true;
       if (d.act === 'jump' && d.t <= (d.early ? 0.45 : 0.2) && d.t > -0.2) act = d.early ? 'hop' : 'jump';
       if (d.act === 'duck' && d.t <= (d.long ? 0.5 : 0.18) && d.t > (d.long ? -0.5 : -0.25)) act = act || 'duck';
-      if (d.act === 'walk' && d.t > -0.2) { c.move = d.dir; }
+      if (d.act === 'walk' && d.t > -0.2 && !this.crowded(d.dir)) { c.move = d.dir; }
     }
+    // Playing it straight, a bot doesn't jump into the halo: it ducks instead.
+    if (act === 'jump' && this.careful && this.haloOver()) act = 'duck';
     if ((act === 'jump' || act === 'hop') && k.alt <= 0) { c.jump = true; c.hop = act === 'hop'; }   // Pip's far-too-early panic: a short low flinch
     if (act === 'duck') c.duck = true;
     if (act || c.move || hold) { k.windup = 0; return; }
@@ -272,6 +319,18 @@ export class Bot {
       }
       this.walkT = 0.4 + Math.random() * 1.2;
     }
+    // Playing it straight (#58): the breather is over (the first aimed throw comes after one
+    // wind-up), and no more ring throws.
+    if (this.careful) {
+      const now = g.roundElapsed, lead = pl.windup + pl.ready;
+      this.nextRing = false;
+      // (Never inside the round's QUIET s: the breather stands.)
+      const first = Math.max(QUIET + 0.05, now + lead);
+      if (this.throws === 0 && this.aimAt > first) this.aimAt = this.aimFrom = first;
+      // A gap set before the pressure came is cut to what it would be now.
+      else if (this.throws > 0) this.aimAt = Math.min(this.aimAt, Math.max(now + lead, this.lastAim + (GAP - 1.5 * this.effort) * pl.gap * this.pace));
+      if (this.throwT > this.aimAt - now) this.throwT = Math.max(0, this.aimAt - now);
+    }
     this.throwT -= dt;
     // Nobody has thrown for a while: the first bot standing throws by STALL s.
     if (this.stallBreaker) {
@@ -282,6 +341,8 @@ export class Bot {
     // wind-up of the style's length (k.windup 0..1, read by the renderer).
     const wind = pl.windup, pre = wind + pl.ready;
     if (this.throwT > pre) c.move = this.walkDir;
+    // Never onto another kid's spot (#58): stop short of anyone ahead on our moon.
+    if (c.move && this.crowded(c.move)) c.move = 0;
     else if (!this.primed) {
       this.primed = true;
       if (k.alt <= 0 && Math.random() < pl.preJump) { c.jump = true; c.hop = true; }
@@ -292,7 +353,7 @@ export class Bot {
     if (this.throwT <= 0 && k.alt <= 0 && Math.abs(k.vTheta) < 0.05 && g.canThrow(k)) {
       // Round 1's first two throws are warm-ups: easy to see, loose on purpose. The lobs
       // and warm-ups are for a player who stands still; one already on the move gets none.
-      const easy = this.readFrac < 0.5;
+      const easy = this.readFrac < 0.5 && !this.careful;
       const warmup = easy && g.round === 1 && this.throws < 2;
       const lob = easy && this.throws < this.lobs;
       const now = g.roundElapsed;
@@ -322,7 +383,7 @@ export class Bot {
         // A ring throw aims at nobody: it comes between the aimed throws, not instead of one.
         // After an aimed throw the next is due a gap later; a ring throw wanted meanwhile
         // goes in that gap if it fits (a wind-up's room to spare), else after the aimed one.
-        if (!this.ringJob) this.aimAt = now + (GAP - 1.5 * diff + Math.random() * 0.9) * pl.gap * this.pace;
+        if (!this.ringJob) { this.lastAim = now; this.aimAt = now + (GAP - 1.5 * diff + Math.random() * 0.9) * pl.gap * this.pace; }
         this.nextRing = Math.random() < this.ringChance;
         const ringGap = (RING_GAP[0] + Math.random() * RING_GAP[1]) * (g.bots.length > 1 ? 1.5 : 1);
         const fits = now + ringGap + pl.windup + pl.ready < this.aimAt;
@@ -330,6 +391,36 @@ export class Bot {
         this.stall = this.ringJob = false;
       }
     }
+  }
+
+  /** Another kid standing on our moon within KEEP_APART (surface units) ahead of us, the way dir goes. */
+  crowded(dir) {
+    const g = this.game, k = this.kid, a = g.kidAngle(k), r = g.groundR(k);
+    for (const o of g.kids) {
+      if (o === k || o.ko || o.bi !== k.bi) continue;
+      const d = angleDelta(a, g.kidAngle(o)) * r;
+      if (Math.sign(d) === Math.sign(dir) && Math.abs(d) < KEEP_APART) return true;
+    }
+    return false;
+  }
+
+  /**
+   * A halo ball passes over us within the next HALO_LOOK s, close enough for a jump to meet
+   * it (its angle round our moon near ours, and in a jump's reach: Game's HALO_REACH).
+   */
+  haloOver() {
+    const g = this.game, k = this.kid, body = g.bodyOf(k), a = g.kidAngle(k), top = g.groundR(k) + HALO_REACH + 0.5;
+    const C = g.lapCenter;
+    for (const b of g.balls) {
+      if (!b.halo || b.ghost) continue;
+      // It circles the lap centre (Game.stepHalo), at its lane once risen.
+      const h = b.halo, r = Math.hypot(b.x - C.x, b.y - C.y), w = h.dir * Math.sqrt(h.gm / (r * r * r));
+      for (let t = 0; t <= HALO_LOOK; t += 0.1) {
+        const q = h.a + w * t, x = C.x + Math.cos(q) * r - body.x, y = C.y + Math.sin(q) * r - body.y;
+        if (Math.hypot(x, y) < top && Math.abs(angleDelta(a + body.spin * t, Math.atan2(y, x))) < 0.35) return true;
+      }
+    }
+    return false;
   }
 
   /** Predict each ball a little ahead; decide once per ball whether we notice it. */
@@ -341,10 +432,16 @@ export class Bot {
     k.duck = false; k.alt = 0;
     const circles = g.kidCircles(k);
     k.duck = duck; k.alt = alt;
-    const body = g.bodyOf(k), ground = g.groundR(k);
+    const body = g.bodyOf(k), ground = g.groundR(k), spin = body.spin || 0;
+    // The circles ride the moon's spin (Spinner carries us ~4.5 units a second).
+    for (const c of circles) { c.a = Math.atan2(c.y - body.y, c.x - body.x); c.d = Math.hypot(c.x - body.x, c.y - body.y); }
     const p = (this.probe ||= new Probe());
+    const careful = this.careful;
     for (const b of g.balls) {
-      if (b.halo || b.ghost || this.decided.has(b.id)) continue;   // the halo hits nobody
+      if (b.halo || b.ghost) continue;   // the halo hits nobody
+      const seen = this.decided.get(b.id);
+      // Playing it straight, a ball of ours (or a teammate's) we let go is looked at again.
+      if (seen && !(careful && seen.act === 'none' && !b.owner.isPlayer)) continue;
       if (b.owner === k && !b.cleared) continue;
       p.x = b.x; p.y = b.y; p.vx = b.vx; p.vy = b.vy; p.ax = b.ax; p.ay = b.ay;
       let hitT = -1, hitH = 0;
@@ -352,8 +449,8 @@ export class Bot {
         probeStep(p, g.bodies, AIM_DT);
         if (touchingBody(g.bodies, p.x, p.y, b.r * 0.6)) break;
         for (const c of circles) {
-          const rr = c.r + b.r + 0.1;
-          if ((p.x - c.x) ** 2 + (p.y - c.y) ** 2 < rr * rr) { hitT = t; hitH = Math.sqrt((p.x - body.x) ** 2 + (p.y - body.y) ** 2) - ground; break; }
+          const rr = c.r + b.r + 0.1, a = c.a + spin * t;
+          if ((p.x - body.x - Math.cos(a) * c.d) ** 2 + (p.y - body.y - Math.sin(a) * c.d) ** 2 < rr * rr) { hitT = t; hitH = Math.sqrt((p.x - body.x) ** 2 + (p.y - body.y) ** 2) - ground; break; }
         }
         if (hitT >= 0) break;
       }
@@ -366,8 +463,12 @@ export class Bot {
       // A ring ball of ours, or a teammate's (bots see each other throw them): known to come
       // round at head height.
       const ring = own ? this.ringBalls.has(b.id) : !!b.ring && !b.owner.isPlayer && !k.isPlayer;
-      const p0 = ring ? RING_NOTICE
+      let p0 = ring ? RING_NOTICE
         : Math.min(0.97, Math.max(0.1, (own ? 0.3 * pl.noticeOwn : NOTICE[0]) + (NOTICE[1] - NOTICE[0]) * diff + pl.notice - crowd));
+      // Playing it straight (#58), a bot watches its own balls (and its teammates') come back.
+      if ((own || !b.owner.isPlayer) && this.careful) p0 = Math.max(p0, OWN_CAREFUL);
+      // ...and the player's same throw again is no surprise.
+      else if (b.owner.isPlayer && !k.isPlayer) p0 = Math.max(p0, SPAM_NOTICE * this.spamRead);
       if (Math.random() > p0) { this.decided.set(b.id, { act: 'none', t: hitT }); continue; }
       let act;
       if (ring && hitH > KID.duckY + KID.duckR + b.r) {
@@ -410,16 +511,25 @@ export class Bot {
     probeAccel(p, g.bodies);
     const th = this.th || (this.th = { x: 0, y: 0 });
     let minD2 = Infinity, minT = 0, selfRisk = false, cleared = false;
-    for (let t = AIM_DT; t < maxT; t += AIM_DT) {
+    // Past maxT only our own head counts (#58): a high lob can take longer to come down on us.
+    const until = Math.max(maxT, SELF_T);
+    for (let t = AIM_DT; t < until; t += AIM_DT) {
       probeStep(p, g.bodies, AIM_DT);
       if (touchingBody(g.bodies, p.x, p.y, BALL_R * 0.6)) break;
+      if (t >= maxT) {
+        const sx = p.x - own.x, sy = p.y - own.y, bx = p.x - this.ownBody.x, by = p.y - this.ownBody.y;
+        if (cleared && (sx * sx + sy * sy < 1.2 * 1.2 || bx * bx + by * by < 1.2 * 1.2)) { selfRisk = true; break; }
+        continue;
+      }
       // Target keeps walking as it is now (and rides its moon's spin).
       g.predictHead(tgt, t, 0.7, th);
       const ex = p.x - th.x, ey = p.y - th.y, d2 = ex * ex + ey * ey;
       if (d2 < minD2) { minD2 = d2; minT = t; }
       const sx = p.x - own.x, sy = p.y - own.y, ds2 = sx * sx + sy * sy;
+      const bx = p.x - this.ownBody.x, by = p.y - this.ownBody.y, db2 = bx * bx + by * by;
       if (ds2 > 2.2 * 2.2) cleared = true;
-      else if (cleared && ds2 < 1.2 * 1.2) { selfRisk = true; break; }
+      // Back on our head, or (#58) down on our body.
+      else if (cleared && (ds2 < 1.2 * 1.2 || db2 < 1.2 * 1.2)) { selfRisk = true; break; }
       if (d2 < 0.09) break;
     }
     // Dumber bots don't think about their own returns.
@@ -436,6 +546,7 @@ export class Bot {
     const rel = g.release(k);
     const f = g.frame(k);
     const own = g.headPos(k);
+    this.ownBody = g.kidPoint(k, KID.bodyY);
     const body = g.bodyOf(k);
     // Speeds relative to the local circular speed (a summit or a small moon differ).
     const vc = Math.sqrt(body.gm / Math.hypot(rel.x - body.x, rel.y - body.y));
@@ -446,17 +557,23 @@ export class Bot {
     const pl = this.play;
     const showOff = !lob && Math.random() < (onSummit ? Math.max(0.6, pl.showOff + 0.3) : pl.showOff);
     const maxT = showOff ? 6.5 : AIM_T;
+    // Playing it straight (#58), any angle that gets there: a lob over half the moon rarely
+    // does (Mabel's), a flat one round it does.
+    const straight = !lob && !warmup && this.careful;
+    // ...and never one that comes back on our own head; nor an opening lob (one so high it
+    // comes back down on us is no throw at anyone).
+    const selfCost = straight || lob ? 100 : 4 * Math.max(0, diff);
     let best = null;
     for (const side of [-1, 1]) {
-      const deg0 = lob ? 45 : showOff ? -4 : pl.minDeg, deg1 = lob ? 76 : pl.maxDeg;
+      const deg0 = lob ? 45 : showOff ? -4 : straight ? Math.min(pl.minDeg, -4) : pl.minDeg, deg1 = lob ? 76 : straight ? Math.max(pl.maxDeg, 60) : pl.maxDeg;
       for (let deg = deg0; deg <= deg1; deg += showOff ? 3 : lob ? 4 : 7) {
         if (showOff && deg > 14) break;
         const a = (deg * Math.PI) / 180;
         const dx = f.tx * side * Math.cos(a) + f.ux * Math.sin(a);
         const dy = f.ty * side * Math.cos(a) + f.uy * Math.sin(a);
-        const v0 = showOff ? vc * 0.98 : vc * pl.vMin;
+        const v0 = showOff ? vc * 0.98 : vc * (straight ? Math.min(pl.vMin, 0.45) : pl.vMin);
         for (let v = v0; v <= vc * vTop; v += vc * (showOff ? 0.03 : 0.08)) {
-          const score = this.scoreThrow(rel, dx * v, dy * v, tgt, own, maxT, showOff ? 0.05 : 0.25, 4 * Math.max(0, diff));
+          const score = this.scoreThrow(rel, dx * v, dy * v, tgt, own, maxT, showOff ? 0.05 : 0.25, selfCost);
           if (!best || score < best.score) best = { score, deg, side, v };
           yield;
         }
@@ -472,7 +589,7 @@ export class Bot {
         const dx = f.tx * c.side * Math.cos(a) + f.ux * Math.sin(a);
         const dy = f.ty * c.side * Math.cos(a) + f.uy * Math.sin(a);
         for (let v = Math.max(vc * 0.2, c.v - sv); v <= Math.min(vc * vTop, c.v + sv) + 1e-9; v += sv / 4) {
-          const score = this.scoreThrow(rel, dx * v, dy * v, tgt, own, maxT, showOff ? 0.05 : 0.25, 4 * Math.max(0, diff));
+          const score = this.scoreThrow(rel, dx * v, dy * v, tgt, own, maxT, showOff ? 0.05 : 0.25, selfCost);
           if (score < best.score) best = { score, deg, side: c.side, v };
           yield;
         }
