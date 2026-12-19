@@ -59,6 +59,7 @@ export class Game {
     this.spinAngle = 0;
     this.timeScale = 1;
     this.targetScale = 1;
+    this.hitStop = 0;
     this.acc = 0;
     this.round = 0;
     this.score = { player: 0, bot: 0 };
@@ -409,8 +410,9 @@ export class Game {
     kid.koDir = (ball.vx * f.tx + ball.vy * f.ty) > 0 ? 1 : -1;
     kid.ko = true;
     kid.koT = 0;
-    kid.vTheta = kid.koDir * 2.2 / this.R;
-    kid.vAlt = Math.max(kid.vAlt, 4);
+    kid.vTheta = kid.koDir * 3 / this.R;
+    kid.vAlt = Math.max(kid.vAlt, 6);
+    this.hitStop = 0.08;          // a beat of stillness sells the impact
     kid.duck = false;
     this.removeBall(ball, 'hit');
     this.emit('hit', { ball, kid, self, laps, trick, x: ball.x, y: ball.y });
@@ -425,6 +427,7 @@ export class Game {
   /** Advance by real time `realDt` (seconds). */
   update(realDt) {
     realDt = Math.min(realDt, 0.1);
+    if (this.hitStop > 0) { this.hitStop -= realDt; return; }
     // Ease time scale (slow motion) in real time.
     const k = 1 - Math.exp(-realDt * (this.targetScale < this.timeScale ? 12 : 2.5));
     this.timeScale += (this.targetScale - this.timeScale) * k;
