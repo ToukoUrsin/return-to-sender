@@ -2,7 +2,7 @@
 import { Game } from '../src/game.js';
 
 function run(label, throws) {
-  const g = new Game();
+  const g = new Game({ intro: true });
   const log = [];
   let t = 0, ti = 0, wait = 0.5;
   while (t < 40 && g.round < 1) {

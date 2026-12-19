@@ -1,5 +1,5 @@
 // Bot brains. Pure logic on top of Game; runs under node.
-import { makeParticle, verlet, touchingBody, BALL_R } from './physics.js';
+import { makeParticle, verlet, touchingBody, angleDelta, BALL_R } from './physics.js';
 import { KID } from './game.js';
 
 const AIM_DT = 1 / 120;
@@ -11,10 +11,11 @@ function gauss() {
 }
 
 export class Bot {
-  constructor(game, kid, target) {
+  constructor(game, kid, target, index = 0) {
     this.game = game;
     this.kid = kid;
     this.target = target;
+    this.index = index;         // bots on the same moon stagger their throws
     this.throwT = 1.6;
     this.walkT = 0;
     this.walkDir = 0;
@@ -23,13 +24,16 @@ export class Bot {
     this.duckT = 0;
   }
 
+  /** The target kid (a kid, or a function returning one). */
+  get tgt() { return typeof this.target === 'function' ? this.target() : this.target; }
+
   reset() {
     this.aimJob = null;
     // A breather at round start: the bot waits ~2 s after "go" before its first throw,
     // and its opening throws are slow high lobs you can see coming.
-    this.throwT = 2.0 + Math.random() * 0.6;
+    this.throwT = 2.0 + Math.random() * 0.6 + this.index * 1.3;
     this.throws = 0;
-    this.lobs = Math.max(0, 3 - this.game.round);
+    this.lobs = this.game.round === 1 ? (this.game.level.lobs ?? 1) : 0;
     this.kid.windup = 0;
     this.decided.clear();
     this.duckT = 0;
@@ -60,10 +64,15 @@ export class Bot {
     if (act === 'duck') c.duck = true;
     if (act || c.move) { k.windup = 0; return; }
 
-    // --- Wander.
+    // --- Wander. On a mountain moon, head for the summit: it's the hill to hold.
     this.walkT -= dt;
+    const peak = g.bodyOf(k).peak;
     if (this.walkT <= 0) {
       this.walkDir = Math.random() < 0.45 ? 0 : (Math.random() < 0.5 ? -1 : 1);
+      if (peak && Math.random() < 0.35 + 0.4 * diff) {
+        const toPeak = angleDelta(g.kidAngle(k), peak.angle + g.bodyOf(k).rot);
+        this.walkDir = Math.abs(toPeak) < 0.06 ? 0 : Math.sign(toPeak);
+      }
       this.walkT = 0.4 + Math.random() * 1.2;
     }
     this.throwT -= dt;
@@ -91,6 +100,7 @@ export class Bot {
   scanThreats(diff) {
     const g = this.game, k = this.kid;
     const circles = g.kidCircles({ ...k, duck: false, alt: 0 });
+    const body = g.bodyOf(k), ground = g.groundR(k);
     for (const b of g.balls) {
       if (this.decided.has(b.id)) continue;
       if (b.owner === k && !b.cleared) continue;
@@ -101,7 +111,7 @@ export class Bot {
         if (touchingBody(g.bodies, p.x, p.y, b.r * 0.6)) break;
         for (const c of circles) {
           const rr = c.r + b.r + 0.1;
-          if ((p.x - c.x) ** 2 + (p.y - c.y) ** 2 < rr * rr) { hitT = t; hitH = Math.hypot(p.x, p.y) - g.R; break; }
+          if ((p.x - c.x) ** 2 + (p.y - c.y) ** 2 < rr * rr) { hitT = t; hitH = Math.hypot(p.x - body.x, p.y - body.y) - ground; break; }
         }
         if (hitT >= 0) break;
       }
@@ -131,14 +141,19 @@ export class Bot {
    * A generator: yields after every candidate so the work can be spread over frames.
    */
   *aim(diff, lob = false) {
-    const g = this.game, k = this.kid, tgt = this.target;
-    if (tgt.ko) return null;
+    const g = this.game, k = this.kid, tgt = this.tgt;
+    if (!tgt || tgt.ko) return null;
     const rel = g.release(k);
     const f = g.frame(k);
     const own = g.headPos(k);
-    const L = g.level;
+    const body = g.bodyOf(k);
+    // Speeds relative to the local circular speed (a summit or a small moon differ).
+    const vc = Math.sqrt(body.gm / Math.hypot(rel.x - body.x, rel.y - body.y));
+    const vTop = g.bodies.length > 1 ? 1.4 : 1.25;
     // Sometimes go for a long flight (Around the World); those can come back on us.
-    const showOff = !lob && Math.random() < 0.3;
+    // On a summit, the long flat throw is the whole point.
+    const onSummit = body.peak && Math.abs(angleDelta(g.kidAngle(k), body.peak.angle + body.rot)) < 0.12;
+    const showOff = !lob && Math.random() < (onSummit ? 0.6 : 0.3);
     const maxT = showOff ? 6.5 : AIM_T;
     let best = null;
     for (const side of [-1, 1]) {
@@ -147,20 +162,20 @@ export class Bot {
         const a = (deg * Math.PI) / 180;
         const dx = f.tx * side * Math.cos(a) + f.ux * Math.sin(a);
         const dy = f.ty * side * Math.cos(a) + f.uy * Math.sin(a);
-        const v0 = showOff ? L.vCirc * 0.98 : L.vCirc * 0.45;
-        for (let v = v0; v <= L.vCirc * 1.25; v += L.vCirc * (showOff ? 0.03 : 0.08)) {
+        const v0 = showOff ? vc * 0.98 : vc * 0.45;
+        for (let v = v0; v <= vc * vTop; v += vc * (showOff ? 0.03 : 0.08)) {
           const p = makeParticle(rel.x, rel.y, rel.vx + dx * v, rel.vy + dy * v, g.bodies);
           let minD = Infinity, minT = 0, selfRisk = false, cleared = false;
           for (let t = AIM_DT; t < maxT; t += AIM_DT) {
             verlet(p, g.bodies, AIM_DT);
             if (touchingBody(g.bodies, p.x, p.y, BALL_R * 0.6)) break;
-            // Target keeps walking as it is now.
-            const ta = g.kidAngle(tgt) + tgt.vTheta * t * 0.7, tr = g.R + KID.headY;
-            const d = Math.hypot(p.x - Math.cos(ta) * tr, p.y - Math.sin(ta) * tr);
+            // Target keeps walking as it is now (and rides its moon's spin).
+            const th = g.predictHead(tgt, t);
+            const d = Math.hypot(p.x - th.x, p.y - th.y);
             if (d < minD) { minD = d; minT = t; }
             const ds = Math.hypot(p.x - own.x, p.y - own.y);
-            if (ds > 1.6) cleared = true;
-            else if (cleared && ds < 0.9) { selfRisk = true; break; }
+            if (ds > 2.2) cleared = true;
+            else if (cleared && ds < 1.2) { selfRisk = true; break; }
             if (d < 0.3) break;
           }
           // Dumber bots don't think about their own returns.
