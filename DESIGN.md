@@ -323,6 +323,31 @@ then swells back over ~1 s.
   vendored in `vendor/three/` (MIT). No build step, no server code.
 - A CSS-only splash shows instantly while three.js loads.
 - URL flags: `?skip` skips the opening, `?intro` forces it, `?moon=N` starts
-  at moon N (1–5), `?selftest` checks the camera after 2 s.
+  at moon N (1–5), `?selftest` checks the camera after 2 s, `?perf` logs
+  frame time and draw calls every 5 s.
+
+### Frame budget (phones)
+
+There's no GPU here, so the budget is what can be checked under node
+(`tools/perf-check.mjs` builds the real renderer around a stand-in for
+WebGL and plays bot duels on every moon at 1280×720 and 390×844):
+
+| | Budget | Measured |
+|---|---|---|
+| JS per frame (this machine; phones ~4–6× slower) | avg ≤ 2.5 ms, p95 ≤ 5 ms | avg 0.1–0.3 ms, p95 ≤ 0.8 ms |
+| Draw calls | ≤ 100 | 41–65 (was 137–227) |
+| Allocation per frame | ≤ 128 KB (a 16 MB young generation fills every ~2 s, each scavenge < 1 ms) | ~20–75 KB |
+| Pixel ratio | ≤ 1.5 on touch screens, ≤ 2 elsewhere | |
+
+How: kids merge their rigid parts into vertex-coloured meshes (28 → 14
+meshes), props merge per moon, footprints/splats/lumps are one instanced
+mesh each per moon with a per-instance fade, ball meshes and trails are
+pooled, trails/puffs/sparkles write typed arrays directly, and the hot loops
+(bot aiming, threat scans, ball stepping) avoid `Math.hypot` and per-step
+objects.
+
+At run time a frame meter (`src/perf.js`) watches 5 s windows; if a whole
+window averages over 20 ms a frame, quality steps down once: pixel ratio 1,
+no twinkling sparkles. `?perf` prints the meter.
   `window.__rts` exposes the game and run for debugging.
 - Node checks: see the README.

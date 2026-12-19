@@ -23,7 +23,9 @@ Five moons, a best-of-3 duel on each. The scripted opening plays on the first
 run only (stored in localStorage, with your best result).
 
 URL flags: `?skip` skips the opening, `?intro` forces it, `?moon=N` starts at
-moon N (1–5). `?selftest` logs `[rts] selftest ok` or `[rts] selftest FAIL: ...`
+moon N (1–5). `?perf` logs frame time, draw calls and triangles every 5 s
+(`[rts] perf: frame 16.7 ms (60 fps) · p95 … · js … · draw calls … · tris … ·
+hitches … · pr …`). `?selftest` logs `[rts] selftest ok` or `[rts] selftest FAIL: ...`
 after 2 s (camera finite, every moon in view).
 
 ## Checks (node, no browser)
@@ -39,6 +41,7 @@ node tools/run-check.mjs     # the five-moon run, cards, saved best and opening 
 node tools/trick-check.mjs   # trick shots: names, counts, a real Around the World
 node tools/crew-check.mjs    # bot casting, colours, short lines, bubbles stay rare
 node tools/music-check.mjs   # keys and tempos per moon, bar-line switches, ducking, mute
+node tools/perf-check.mjs    # frame budget: CPU, draw calls, allocations, every moon, both sizes
 node tools/static-check.mjs  # imports, three.js names, builds the models
 node tools/camera-check.mjs  # camera never NaN, every kid in view, all moons, both orientations
 ```
