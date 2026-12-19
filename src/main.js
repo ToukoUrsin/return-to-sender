@@ -5,6 +5,7 @@
 //   ?skip      skip the title and never play the opening (also with ?moon=N)
 //   ?intro     play the scripted opening even if it has been seen; wins over ?skip
 //   ?selftest  after 2 s log "[rts] selftest ok" or "[rts] selftest FAIL: ..."
+//   ?film=S1   film mode: one shot of the trailer, stepped by the host (see film.js)
 import { Run } from './run.js';
 import { LEVELS } from './levels.js';
 import { Renderer } from './render.js';
@@ -19,6 +20,13 @@ import { KeyAim, AIM_KEYS, aimToWorld } from './aim.js';
 import { dragFrac, throwFor, curveFrac, orbitBandFor, whyNot, ReleaseQueue } from './throwcurve.js';
 
 const params = new URLSearchParams(location.search);
+// ?film=S1..S10: the trailer's shots (film.js). Film mode owns the page: the game below
+// never starts, and without ?film nothing of film.js is even loaded.
+if (params.has('film')) {
+  const { boot } = await import('./film.js');
+  await boot(params.get('film'));
+  await new Promise(() => {});
+}
 const ui = new UI();
 const sound = new Sound();
 ui.setMuted(sound.muted);

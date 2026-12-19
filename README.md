@@ -33,6 +33,45 @@ on Pebble's duel). `?intro` forces the opening and wins over `?skip`. `?perf` lo
 hitches … · pr …`). `?selftest` logs `[rts] selftest ok` or `[rts] selftest FAIL: ...`
 after 2 s (camera finite, every moon in view).
 
+## Film mode (the trailer)
+
+`?film=S1` … `?film=S10` plays one shot of the ~70 s trailer, made from the game
+itself: the real scene through a director camera, with a clean feed (no HUD,
+buttons, hints, tags or chevron; stamps and speech bubbles only in the shots
+that use them). Nothing of it loads without `?film`. The page doesn't run on
+its own clock; the host steps it:
+
+```js
+await page.waitForFunction(() => window.__film?.ready);
+const { frames } = await page.evaluate(() => window.__film);   // duration x 30
+for (let i = 0; i < frames; i++) {
+  await page.evaluate((i) => window.__film.frame(i), i);        // exactly 1/30 s, then render
+  await page.screenshot({ path: `S4-${String(i).padStart(4, '0')}.png` });
+}
+const { wav } = await page.evaluate(() => window.__film.audio('S4'));   // base64 WAV
+```
+
+`frame(i)` goes forward only (reload to retake); every take is seeded, so it is
+the same each time. Screenshot the page (not the canvas) to get the stamps and
+bubbles. `audio(shot)` renders the shot's music and effects offline with the
+game's own synth, aligned to frame 0 and exactly as long as the shot (it also
+gives a blob `url`). The music runs at 120 bpm, so laid end to end in order the
+shots' cuts and S8's peak all fall on a downbeat. `__film.shots` lists the shots
+with their lengths and start times.
+
+| Shot | s | |
+|---|---|---|
+| S1 | 6 | Dawn on Pebble: the camera orbits, the sun rises behind the kid |
+| S2 | 8 | The throw: wind-up, a fast flat throw, the camera follows it round |
+| S3 | 8 | The lap: wide, the trail draws the lap; the kid turns the other way |
+| S4 | 6 | Return to Sender: slow motion on the back of the head, bonk, pratfall, stamp |
+| S5 | 6 | Big Slow: Mabel's lazy lob across the aurora |
+| S6 | 6 | Spinner: the same throw twice from the same spot; one orbits, one drops |
+| S7 | 8 | Double Moon: the figure-eight; Dex ducks |
+| S8 | 8 | The halo: a show duel; on the hit at 4 s the survivors rise into the ring |
+| S9 | 6 | Newton's Mountain: from the summit by the cannon, round past Pip and back |
+| S10 | 7 | End: pull back from the haloed moon, the title arc appears |
+
 ## Checks (node, no browser)
 
 `sh tools/check-all.sh` runs all of them (what a pull request must pass).
@@ -54,6 +93,7 @@ node tools/ring-check.mjs    # the ring: survivors rise into the halo, harmless,
 node tools/perf-check.mjs    # frame budget: CPU, draw calls, allocations, every moon, both sizes
 node tools/static-check.mjs  # imports, three.js names, builds the models
 node tools/camera-check.mjs  # camera never NaN, every kid in view, all moons, both orientations
+node tools/film-check.mjs    # film mode: frame counts, marks within 2 frames, framing, WAV lengths
 ```
 
 ## Layout
@@ -67,6 +107,7 @@ node tools/camera-check.mjs  # camera never NaN, every kid in view, all moons, b
 - `src/render.js`: three.js scene and camera
 - `src/models.js`: kid rig, props, planet
 - `src/input.js`, `src/audio.js`, `src/ui.js`, `src/main.js`: browser glue
+- `src/film.js`: film mode (`?film=S1..S10`): shot scripts, director camera, offline soundtrack
 
 See [DESIGN.md](DESIGN.md) for the design and the numbers.
 
