@@ -174,7 +174,7 @@ function handle(e) {
       onGame(e.game);
       break;
     case 'card':
-      ui.nameCard(e.level.name, e.index + 1, LEVELS.length, crewOfLevel(e.level));
+      ui.nameCard(e.level.name, e.index + 1, LEVELS.length, crewOfLevel(e.level), run.mittens, run.retry);
       ui.hideBubble();
       sound.stamp(false);
       break;

@@ -76,6 +76,7 @@ export class Game {
   /**
    * opts.level: index into LEVELS. opts.intro: play the scripted opening (Pebble).
    * opts.title: the title-screen scene. opts.up: the camera's "up" angle (fixed-camera moons).
+   * opts.noDemo: no demo throw on the name card (a moon tried again after losing it).
    */
   constructor(opts = {}) {
     this.levelIndex = opts.level ?? 0;
@@ -101,6 +102,7 @@ export class Game {
     this.roundT = ROUND_TIME;
     this.stateT = 0;
     this.title = !!opts.title;
+    this.noDemo = !!opts.noDemo;
 
     this.kids = [];
     let nb = 0;
@@ -279,7 +281,7 @@ export class Game {
     this.timeScale = this.targetScale = 1;
     this.setState('card', CARD_TIME);
     this.emit('card', { level: this.level, index: this.levelIndex });
-    const demos = this.level.demo ? [].concat(this.level.demo) : [];
+    const demos = this.level.demo && !this.noDemo ? [].concat(this.level.demo) : [];
     demos.forEach((d, i) => this.spawnDemo(d, i));
   }
 
