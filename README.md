@@ -40,7 +40,8 @@ after 2 s (camera finite, every moon in view).
 ```sh
 node tools/orbit-check.mjs   # orbit period, energy drift, orbit bands
 node tools/intro-check.mjs   # plays the scripted opening headlessly
-node tools/bot-check.mjs 3   # duels on every moon: length, first hit, tricks, aim cost
+node tools/bot-check.mjs 3   # duels on every moon vs an idle player, a strong bot and a novice; personalities
+node tools/bot-check.mjs 30 novice --at 1ac6acd   # the novice on the first playtest's build (calibration)
 node tools/levels-check.mjs  # spawns, demo throws, spin and mountain physics
 node tools/run-check.mjs     # the five-moon run, cards, saved best and opening flag
 node tools/trick-check.mjs   # trick shots: names, counts, a real Around the World
