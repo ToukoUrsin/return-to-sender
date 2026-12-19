@@ -42,6 +42,7 @@ function moon(def) {
 export const LEVELS = [
   moon({
     id: 'pebble', name: 'Pebble', lap: 4.0, color: 0xdfeaf5, intro: true,
+    crew: ['mabel'],                       // bots in spawn order (see crew.js)
     bodies: [body(0, 0, 10, 4.0)],
     spawns: [{ role: 'player', body: 0, a: UP }, { role: 'bot', body: 0, a: UP + Math.PI }],
     props: 'pebble',
@@ -50,6 +51,7 @@ export const LEVELS = [
   moon({
     // Bigger and slower: lazy 6.5 s laps; two bots.
     id: 'bigslow', name: 'Big Slow', lap: 6.5, color: 0xe7eef8,
+    crew: ['mabel', 'dex'],
     bodies: [body(0, 0, 13, 6.5)],
     spawns: [{ role: 'player', body: 0, a: UP }, { role: 'bot', body: 0, a: UP + 2.3 }, { role: 'bot', body: 0, a: UP - 2.3 }],
     bots: 2, props: 'bigslow',
@@ -61,6 +63,7 @@ export const LEVELS = [
     // The surface turns under you: the moon frame rotates at `spin` rad/s.
     // Kids inherit the surface velocity, so throwing with the spin is easier.
     id: 'spinner', name: 'Spinner', lap: 4.0, color: 0xe3ecfb,
+    crew: ['pip'],
     bodies: [body(0, 0, 10, 4.0)],
     spin: 0.45,
     camera: 'fixed', up: () => UP,
@@ -76,6 +79,7 @@ export const LEVELS = [
   moon({
     // Two small moons close together; balls swap between them in figure-eights.
     id: 'double', name: 'Double Moon', lap: 3.5, color: 0xe9e6f7,
+    crew: ['pip', 'dex'],                  // Pip shares your moon, Dex has the other
     bodies: [body(-9.5, 0, 6, 3.5), body(9.5, 0, 6, 3.5)],
     lapCenter: { x: 0, y: 0 },
     // Landscape: moons side by side. Portrait: one above the other.
@@ -94,6 +98,7 @@ export const LEVELS = [
     // One tall peak. From the summit a flat throw clears everything and goes all the
     // way round (Newton's 1728 diagram); from the lowlands the mountain blocks orbits.
     id: 'mountain', name: "Newton's Mountain", lap: 4.5, color: 0xe6edf6,
+    crew: ['dex', 'mabel'],                // Dex wants the summit; Mabel lobs from below
     bodies: [body(0, 0, 10, 4.5, { peak: { angle: UP, h: 5, w: 0.55 } })],
     camera: 'fixed', up: () => UP,
     spawns: [
