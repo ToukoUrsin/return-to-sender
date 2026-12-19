@@ -12,6 +12,7 @@ import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { UI } from './ui.js';
 import { Banter, CREW, crewOfLevel } from './crew.js';
+import { tuneFor } from './music.js';
 
 const params = new URLSearchParams(location.search);
 const ui = new UI();
@@ -47,6 +48,7 @@ function onGame(g) {
   ui.score(g.score);
   ui.title(g.state === 'title');
   ui.hud(g.state !== 'title');
+  sound.setTune(tuneFor(g.level, g.state === 'title'));   // each moon in its own key and tempo
 }
 onGame(game);
 run.events.length = 0;
@@ -163,10 +165,12 @@ function handle(e) {
       if (e.trick && game.state !== 'joke') {
         ui.trick(e.trick, { laps: e.laps, isPlayer: e.kid.isPlayer });
         sound.sting(e.trick);
-      }
+        sound.duck(0.25, 1.3);           // make room for the sting
+      } else sound.duck(0.45, 0.4);
       break;
     case 'returnToSender':
       renderer.showRing(e.path);
+      sound.duck(0.2, 2.6);
       setTimeout(() => { ui.stamp('RETURN TO SENDER', 'big', 2400, '', 2); sound.stamp(true); }, 350);
       break;
     case 'roundEnd':
