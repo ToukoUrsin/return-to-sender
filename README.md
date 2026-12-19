@@ -28,6 +28,8 @@ after 2 s (camera finite, every moon in view).
 
 ## Checks (node, no browser)
 
+`sh tools/check-all.sh` runs all of them (what a pull request must pass).
+
 ```sh
 node tools/orbit-check.mjs   # orbit period, energy drift, orbit bands
 node tools/intro-check.mjs   # plays the scripted opening headlessly
