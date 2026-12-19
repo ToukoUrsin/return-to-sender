@@ -1,0 +1,91 @@
+// Keyboard, mouse and touch. Produces screen-space intent; main.js maps it to the world.
+//
+// Throwing is a slingshot: press anywhere on the play field, drag back, release.
+// The drag can start anywhere (not only on the kid): on a phone the kid is a few
+// millimetres tall and a thumb would cover it.
+
+const DEAD_ZONE = 14;        // px: shorter drags cancel
+
+export class Input {
+  constructor(canvas, ui) {
+    this.canvas = canvas;
+    this.keys = new Set();
+    this.touchMove = 0;
+    this.touchDuck = false;
+    this.jumpQueued = false;
+    this.drag = null;         // { id, x0, y0, x, y }
+    this.onRelease = null;    // (dx, dy, len) in CSS pixels, drag vector (end - start)
+    this.onFirstGesture = null;
+
+    const first = () => {
+      if (this.onFirstGesture) { const f = this.onFirstGesture; this.onFirstGesture = null; f(); }
+    };
+
+    window.addEventListener('keydown', (e) => {
+      first();
+      if (e.repeat) return;
+      const k = e.key.toLowerCase();
+      this.keys.add(k);
+      if (k === 'w' || k === ' ' || k === 'arrowup') { this.jumpQueued = true; e.preventDefault(); }
+      if (k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') e.preventDefault();
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener('blur', () => { this.keys.clear(); this.drag = null; this.touchMove = 0; });
+
+    canvas.addEventListener('pointerdown', (e) => {
+      first();
+      if (this.drag) return;
+      canvas.setPointerCapture(e.pointerId);
+      this.drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
+      e.preventDefault();
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!this.drag || e.pointerId !== this.drag.id) return;
+      this.drag.x = e.clientX;
+      this.drag.y = e.clientY;
+    });
+    const end = (e, cancel) => {
+      if (!this.drag || e.pointerId !== this.drag.id) return;
+      const d = this.drag;
+      this.drag = null;
+      const dx = d.x - d.x0, dy = d.y - d.y0, len = Math.hypot(dx, dy);
+      if (!cancel && len >= DEAD_ZONE && this.onRelease) this.onRelease(dx, dy, len);
+    };
+    canvas.addEventListener('pointerup', (e) => end(e, false));
+    canvas.addEventListener('pointercancel', (e) => end(e, true));
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // On-screen buttons (touch). Each tracks its own pointers so they work with multi-touch.
+    const hold = (el, down, up) => {
+      if (!el) return;
+      const ids = new Set();
+      el.addEventListener('pointerdown', (e) => { first(); ids.add(e.pointerId); el.setPointerCapture(e.pointerId); el.classList.add('on'); down(); e.preventDefault(); });
+      const release = (e) => { if (!ids.delete(e.pointerId)) return; if (!ids.size) { el.classList.remove('on'); up(); } };
+      el.addEventListener('pointerup', release);
+      el.addEventListener('pointercancel', release);
+      el.addEventListener('contextmenu', (e) => e.preventDefault());
+    };
+    hold(ui.btnLeft, () => (this.touchMove = -1), () => { if (this.touchMove === -1) this.touchMove = 0; });
+    hold(ui.btnRight, () => (this.touchMove = 1), () => { if (this.touchMove === 1) this.touchMove = 0; });
+    hold(ui.btnJump, () => (this.jumpQueued = true), () => {});
+  }
+
+  /** -1 = screen left, +1 = screen right. */
+  get move() {
+    const l = this.keys.has('a') || this.keys.has('arrowleft');
+    const r = this.keys.has('d') || this.keys.has('arrowright');
+    return (r ? 1 : 0) - (l ? 1 : 0) || this.touchMove;
+  }
+
+  get duck() { return this.keys.has('s') || this.keys.has('arrowdown') || this.touchDuck; }
+
+  takeJump() { const j = this.jumpQueued; this.jumpQueued = false; return j; }
+
+  /** Current drag as { dx, dy, len } (end - start), or null. */
+  get dragVector() {
+    if (!this.drag) return null;
+    const dx = this.drag.x - this.drag.x0, dy = this.drag.y - this.drag.y0;
+    const len = Math.hypot(dx, dy);
+    return len >= DEAD_ZONE ? { dx, dy, len, x0: this.drag.x0, y0: this.drag.y0 } : null;
+  }
+}
