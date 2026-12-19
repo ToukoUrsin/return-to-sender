@@ -143,14 +143,16 @@ export const LEVELS = [
   moon({
     // Two small moons close together; balls swap between them in figure-eights.
     id: 'double', name: 'Double Moon', lap: 3.5, color: 0xe9e6f7,
-    crew: ['pip', 'dex'],                  // Pip shares your moon, Dex has the other
+    // Your moon is yours (#58: Pip used to share it and walk onto your spot); Pip and Dex
+    // hold the other one, Pip on its side facing you, Dex on top.
+    crew: ['pip', 'dex'],
     bodies: [body(-9.5, 0, 6, 3.5), body(9.5, 0, 6, 3.5)],
     lapCenter: { x: 0, y: 0 },
     // Landscape: moons side by side. Portrait: one above the other.
     camera: 'fixed', up: (portrait) => (portrait ? 0 : UP),
     spawns: [
       { role: 'player', body: 0, a: (up) => up },
-      { role: 'bot', body: 0, a: (up) => up + Math.PI },
+      { role: 'bot', body: 1, a: (up) => up - Math.PI / 2 },
       { role: 'bot', body: 1, a: (up) => up },
     ],
     bots: 2, props: 'double',

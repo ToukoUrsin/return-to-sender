@@ -525,7 +525,9 @@ export const SHOTS = [
       take.dex = g.bots.find((k) => k.persona === 'dex');
       take.pip = g.bots.find((k) => k.persona === 'pip');
       // Pip stands where the eight comes back over the left moon at just above head
-      // height (at the bottom it skims the snow, and would bowl Pip over).
+      // height (at the bottom it skims the snow, and would bowl Pip over). (The duel puts Pip
+      // on Dex's moon since #58; the shot is staged.)
+      take.pip.bi = 0;
       take.pip.theta = UP + 1.32;
       take.pip.facing = -1;
       g.player.facing = -1;

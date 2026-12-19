@@ -64,6 +64,7 @@ async function modulesAt(ref) {
   return out;
 }
 const mods = await modulesAt(AT);
+const angleDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 // The novice's power: the throw curve (#20) if the build has one, else 1ac6acd's linear drag.
 let POWER = 'curve';
 if (AT) { try { execFileSync('git', ['-C', ROOT, 'cat-file', '-e', `${AT}:src/throwcurve.js`], { stdio: 'ignore' }); } catch { POWER = 'linear'; } }
@@ -93,6 +94,11 @@ export const NOVICE_TARGETS = {
  */
 export const IDLE = { lose: 0.95, firstHit: 10, ownDuels: 0.1 };
 export const SPAM_WIN = { pebble: 0.2 };
+/**
+ * #58: a bot (not knocked out) never comes nearer the player than this (surface units): two
+ * kids' bodies are 1.4 wide, so nobody stands on anybody's spot (bots stop 2.5 short).
+ */
+const APART = 1.5;
 
 // Personalities are measured where the player plays (bots and novice modes): against an idle
 // player or a spammer the bots play it straight (#58), out of style on purpose.
@@ -114,11 +120,21 @@ function duel(level, mode) {
   let roundStart = 0, later = null, hitAt = null;
   s.later = [];
   s.hitAt = [];      // per round: s from GO to a bot's first hit on the player (Infinity: none)
+  s.minSep = Infinity;
+  s.sharedMoon = g.bots.some((k) => k.bi === g.player.bi);
   while (g.state !== 'done' && s.t < 400) {
     const t0 = realNow();
     for (const b of brains) b.update(DT);
     s.aimMs = Math.max(s.aimMs, realNow() - t0);
     g.update(DT); s.t += DT;
+    // #58: how near (surface units) a bot standing on the player's moon ever comes to it.
+    if (g.state === 'play' && !g.player.ko) {
+      for (const k of g.bots) {
+        if (k.ko || k.bi !== g.player.bi) continue;
+        const d = Math.abs(angleDiff(g.kidAngle(k), g.kidAngle(g.player))) * g.groundR(g.player);
+        if (d < s.minSep) s.minSep = d;
+      }
+    }
     for (const k of g.bots) {
       if (!k.persona) continue;
       if (g.state === 'play' && !k.ko) crewOf(k).time += DT;
@@ -207,6 +223,12 @@ for (let li = 0; li < LEVELS.length; li++) {
     const head = `${L.name.padEnd(18)} ${mode.padEnd(6)}:`;
     early3 += rs.reduce((a, r) => a + r.early3, 0);
     if (mode === 'bots') { strong.won += won; strong.duels += n; strong.t.push(+avg((r) => r.t)); }
+    // #58: no bot ever stands on your spot; on Double Moon your moon is your own.
+    if (!AT) {
+      const near = Math.min(...rs.map((r) => r.minSep));
+      must(near >= APART, `${L.name} ${mode}: a bot came within ${near.toFixed(2)} units of the player on its moon (need >= ${APART})`);
+      if (L.id === 'double') must(!rs.some((r) => r.sharedMoon), `Double Moon: a bot shares the player's moon`);
+    }
     if (mode === 'idle') {
       // #58: standing still loses.
       const hitAt = rs.flatMap((r) => r.hitAt), own = rs.filter((r) => r.botOwn > 0).length;
