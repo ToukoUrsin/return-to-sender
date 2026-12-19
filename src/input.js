@@ -4,7 +4,7 @@
 // The drag can start anywhere (not only on the kid): on a phone the kid is a few
 // millimetres tall and a thumb would cover it.
 
-const DEAD_ZONE = 14;        // px: shorter drags cancel
+export const DEAD_ZONE = 10; // px: shorter drags are taps (they say "drag back" in play)
 
 export class Input {
   constructor(canvas, ui) {
@@ -15,7 +15,7 @@ export class Input {
     this.jumpQueued = false;
     this.drag = null;         // { id, x0, y0, x, y }
     this.onRelease = null;    // (dx, dy, len) in CSS pixels, drag vector (end - start)
-    this.onTap = null;        // a short press without a drag (starts the game on the title)
+    this.onTap = null;        // (len) a short press without a drag (starts the game on the title)
     this.enterQueued = false;
     this.escQueued = false;
     this.aiming = false;      // set by main while keyboard-aiming: arrows aim, they don't jump
@@ -55,12 +55,16 @@ export class Input {
       if (!this.drag || e.pointerId !== this.drag.id) return;
       const d = this.drag;
       this.drag = null;
+      // The release point itself: a quick flick can end before any pointermove arrives.
+      if (!cancel && Number.isFinite(e.clientX)) { d.x = e.clientX; d.y = e.clientY; }
       const dx = d.x - d.x0, dy = d.y - d.y0, len = Math.hypot(dx, dy);
       if (!cancel && len >= DEAD_ZONE && this.onRelease) this.onRelease(dx, dy, len);
-      else if (!cancel && len < DEAD_ZONE && this.onTap) this.onTap();
+      else if (!cancel && len < DEAD_ZONE && this.onTap) this.onTap(len);
     };
     canvas.addEventListener('pointerup', (e) => end(e, false));
     canvas.addEventListener('pointercancel', (e) => end(e, true));
+    // A lost capture without a pointerup would leave a stale drag that blocks every later one.
+    canvas.addEventListener('lostpointercapture', (e) => end(e, true));
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     // On-screen buttons (touch). Each tracks its own pointers so they work with multi-touch.

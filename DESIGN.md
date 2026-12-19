@@ -70,8 +70,8 @@ Two consequences shape the play:
 | surface gravity | ≈ 44 u/s² | snappy jumps |
 | circular speed v_c | ≈ 19.0 u/s | |
 | escape speed | ≈ 26.9 u/s | √2 · v_c |
-| throw speed range | 4.8 – 30.4 u/s (0.25 – 1.6 v_c) | linear in drag length; full power past escape so "too hard" exists |
-| orbit band (flat throw) | ≈ 18.3 – 24.5 u/s ≈ power 53–77% | wide enough to hit by feel; checked by `orbitBand()` |
+| throw speed range | 4.8 – 30.4 u/s (0.25 – 1.6 v_c) | on the throw curve (below); full power past escape so "too hard" exists |
+| orbit band (flat throw) | ≈ 18.4 – 24.5 u/s, always drag 32–78% | the curve is built around it; `tools/drag-check.mjs` measures it in px |
 | escape cut-off | 60 units | balls with apoapsis beyond this are gone (preview shows red) |
 | walk | 6.5 u/s (moon lap ≈ 10 s) | |
 | jump | 13.5 u/s up, 1.7× gravity falling | apex ≈ 2.1, airtime ≈ 0.55 s |
@@ -80,8 +80,14 @@ Two consequences shape the play:
 | hit-stop | 80 ms | the world freezes for a beat on every hit |
 | physics step | 1/240 s, velocity Verlet | energy drift 1e-14 over 50 laps |
 
-Drag length → power: full power at 30% of the smaller screen dimension, so a
-thumb on a phone and a mouse on a monitor feel the same.
+Drag length → power (`src/throwcurve.js`): full power at 45% of the smaller
+screen dimension, a thumb's comfortable reach. **Change after playtest 1:**
+power used to be linear in drag length (full at 30%), which left the orbit
+band ~25 px of drag on a 390 px phone. Now the drag runs on a piecewise curve
+whose middle 32–78% is always the band of a flat throw from where the kid
+stands (towards the side you aim; spin, summits and Double Moon included,
+simulated where there is no formula). That is ≥ 74 px on a phone and ≈ 150 px
+on a 720 px-high desktop, on every moon. The keyboard power uses the same curve.
 
 ## Physics
 
@@ -114,15 +120,22 @@ thumb on a phone and a mouse on a monitor feel the same.
   - Intro: the whole flight, one full lap.
   - Rounds: only the first 0.4 s. You know the colour (= the outcome), not
     where it lands. It stays a fight instead of line-matching.
-- The power meter appears while dragging; in the intro, after a miss, it also
-  shows the orbit band for the current angle.
+- The power meter appears while dragging and always shows the orbit band (the
+  "goes all the way round" zone) for the current angle, on every moon.
+- **No silent releases** (playtest 1: 5 drags, 3 throws). A release up to
+  0.4 s early (the 0.35 s cooldown, the ROUND banner before GO!) is held and
+  thrown as soon as it can be; at 8–10 fps that cooldown is only 3 frames.
+  Any other refused release, or a tap, shakes and greys the meter with a
+  reason ("Wait for GO", "Not while ducking", "Drag further back"). The
+  release point is read from the pointerup itself, so a quick flick that ends
+  before the next pointermove still counts; the dead zone is 10 px.
 
 ## Scripted opening ("the joke always lands")
 
 1. The player kid on top, one bot on the far side. Hint: **Drag back and let go**.
    The intro bot is a dummy: balls pass through it and it ducks when one comes close.
 2. Throw:
-   - **Lands:** hint "A bit harder, and flatter". Power meter starts showing the orbit band.
+   - **Lands:** hint "A bit harder, and flatter" (the meter's orbit band shows where to aim).
    - **Escapes:** hint "A bit softer".
    - After two misses, training wheels: the throw is quietly clamped to within
      6° of horizontal and into the middle of the orbit band.
