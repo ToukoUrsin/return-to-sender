@@ -80,13 +80,15 @@ export class Run {
   }
 
   totals() {
-    const t = { moons: 0, hits: 0, atw: 0, bank: 0, ownReturns: 0, played: this.results.length };
+    const t = { moons: 0, hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0, played: this.results.length };
     for (const r of this.results) {
       if (r.won) t.moons++;
       t.hits += r.stats.hits;
       t.atw += r.stats.atw;
       t.bank += r.stats.bank;
       t.ownReturns += r.stats.ownReturns;
+      t.doubleReturns += r.stats.doubleReturns || 0;
+      t.botReturns += r.stats.botReturns || 0;
     }
     return t;
   }
@@ -109,7 +111,7 @@ export class Run {
       if (e.type === 'returnToSender' && e.intro) { this.introDone = true; this.save(INTRO_KEY, true); }
       if (e.type === 'duelEnd' && this.state === 'moon') {
         const L = LEVELS[this.moonIndex];
-        const r = { index: this.moonIndex, name: L.name, won: e.won, score: e.score, stats: e.stats };
+        const r = { index: this.moonIndex, name: L.name, won: e.won, score: e.score, stats: e.stats, multiBody: L.bodies.length > 1 };
         this.results.push(r);
         this.state = 'results';
         this.emit('results', { result: r, last: this.moonIndex === LEVELS.length - 1, totals: this.totals() });

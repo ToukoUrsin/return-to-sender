@@ -53,6 +53,12 @@ ok(a.sawIntro, 'first run plays the scripted opening');
 ok(a.sawCards === 5, `five name cards (${a.sawCards})`);
 ok(run.state === 'finish' && run.results.length === 5, 'reaches the finish card after five moons');
 ok(!!mem.get('rts-best') && !!mem.get('rts-intro-done'), 'best result and intro flag saved');
+{
+  const t = run.totals(), sum = (k) => run.results.reduce((n, r) => n + (r.stats[k] || 0), 0);
+  ok(['hits', 'atw', 'bank', 'ownReturns', 'doubleReturns', 'botReturns'].every((k) => t[k] === sum(k)),
+    `totals add up every moon's counts, tricks included (${JSON.stringify(t)})`);
+  ok(run.results.filter((r) => r.multiBody).length === 1, 'results know which duel had two moons (Moon Bank row)');
+}
 run.start();
 const b = play(run, 'play again');
 ok(!b.sawIntro, 'play again skips the opening');

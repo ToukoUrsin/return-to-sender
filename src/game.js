@@ -78,7 +78,7 @@ export class Game {
     this.acc = 0;
     this.round = 0;
     this.score = { player: 0, bot: 0 };
-    this.stats = { hits: 0, atw: 0, bank: 0, ownReturns: 0, throws: 0 };
+    this.stats = { hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0, throws: 0 };
     this.roundT = ROUND_TIME;
     this.stateT = 0;
     this.title = !!opts.title;
@@ -567,6 +567,8 @@ export class Game {
       if (trick === 'MOON BANK') this.stats.bank++;
     }
     if (kid.isPlayer && self) this.stats.ownReturns++;
+    if (kid.isPlayer && trick === 'DOUBLE RETURN') this.stats.doubleReturns++;
+    if (!kid.isPlayer && self) this.stats.botReturns++;
     if (kid.isPlayer) this.endRound(false, trick);
     else if (this.bots.every((b) => b.ko)) this.endRound(true, trick);
   }
