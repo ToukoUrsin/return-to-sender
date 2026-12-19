@@ -19,22 +19,30 @@ Controls: drag anywhere and release to throw (slingshot). A/D or arrows to
 walk, W/Space/↑ to jump, S/↓ to duck. On touch screens: drag to throw, on-screen
 buttons to walk and jump.
 
-`?skip` skips the scripted opening. `?selftest` logs `[rts] selftest ok` or `[rts] selftest FAIL: ...` after 2 s (camera finite, moon in view).
+Five moons, a best-of-3 duel on each. The scripted opening plays on the first
+run only (stored in localStorage, with your best result).
+
+URL flags: `?skip` skips the opening, `?intro` forces it, `?moon=N` starts at
+moon N (1–5). `?selftest` logs `[rts] selftest ok` or `[rts] selftest FAIL: ...`
+after 2 s (camera finite, every moon in view).
 
 ## Checks (node, no browser)
 
 ```sh
 node tools/orbit-check.mjs   # orbit period, energy drift, orbit bands
 node tools/intro-check.mjs   # plays the scripted opening headlessly
-node tools/bot-check.mjs     # bot rounds: hit rates, tricks, aim cost
+node tools/bot-check.mjs 3   # duels on every moon: length, first hit, tricks, aim cost
+node tools/levels-check.mjs  # spawns, demo throws, spin and mountain physics
+node tools/run-check.mjs     # the five-moon run, cards, saved best and opening flag
 node tools/static-check.mjs  # imports, three.js names, builds the models
-node tools/camera-check.mjs  # camera never goes NaN; same check as ?selftest
+node tools/camera-check.mjs  # camera never NaN, every kid in view, all moons, both orientations
 ```
 
 ## Layout
 
 - `src/physics.js`: gravity, Verlet integrator, analytic orbit classification (pure)
-- `src/levels.js`: moon definitions (pure)
+- `src/levels.js`: the five moons (pure)
+- `src/run.js`: the run of moons, results, saved best (pure)
 - `src/game.js`: rules, kids, balls, the scripted opening (pure)
 - `src/bots.js`: bot aiming and dodging (pure)
 - `src/render.js`: three.js scene and camera

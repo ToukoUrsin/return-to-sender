@@ -85,13 +85,18 @@ thumb on a phone and a mouse on a monitor feel the same.
 
 ## Physics
 
-- Point-mass gravity a = −Σ GM·r/|r|³ over a list of fixed bodies (one for
-  now; the list is ready for the double moon).
+- Point-mass gravity a = −Σ GM·r/|r|³ over a list of fixed bodies (two on
+  Double Moon).
+- A body may spin (`rot`, `spin`): kids stand in their moon's frame and are
+  carried along, and a throw adds the surface velocity spin·r. Balls fly in
+  the inertial frame.
+- A body may have a peak (`peak: {angle, h, w}`); `surfaceR(body, angle)` is
+  a cos² bump used by both hitboxes and the mesh.
 - Velocity Verlet at 240 Hz with an accumulator; slow motion scales simulated
   time, never the step size, so slow-mo can't change outcomes.
 - `src/physics.js` and `src/game.js` have no DOM and no three.js, so the
   whole game, including the scripted opening and bot rounds, runs under node.
-- For a single body the throw outcome (land / orbit / escape) is computed
+- For a single body without a peak the throw outcome (land / orbit / escape) is computed
   analytically from the orbital elements, which is exact and cheap enough to
   draw the orbit band on the power meter. The preview dots use the same
   integrator as the game.
@@ -136,14 +141,18 @@ show it a second time after the surprise is spent. The glowing ring gives the
 
 ## Rounds
 
-- Under 60 s each, one hit knocks a kid out and ends the round. Score at the
-  top as two coloured dots. Time-out: no point.
+- Each moon is a best-of-3 duel (first to 2 rounds, at most 5 rounds with
+  ties). Under 60 s per round. The player wins a round when every bot is
+  knocked out and loses it when hit. Time-out: no point.
 - Balls are cleared between rounds; the orbit ring is a hazard you build
   during a round.
-- Bot difficulty rises per round (0.1, 0.28, 0.46, … → 1.0).
+- Bot difficulty starts at the moon's `diff` (0.1 Pebble … 0.3 Spinner) and
+  rises 0.15 per round.
 - A breather at the start of each round: the bot waits ~2 s after "go", and
-  its first throws are slow high lobs (two in round 1, one in round 2) you can
-  see coming. Against a player who stands still, round 1 now lasts ~9–15 s.
+  its first throws in round 1 are slow high lobs (the moon's `lobs`: two on
+  Pebble and the Mountain, one elsewhere). Extra bots start 1.3 s later each.
+  Against a player who stands still, round 1 lasts ~8–14 s on every moon
+  (`node tools/bot-check.mjs`).
 
 ## Bots
 
@@ -169,20 +178,40 @@ Detected from each ball's swept angle around the primary:
 - **Around the World:** hit someone else after ≥ 1 full lap.
 - **Return to Sender:** your own ball hits you (round goes to the other side).
 - **Double Return:** your own ball hits you after ≥ 2 laps.
-- **Moon Bank** (moon 4): a hit after a close pass of the second moon. *Planned.*
+- **Moon Bank** (Double Moon): a hit after the ball passed close to the other moon.
 
 ## Moons (levels)
 
-1. **Pebble** — R 10, 4 s lap. *Built.*
-2. **Big and Slow** — larger radius, ~7 s lap; lobs travel far, orbits are lazy.
-3. **Spinning** — the surface turns under you. An orbit returns to its
-   inertial release point, but you have been carried away, so it hits
-   whoever is standing there now. Throwing with or against the spin changes
-   the speed you need.
-4. **Double Moon** — two bodies; figure-eight orbits; preview uses the
-   integrator (no analytic band). Moon Bank trick.
-5. **Newton's Mountain** — a tall peak (an extra surface bump in the hitbox
-   and the mesh); throw from the top like the 1728 diagram.
+Each moon opens with a name card (2.8 s). While it shows, the kids stand
+still and one or two gold "ghost" demo balls fly the moon's idea: a teaching
+shot without text. Ghosts are harmless and leave long gold trails.
+
+1. **Pebble** — R 10, 4 s lap, one bot. The scripted opening plays here on
+   the first run only.
+2. **Big Slow** — R 13, 6.5 s lap, two bots. Demo: one long lazy lap.
+3. **Spinner** — R 10, surface turns at 0.45 rad/s, one bot. Demo: the same
+   throw twice from the same spot, once with the spin (it orbits) and once
+   against it (it lands). Camera roll is fixed so you see the ground move.
+4. **Double Moon** — two R 6 moons 19 apart, player and a bot on one, a bot
+   on the other. Demo: a figure-eight found by search. Portrait phones get
+   the pair stacked vertically (`up` per orientation, chosen at moon start).
+   Moon Bank trick. Throw outcome comes from simulation, not Kepler.
+5. **Newton's Mountain** — R 10 with a peak 5 tall, two bots. Demo: a flat
+   throw from the summit going all the way round, the 1728 diagram. Bots
+   wander uphill. Flat throws from the summit orbit ~3–4× as often as from the
+   lowlands (`node tools/levels-check.mjs`), so the hill is worth holding.
+
+## Run, cards and saving
+
+- Title: the kid idles on Pebble under RETURN TO SENDER set in an arc in the
+  sky, a gold ball circling. One quiet line: "Newton, 1728: …". Tap, click,
+  Space or Enter starts.
+- A run is the five moons in order. After each duel a results card shows
+  hits, Around-the-World hits and own returns taken; Next goes on (Enter
+  too). Losing a duel ends the run. The finish card shows totals, the best
+  result, and Play again.
+- Best result: `localStorage['rts-best']`, ranked by moons won, then hits,
+  then fewer own returns. `rts-intro-done` makes replays skip the opening.
 
 ## Controls
 
@@ -228,6 +257,7 @@ through a soft echo. Mute button top-right, remembered in localStorage.
 - Static site: `index.html`, `style.css`, ES modules in `src/`, three.js r187
   vendored in `vendor/three/` (MIT). No build step, no server code.
 - A CSS-only splash shows instantly while three.js loads.
-- `?skip` skips the intro. `window.__rts` exposes the game for debugging.
-- Node checks: `node tools/orbit-check.mjs`, `node tools/intro-check.mjs`,
-  `node tools/bot-check.mjs`.
+- URL flags: `?skip` skips the opening, `?intro` forces it, `?moon=N` starts
+  at moon N (1–5), `?selftest` checks the camera after 2 s.
+  `window.__rts` exposes the game and run for debugging.
+- Node checks: see the README.
