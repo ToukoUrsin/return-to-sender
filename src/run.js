@@ -19,12 +19,14 @@ export function better(a, b) {
 export class Run {
   /**
    * storage: localStorage-like. upFor(level): the camera "up" angle for a level (depends on
-   * the screen's orientation). forceIntro: play the scripted opening even if seen before.
+   * the screen's orientation). forceIntro: play the scripted opening even if seen before
+   * (once). skipIntro: never play it in this session (?skip); forceIntro wins over it.
    */
-  constructor({ storage = null, upFor = (L) => (L.up ? L.up(false) : Math.PI / 2), forceIntro = false } = {}) {
+  constructor({ storage = null, upFor = (L) => (L.up ? L.up(false) : Math.PI / 2), forceIntro = false, skipIntro = false } = {}) {
     this.storage = storage;
     this.upFor = upFor;
     this.forceIntro = forceIntro;
+    this.skipIntro = skipIntro;
     this.events = [];
     this.results = [];
     this.moonIndex = 0;
@@ -61,9 +63,24 @@ export class Run {
     this.startMoon();
   }
 
+  /**
+   * The URL flags after construction, as main.js applies them: moon (1-5) starts straight on
+   * that moon, skip starts the run at once. Whether the opening plays is up to the
+   * forceIntro/skipIntro options, so ?moon=1&skip and ?skip both start without it.
+   */
+  boot({ moon = 0, skip = false } = {}) {
+    if (moon >= 1 && moon <= LEVELS.length) {
+      this.results = [];
+      this.moonIndex = moon - 1;
+      this.startMoon();
+    } else if (skip) {
+      this.start();
+    }
+  }
+
   startMoon() {
     const L = LEVELS[this.moonIndex];
-    const intro = this.moonIndex === 0 && (!this.introDone || this.forceIntro);
+    const intro = this.moonIndex === 0 && (this.forceIntro || (!this.introDone && !this.skipIntro));
     this.forceIntro = false;
     this.state = 'moon';
     this.setGame(new Game({ level: this.moonIndex, intro, up: this.upFor(L) }));

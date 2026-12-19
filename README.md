@@ -25,8 +25,10 @@ buttons to walk and jump. The wave button next to mute turns on reduced motion
 Five moons, a best-of-3 duel on each. The scripted opening plays on the first
 run only (stored in localStorage, with your best result).
 
-URL flags: `?skip` skips the opening, `?intro` forces it, `?moon=N` starts at
-moon N (1–5). `?perf` logs frame time, draw calls and triangles every 5 s
+URL flags: `?moon=N` starts at moon N (1–5) with no title; `?moon=1` alone
+still plays the opening on a first visit. `?skip` skips the title and never
+plays the opening, with or without `?moon=N` (`?moon=1&skip` starts straight
+on Pebble's duel). `?intro` forces the opening and wins over `?skip`. `?perf` logs frame time, draw calls and triangles every 5 s
 (`[rts] perf: frame 16.7 ms (60 fps) · p95 … · js … · draw calls … · tris … ·
 hitches … · pr …`). `?selftest` logs `[rts] selftest ok` or `[rts] selftest FAIL: ...`
 after 2 s (camera finite, every moon in view).

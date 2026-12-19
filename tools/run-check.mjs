@@ -71,6 +71,28 @@ ok(!b.sawIntro, 'play again skips the opening');
   ok(ge && ge.game === r.game && ge.game.level.name === 'Double Moon' && r.game.state !== 'intro',
     `?moon=4 announces Double Moon (no opening) before any update (${ge?.game.level.name})`);
 }
+// URL flags on a fresh visit (no 'rts-intro-done'), built exactly as main.js does.
+{
+  const boot = (q) => {
+    const params = new URLSearchParams(q);
+    const r = new Run({ storage: null, forceIntro: params.has('intro'), skipIntro: params.has('skip') });
+    r.boot({ moon: Number(params.get('moon')), skip: params.has('skip') });
+    return r;
+  };
+  for (const [q, intro, moon] of [
+    ['?moon=1&skip', false, 'Pebble'], ['?moon=1', true, 'Pebble'], ['?moon=3&skip', false, null],
+    ['?skip', false, 'Pebble'], ['?intro&skip', true, 'Pebble'], ['?moon=1&intro&skip', true, 'Pebble'],
+  ]) {
+    const r = boot(q), g = r.game;
+    ok(r.state === 'moon' && (g.state === 'intro') === intro && (!moon || g.level.name === moon),
+      `${q}: first game ${intro ? 'plays' : 'skips'} the opening (state=${g.state}, ${g.level.name})`);
+  }
+  const t = boot('');
+  ok(t.state === 'title', 'no flags: the title');
+  const s = boot('?skip');
+  s.start();
+  ok(s.game.state !== 'intro', '?skip: "Play again" still skips the opening');
+}
 const run2 = new Run({ storage });
 ok(run2.introDone && run2.best, 'a new session remembers the opening and the best result');
 console.log(bad ? `FAIL: ${bad}` : 'run checks ok');
