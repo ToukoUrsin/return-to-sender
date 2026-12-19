@@ -6,14 +6,31 @@ import { playOf } from './crew.js';
 const AIM_DT = 1 / 120;
 const AIM_T = 3.0;
 const THREAT_T = 0.75;
+const QUIET = 3.0;          // s after GO in which a bot never throws
+const GAP = 3.0;            // s between throws at difficulty 0, before style and comeback
+const EASE_WON = 0.25;      // effort lost per round the bots have won this duel
+const PUSH_LOST = 0.05;     // effort gained per round they have lost
+const ERR_DEG = 12;         // aim noise at effort 0 (deg, on top of 1.5), x the style's aimErr
+const ERR_SPEED = 0.14;     // speed noise at effort 0 (fraction, on top of 0.015)
+const NOTICE = [0.25, 0.65]; // chance to notice an incoming ball at effort 0 and 1 (+ style)
+// With two bots against you, each is lazier: you have to knock out both to win a round.
+const CROWD = 2.0;          // x the pause between throws
+const CROWD_NOTICE = 0.1;   // less chance to notice an incoming ball
+
+// Reading the player (see Bot.watch): bots facing a player who keeps moving try harder.
+const READ = 0.8;           // effort added against a player on the move >= 40% of the time
+const MOBILE_T = 6;         // s of play the read averages over
+const reads = new WeakMap(); // game -> { mobile, time }
+const readOf = (g) => { let r = reads.get(g); if (!r) reads.set(g, r = { mobile: 0, time: g.time }); return r; };
 
 function gauss() {
   return (Math.random() + Math.random() + Math.random() - 1.5) * 1.414;
 }
 
 export class Bot {
-  constructor(game, kid, target, index = 0) {
+  constructor(game, kid, target, index = 0, skill = null) {
     this.game = game;
+    this.skill = skill;
     this.kid = kid;
     this.target = target;
     this.index = index;         // bots on the same moon stagger their throws
@@ -32,11 +49,54 @@ export class Bot {
   /** The target kid (a kid, or a function returning one). */
   get tgt() { return typeof this.target === 'function' ? this.target() : this.target; }
 
+  /**
+   * How hard this bot tries right now (-0.6..1): the moon's difficulty, with a comeback rule.
+   * Every round the bots have won makes them relax (aim worse, wait longer); every round
+   * they've lost sharpens them a little. So a bot that leads eases off, one that trails
+   * tries harder, and at 1:1 the decider is still relaxed. Against a player who keeps
+   * moving (watch) they try harder and don't relax. A bot playing the player (in checks)
+   * plays a fixed `skill` if given, else the difficulty.
+   */
+  get effort() {
+    const g = this.game, d = g.difficulty;
+    if (this.kid.isPlayer) return this.skill ?? d;
+    const rf = this.readFrac;
+    // Below 0 is allowed: aim noise keeps growing, so easing off still works on the easy moons.
+    return Math.max(-0.6, Math.min(1, d + READ * rf - EASE_WON * g.score.bot * (1 - rf) + PUSH_LOST * g.score.player));
+  }
+
+  /** 0 (stands and throws: a new player) .. 1 (on the move 40%+ of the time). */
+  get readFrac() { return Math.max(0, Math.min(1, (readOf(this.game).mobile - 0.1) / 0.3)); }
+
+  /**
+   * The bots' read of the player: the share of play time they spend on the move (walking,
+   * jumping, ducking), smoothed over ~MOBILE_T s. A new player mostly stands and throws;
+   * one who keeps moving and dodging gets bots that try harder (READ in effort).
+   */
+  watch() {
+    const g = this.game, r = readOf(g), p = g.player;
+    if (r.time === g.time || !p || p.ko) return;
+    const dt = g.time - r.time;
+    r.time = g.time;
+    if (dt <= 0 || dt > 0.5) return;
+    const moving = p.alt > 0.05 || p.duck || Math.abs(p.vTheta) * g.groundR(p) > 1 ? 1 : 0;
+    r.mobile += (moving - r.mobile) * Math.min(1, dt / MOBILE_T);
+  }
+
+  /** Multiplier on the pause between throws: the comeback rule, and two bots share the work. */
+  get pace() {
+    const g = this.game;
+    if (this.kid.isPlayer) return 1;
+    const rf = this.readFrac;
+    return (1 + 0.5 * g.score.bot * (1 - rf)) * (1 - 0.1 * g.score.player) * (1 - 0.3 * rf) * (g.bots.length > 1 ? CROWD : 1);
+  }
+
   reset() {
     this.aimJob = null;
-    // A breather at round start: the bot waits ~2 s after "go" before its first throw,
+    this.primed = false;
+    // A breather at round start: the bot never throws in the first QUIET s after "go",
     // and its opening throws are slow high lobs you can see coming.
-    this.throwT = 2.0 + Math.random() * 0.6 + this.index * 1.3;
+    this.throwT = QUIET + Math.random() * 0.8 + this.index * 1.5;
     this.throws = 0;
     this.lobs = this.game.round === 1 ? (this.game.level.lobs ?? 1) : 0;
     // A bot that doesn't lob gives the breather as time instead: ~1.6 s per lob.
@@ -50,8 +110,10 @@ export class Bot {
   update(dt) {
     const g = this.game, k = this.kid, c = k.ctrl;
     c.move = 0; c.duck = false;
-    if (g.state !== 'play' || k.ko) { k.windup = 0; return; }
-    const diff = g.difficulty;
+    if (g.state !== 'play') { k.windup = 0; return; }
+    if (!k.isPlayer) this.watch();
+    if (k.ko) { k.windup = 0; return; }
+    const diff = this.effort;
 
     // --- Dodge.
     this.scanT -= dt;
@@ -71,12 +133,14 @@ export class Bot {
     if (act === 'duck') c.duck = true;
     if (act || c.move) { k.windup = 0; return; }
 
-    // --- Nerves (Pip): little hops whenever a ball is close, and a yelp now and then.
+    // --- Nerves (Pip): little hops around near misses (a ball close by that won't hit; one
+    // that will is the dodge's business), and a yelp now and then.
     const pl = this.play;
     if (pl.hop > 0) {
       this.hopT -= dt;
       const h = g.headPos(k);
-      const near = g.balls.some((b) => !b.ghost && !b.title && b.owner !== k && (b.x - h.x) ** 2 + (b.y - h.y) ** 2 < 49);
+      const near = g.balls.some((b) => !b.ghost && !b.title && !b.halo && b.owner !== k && !this.decided.has(b.id) &&
+        (b.x - h.x) ** 2 + (b.y - h.y) ** 2 < 49);
       if (near && this.hopT <= 0 && k.alt <= 0 && Math.random() < pl.hop * dt * 4) {
         c.jump = true;
         this.hopT = 0.6;
@@ -96,15 +160,23 @@ export class Bot {
       this.walkT = 0.4 + Math.random() * 1.2;
     }
     this.throwT -= dt;
-    if (this.throwT > 0.5) c.move = this.walkDir;
-    // Visible wind-up during the last half second (read by the renderer).
-    k.windup = this.throwT < 0.5 ? Math.min(1, (0.5 - this.throwT) / 0.4) : 0;
+    // Before a throw: stop (a "ready" beat for Dex), maybe hop (Pip), then a visible
+    // wind-up of the style's length (k.windup 0..1, read by the renderer).
+    const wind = pl.windup, pre = wind + pl.ready;
+    if (this.throwT > pre) c.move = this.walkDir;
+    else if (!this.primed) {
+      this.primed = true;
+      if (k.alt <= 0 && Math.random() < pl.preJump) c.jump = true;
+    }
+    k.windup = this.throwT < wind ? Math.min(1, (wind - this.throwT) / (0.8 * wind)) : 0;
 
     // --- Throw (stand still for a beat first). Aiming runs a few ms per frame.
     if (this.throwT <= 0 && k.alt <= 0 && Math.abs(k.vTheta) < 0.05 && g.canThrow(k)) {
-      // Round 1's first two throws are warm-ups: easy to see, loose on purpose.
-      const warmup = g.round === 1 && this.throws < 2;
-      if (!this.aimJob) this.aimJob = this.aim(diff, this.throws < this.lobs, warmup);
+      // Round 1's first two throws are warm-ups: easy to see, loose on purpose. The lobs
+      // and warm-ups are for a player who stands still; one already on the move gets none.
+      const easy = this.readFrac < 0.5;
+      const warmup = easy && g.round === 1 && this.throws < 2;
+      if (!this.aimJob) this.aimJob = this.aim(diff, easy && this.throws < this.lobs, warmup);
       const until = performance.now() + 2.5;
       let r;
       do r = this.aimJob.next(); while (!r.done && performance.now() < until);
@@ -113,7 +185,8 @@ export class Bot {
         if (r.value) g.throwBall(k, r.value.dx, r.value.dy, r.value.speed);
         this.throws++;
         k.windup = 0;
-        this.throwT = (3.0 - 1.5 * diff + Math.random() * 0.9) * pl.gap;
+        this.primed = false;
+        this.throwT = (GAP - 1.5 * diff + Math.random() * 0.9) * pl.gap * this.pace;
       }
     }
   }
@@ -148,12 +221,15 @@ export class Bot {
       // (they come from behind), which is where the funny self-hits come from.
       const own = b.owner === k;
       const pl = this.play;
-      const p0 = Math.min(0.97, (own ? 0.3 * pl.noticeOwn : 0.45) + 0.45 * diff + pl.notice);
+      const crowd = g.bots.length > 1 && !k.isPlayer ? CROWD_NOTICE : 0;
+      const p0 = Math.min(0.97, Math.max(0.1, (own ? 0.3 * pl.noticeOwn : NOTICE[0]) + (NOTICE[1] - NOTICE[0]) * diff + pl.notice - crowd));
       if (Math.random() > p0) { this.decided.set(b.id, { act: 'none', t: hitT }); continue; }
       let act;
-      if (pl.dodge === 'jump') {
-        // Pip always jumps, whatever the height, and half the time far too early.
-        act = { act: 'jump', t: hitT, early: Math.random() < 0.5 };
+      if (pl.dodge === 'panic') {
+        // Pip never walks away: ducks under a high ball, jumps a low one, and a third of the
+        // time jumps far too early, whatever the height.
+        const high = hitH > KID.duckY + KID.duckR + b.r - 0.05;
+        act = Math.random() < 0.35 ? { act: 'jump', t: hitT, early: true } : high ? { act: 'duck', t: hitT } : { act: 'jump', t: hitT };
       } else if (hitT > 0.55 && pl.dodge !== 'duck') {
         // Plenty of time: walk out of the way, away from where it comes from.
         const f = g.frame(k);
@@ -225,7 +301,7 @@ export class Bot {
         const dy = f.ty * side * Math.cos(a) + f.uy * Math.sin(a);
         const v0 = showOff ? vc * 0.98 : vc * pl.vMin;
         for (let v = v0; v <= vc * vTop; v += vc * (showOff ? 0.03 : 0.08)) {
-          const score = this.scoreThrow(rel, dx * v, dy * v, tgt, own, maxT, showOff ? 0.05 : 0.25, 4 * diff);
+          const score = this.scoreThrow(rel, dx * v, dy * v, tgt, own, maxT, showOff ? 0.05 : 0.25, 4 * Math.max(0, diff));
           if (!best || score < best.score) best = { score, deg, side, v };
           yield;
         }
@@ -233,8 +309,8 @@ export class Bot {
     }
     if (!best) return null;
     const err = (1 - diff) * pl.aimErr * (warmup ? 2.2 : 1);
-    const a = ((best.deg + gauss() * (1.5 + 6 * err)) * Math.PI) / 180;
-    const v = best.v * (1 + gauss() * (0.015 + 0.05 * err));
+    const a = ((best.deg + gauss() * (1.5 + ERR_DEG * err)) * Math.PI) / 180;
+    const v = best.v * (1 + gauss() * (0.015 + ERR_SPEED * err));
     return {
       dx: f.tx * best.side * Math.cos(a) + f.ux * Math.sin(a),
       dy: f.ty * best.side * Math.cos(a) + f.uy * Math.sin(a),

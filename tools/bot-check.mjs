@@ -1,29 +1,124 @@
-// Headless duels on every moon:  node tools/bot-check.mjs [duels per moon]
-// "idle": the player stands still (how fast do the bots win? round 1 must give a breather).
-// "bots": the player is driven by a bot too (balance, tricks, aim cost).
-// Then per bot personality (crew.js): throw angle and speed, jumps, own returns. The
-// personalities must show in play, so: Mabel lobs high, Dex throws flat and fast, Pip jumps.
-import { Game } from '../src/game.js';
-import { Bot } from '../src/bots.js';
-import { LEVELS } from '../src/levels.js';
+// Headless duels on every moon:
+//   node tools/bot-check.mjs [duels per moon] [modes] [--at <git ref>] [--seed n] [--moon id]
+// Modes (default: all three):
+//   idle    the player stands still (how fast do the bots win? round 1 must give a breather)
+//   bots    the player is driven by a bot too (strong players still get a fight; tricks; aim cost)
+//   novice  the player is a novice human (tools/novice.mjs): large aim errors, late, rarely
+//           dodges. A new player must be able to win: asserted per moon (NOVICE_TARGETS).
+// Then per bot personality (crew.js): throw angle and speed, wind-up, jumps, own returns. The
+// personalities must show in play, so: Mabel lobs high with a long wind-up, Dex throws flat
+// and fast with a short one, Pip jumps before throws and around near misses; each by a margin.
+//
+// --at <ref> runs the duels on an older build (physics, levels, crew, game and bots from git)
+// with the novice on that build's power (linear before #20's throw curve): the calibration run.
+// `node tools/bot-check.mjs 30 novice --at 1ac6acd` must reproduce the first playtest
+// (about 1 hit per 10 throws, 0:2 on most moons); it asserts nothing.
+// --seed n picks another fixed seed; --moon id runs one moon.
+import { Novice } from './novice.mjs';
+import { execFileSync } from 'child_process';
+import { fileURLToPath, pathToFileURL } from 'url';
+import { dirname, join } from 'path';
 
-const N = Number(process.argv[2] || 4);
+const args = process.argv.slice(2);
+const atI = args.indexOf('--at');
+const AT = atI >= 0 ? args.splice(atI, 2)[1] : null;
+const seedI = args.indexOf('--seed');
+const SEED = seedI >= 0 ? Number(args.splice(seedI, 2)[1]) : 1;
+const moonI = args.indexOf('--moon');
+const ONLY = moonI >= 0 ? args.splice(moonI, 2)[1] : null;   // a moon id, e.g. bigslow
+const N = Number(args.find((a) => /^\d+$/.test(a)) || 4);
+const MODES = args.filter((a) => /^[a-z]+$/.test(a));
+const modes = MODES.length ? MODES : ['idle', 'bots', 'novice'];
+// The novice targets are rates: they need more duels than the quick modes.
+const NN = Math.max(N, 60);
+const NB = Math.max(N, 20);
+
+// Asserted rates must not flake: Math.random is seeded (per moon and mode, from --seed), and
+// duels run on a counting clock, so the bots' time-sliced aim (performance.now) ends on the
+// same frame every run. Results are the same for the same seed and code ("aim max" is still
+// measured on the real clock).
+const realNow = performance.now.bind(performance);
+let rngState = 0;
+function seed(n) { rngState = (n * 2654435761) >>> 0; }
+Math.random = () => {
+  rngState = (rngState + 0x6d2b79f5) >>> 0;
+  let t = rngState;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+let fakeT = 0;
+const countingClock = { now: () => (fakeT += 0.04) };   // ~60 aim candidates per 2.5 ms slice, about a phone's
+const useClock = (on) => Object.defineProperty(globalThis, 'performance', {
+  value: on ? countingClock : { now: realNow }, configurable: true, writable: true,
+});
 const DT = 1 / 60;
-const crew = {};   // persona -> { throws, deg, speed, jumps, time, ownReturns }
-const crewOf = (k) => (crew[k.persona] ||= { throws: 0, deg: 0, speed: 0, jumps: 0, time: 0, ownReturns: 0 });
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-function duel(level, playerIsBot) {
-  const g = new Game({ level });
-  const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
-  if (playerIsBot) bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko), 0));
-  const s = { firstHit: null, tricks: {}, aimMs: 0, t: 0 };
+/**
+ * The headless game modules as they were at git ref `ref` (null: today's). Each is loaded
+ * from git as a data: module, its imports pointed at the other old modules (or at today's
+ * file for one that never changed). In dependency order.
+ */
+async function modulesAt(ref) {
+  const names = ['physics', 'levels', 'crew', 'game', 'bots'];
+  if (!ref) return Object.fromEntries(await Promise.all(names.map(async (n) => [n, await import(`../src/${n}.js`)])));
+  const url = {}, out = {};
+  for (const n of names) {
+    const src = execFileSync('git', ['-C', ROOT, 'show', `${ref}:src/${n}.js`], { encoding: 'utf8' });
+    const fixed = src.replace(/from '\.\/([a-z]+)\.js'/g, (_, f) => `from '${url[f] || pathToFileURL(join(ROOT, 'src', f + '.js')).href}'`);
+    url[n] = 'data:text/javascript;base64,' + Buffer.from(fixed).toString('base64');
+    out[n] = await import(url[n]);
+  }
+  return out;
+}
+const mods = await modulesAt(AT);
+// The novice's power: the throw curve (#20) if the build has one, else 1ac6acd's linear drag.
+let POWER = 'curve';
+if (AT) { try { execFileSync('git', ['-C', ROOT, 'cat-file', '-e', `${AT}:src/throwcurve.js`], { stdio: 'ignore' }); } catch { POWER = 'linear'; } }
+const { Game } = mods.game, { Bot } = mods.bots, { LEVELS } = mods.levels;
+
+// The strong player of "bots" mode: a bot at a fixed effort, whatever the moon (its aim noise,
+// ~6 deg and ~7%, is what the player's bot had before #23 retuned the bots' error scale).
+const STRONG = 0.6;
+// Before #23 the player's bot won 29% of duels overall (10-60% per moon), duels 28-36 s on
+// average. Strong players must still get a fight: overall rate and mean lengths stay near that.
+const STRONG_RANGE = { win: [0.15, 0.5], duel: [25, 50] };
+
+/** Per moon, against the novice. */
+export const NOVICE_TARGETS = {
+  roundWin: 0.5,        // duels in which the novice wins at least one round
+  duelWin: { pebble: 0.3, bigslow: 0.3 },
+  medianDuel: 45,       // s, card to last knock-out
+  firstHit: 12,         // s after GO, round 1, median, by a bot's ball
+};
+
+const crew = {};   // persona -> sums over throws and play time
+const crewOf = (k) => (crew[k.persona] ||= { throws: 0, deg: 0, speed: 0, jumps: 0, preJumps: 0, wind: 0, time: 0, ownReturns: 0, hitPlayer: 0, hitLapped: 0 });
+
+function duel(level, mode) {
+  const L = LEVELS[level];
+  const g = new Game({ level, up: L.up ? L.up(false) : Math.PI / 2 });
+  const brains = g.bots.map((k, i) => new Bot(g, k, g.player, i));
+  let novice = null;
+  if (mode === 'bots') brains.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko), 0, STRONG));
+  if (mode === 'novice') brains.push(novice = new Novice(g, g.player, () => g.bots.find((b) => !b.ko), { power: POWER }));
+  const s = { firstHit: null, firstBotHit: null, tricks: {}, aimMs: 0, t: 0, roundsWon: 0, hits: 0, throws: 0, byBot: 0, byOwn: 0, botOwn: 0, r1: 0, early3: 0 };
+  const wind = new Map(), lastJump = new Map();   // kid -> wind-up seconds so far / time of last jump
   let roundStart = 0;
   while (g.state !== 'done' && s.t < 400) {
-    const t0 = performance.now();
-    for (const b of bots) b.update(DT);
-    s.aimMs = Math.max(s.aimMs, performance.now() - t0);
+    const t0 = realNow();
+    for (const b of brains) b.update(DT);
+    s.aimMs = Math.max(s.aimMs, realNow() - t0);
     g.update(DT); s.t += DT;
-    if (g.state === 'play') for (const k of g.bots) if (k.persona && !k.ko) crewOf(k).time += DT;
+    for (const k of g.bots) {
+      if (!k.persona) continue;
+      if (g.state === 'play' && !k.ko) crewOf(k).time += DT;
+      // The wind-up streak; a throw zeroes k.windup in the same frame, so keep the last one.
+      const w = wind.get(k) || { cur: 0, last: 0 };
+      if (k.windup > 0) w.cur += DT; else if (w.cur > 0) { w.last = w.cur; w.cur = 0; }
+      wind.set(k, w);
+    }
     for (const e of g.events) {
       const c = e.kid?.persona ? crewOf(e.kid) : null;
       if (c && e.type === 'throw') {
@@ -33,48 +128,128 @@ function duel(level, playerIsBot) {
         c.throws++;
         c.deg += (Math.asin(Math.max(-1, Math.min(1, (e.ball.vx * f.ux + e.ball.vy * f.uy) / v))) * 180) / Math.PI;
         c.speed += v / vc;
+        const w = wind.get(e.kid);
+        if (w) { c.wind += w.last; w.last = 0; }
+        if (s.t - (lastJump.get(e.kid) ?? -9) < 2) c.preJumps++;
       }
-      if (c && e.type === 'jump' && g.state === 'play') c.jumps++;
+      if (e.type === 'throw' && e.kid.isPlayer) s.throws++;
+      if (e.type === 'throw' && !e.kid.isPlayer && s.t - roundStart - 1.3 < 3) s.early3++;
+      if (c && e.type === 'jump' && g.state === 'play') { c.jumps++; lastJump.set(e.kid, s.t); }
       if (c && e.type === 'hit' && e.self) c.ownReturns++;
-      if (e.type === 'round') { for (const b of bots) b.reset(); roundStart = s.t; }
+      const hc = e.type === 'hit' && e.kid.isPlayer && e.ball.owner.persona ? crewOf(e.ball.owner) : null;
+      if (hc) { hc.hitPlayer++; if (e.laps > 0.8) hc.hitLapped++; }
+      if (e.type === 'round') { for (const b of brains) b.reset(); roundStart = s.t; }
+      if (e.type === 'roundEnd' && e.won === true) s.roundsWon++;
+      if (e.type === 'hit' && e.ball.owner.isPlayer && !e.kid.isPlayer) s.hits++;
+      if (e.type === 'hit') {
+        if (e.kid.isPlayer) { if (e.self) s.byOwn++; else s.byBot++; } else if (e.self) s.botOwn++;
+      }
+      if (e.type === 'roundEnd' && g.round === 1) s.r1 = s.t - roundStart - 1.3;
       if (e.type === 'hit' && g.round === 1 && s.firstHit === null && e.kid.isPlayer) s.firstHit = s.t - roundStart - 1.3;
+      if (e.type === 'hit' && g.round === 1 && s.firstBotHit === null && e.kid.isPlayer && !e.self) s.firstBotHit = s.t - roundStart - 1.3;
       if (e.type === 'trick') s.tricks[e.name] = (s.tricks[e.name] || 0) + 1;
     }
     g.events.length = 0;
   }
-  return { won: g.score.player > g.score.bot, rounds: g.round, done: g.state === 'done', stats: g.stats, ...s };
+  return { won: g.score.player > g.score.bot, rounds: g.round, done: g.state === 'done', stats: g.stats, score: { ...g.score }, ...s };
 }
 
+const median = (a) => { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
 let bad = 0;
+const must = (cond, msg) => { if (!cond) { console.log(`FAIL ${msg}`); bad++; } };
+const pct = (x) => `${Math.round(x * 100)}%`;
+const secs = (rs) => (rs.length ? `${median(rs.map((r) => r.t)).toFixed(0)}s` : '-');   // median duel length
+const all = { throws: 0, hits: 0, lost02: 0, duels: 0 };
+const strong = { won: 0, duels: 0, t: [] };
+let early3 = 0;
+
 for (let li = 0; li < LEVELS.length; li++) {
-  for (const mode of ['idle', 'bots']) {
-    const rs = Array.from({ length: N }, () => duel(li, mode === 'bots'));
+  const L = LEVELS[li];
+  if (ONLY && L.id !== ONLY) continue;
+  for (const mode of modes) {
+    const n = mode === 'novice' ? NN : mode === 'bots' ? NB : N;
+    seed(SEED * 1000 + li * 10 + ['idle', 'bots', 'novice'].indexOf(mode));
+    useClock(true);
+    const rs = Array.from({ length: n }, () => duel(li, mode));
+    useClock(false);
     const tricks = {};
     for (const r of rs) for (const [k, v] of Object.entries(r.tricks)) tricks[k] = (tricks[k] || 0) + v;
     const avg = (f) => (rs.reduce((a, r) => a + f(r), 0) / rs.length).toFixed(1);
     const fh = rs.map((r) => r.firstHit).filter((x) => x !== null);
     const unfinished = rs.filter((r) => !r.done).length;
     if (unfinished) bad++;
-    console.log(`${LEVELS[li].name.padEnd(18)} ${mode}: player won ${rs.filter((r) => r.won).length}/${N}, ` +
-      `duel ${avg((r) => r.t)}s, rounds ${avg((r) => r.rounds)}, ` +
-      `round-1 first hit on player ${fh.length ? (fh.reduce((a, b) => a + b, 0) / fh.length).toFixed(1) + 's' : '-'}, ` +
-      `aim max ${Math.max(...rs.map((r) => r.aimMs)).toFixed(1)}ms, tricks ${JSON.stringify(tricks)}` +
-      (unfinished ? `  UNFINISHED ${unfinished}` : ''));
+    const won = rs.filter((r) => r.won).length;
+    const head = `${L.name.padEnd(18)} ${mode.padEnd(6)}:`;
+    early3 += rs.reduce((a, r) => a + r.early3, 0);
+    if (mode === 'bots') { strong.won += won; strong.duels += n; strong.t.push(+avg((r) => r.t)); }
+    if (mode !== 'novice') {
+      const ph = rs.reduce((a, r) => a + r.hits, 0), pt = rs.reduce((a, r) => a + r.throws, 0);
+      console.log(`${head} player won ${won}/${n}, hits ${ph}/${pt} throws, duel ${avg((r) => r.t)}s, rounds ${avg((r) => r.rounds)}, ` +
+        `round-1 first hit on player ${fh.length ? (fh.reduce((a, b) => a + b, 0) / fh.length).toFixed(1) + 's' : '-'}, ` +
+        `aim max ${Math.max(...rs.map((r) => r.aimMs)).toFixed(1)}ms, tricks ${JSON.stringify(tricks)}` +
+        (unfinished ? `  UNFINISHED ${unfinished}` : ''));
+      continue;
+    }
+    const throws = rs.reduce((a, r) => a + r.throws, 0), hits = rs.reduce((a, r) => a + r.hits, 0);
+    const lost02 = rs.filter((r) => r.score.player === 0 && r.score.bot >= 2).length;
+    all.throws += throws; all.hits += hits; all.lost02 += lost02; all.duels += n;
+    const oneRound = rs.filter((r) => r.roundsWon >= 1).length / n, duelWin = won / n;
+    // Round 1's first hit on the novice by a bot: "median >= FH s" means a bot hit it before FH
+    // in at most half the duels. Round 1s that ended another way before FH (the novice's own
+    // return, or it won) can't say when a bot would have hit, so they leave the count.
+    const FH = NOVICE_TARGETS.firstHit;
+    const early = rs.filter((r) => r.firstBotHit !== null && r.firstBotHit < FH).length;
+    const known = rs.filter((r) => r.firstBotHit !== null || r.r1 >= FH).length;
+    const fhKnown = rs.filter((r) => r.firstBotHit !== null).map((r) => r.firstBotHit);
+    const md = median(rs.map((r) => r.t));
+    const sum = (f) => rs.reduce((a, r) => a + f(r), 0);
+    console.log(`${head} won a round in ${pct(oneRound)}, won the duel ${won}/${n} (${pct(duelWin)}), lost 0:2 in ${lost02}/${n}, ` +
+      `hits ${hits}/${throws} throws (${(hits / Math.max(1, throws) * 10).toFixed(1)} per 10), ` +
+      `knocked out by bots ${sum((r) => r.byBot)}, by own returns ${sum((r) => r.byOwn)}, bots by their own ${sum((r) => r.botOwn)}, ` +
+      `duel median ${md.toFixed(0)}s (lost ${secs(rs.filter((r) => !r.won))}, won ${secs(rs.filter((r) => r.won))}), round 1: a bot hit the novice before ${FH}s in ${early}/${known} ` +
+      `(${n - known} ended otherwise sooner; bot first hits median ${median(fhKnown).toFixed(1)}s)` + (unfinished ? `  UNFINISHED ${unfinished}` : ''));
+    if (AT) continue;
+    const T = NOVICE_TARGETS;
+    must(oneRound >= T.roundWin, `novice on ${L.name}: wins a round in ${pct(oneRound)} of duels (need >= ${pct(T.roundWin)})`);
+    if (T.duelWin[L.id]) must(duelWin >= T.duelWin[L.id], `novice on ${L.name}: wins ${pct(duelWin)} of duels (need >= ${pct(T.duelWin[L.id])})`);
+    must(md >= T.medianDuel, `novice on ${L.name}: median duel ${md.toFixed(0)} s (need >= ${T.medianDuel})`);
+    must(early <= known / 2, `novice on ${L.name}: a bot hit it in round 1's first ${FH} s in ${early}/${known} duels (need at most half)`);
   }
 }
+if (strong.duels) {
+  const rate = strong.won / strong.duels;
+  console.log(`strong player overall: won ${strong.won}/${strong.duels} (${pct(rate)}), mean duel ${Math.min(...strong.t)}-${Math.max(...strong.t)}s per moon`);
+  if (!AT && !ONLY) {
+    must(rate >= STRONG_RANGE.win[0] && rate <= STRONG_RANGE.win[1], `strong player wins ${pct(rate)} (today's range ${pct(STRONG_RANGE.win[0])}-${pct(STRONG_RANGE.win[1])})`);
+    must(Math.min(...strong.t) >= STRONG_RANGE.duel[0] && Math.max(...strong.t) <= STRONG_RANGE.duel[1],
+      `strong player's duels ${Math.min(...strong.t)}-${Math.max(...strong.t)} s (range ${STRONG_RANGE.duel.join('-')} s)`);
+  }
+}
+if (!AT) must(early3 === 0, `bots never throw in a round's first 3 s: ${early3} did`);
+if (all.duels) console.log(`novice overall: ${all.hits}/${all.throws} hits (${(all.hits / Math.max(1, all.throws) * 10).toFixed(1)} per 10 throws), lost 0:2 in ${all.lost02}/${all.duels}`);
+
 const row = {};
 for (const [p, c] of Object.entries(crew)) {
-  row[p] = { deg: c.deg / c.throws, speed: c.speed / c.throws, jumpsMin: (c.jumps / c.time) * 60, ownReturns: c.ownReturns, throws: c.throws };
-  console.log(`${p.padEnd(6)} throws ${c.throws}, mean angle ${row[p].deg.toFixed(0)}deg, mean speed ${row[p].speed.toFixed(2)} vc, ` +
-    `jumps ${row[p].jumpsMin.toFixed(1)}/min, own returns ${c.ownReturns}`);
+  row[p] = {
+    deg: c.deg / c.throws, speed: c.speed / c.throws, wind: c.wind / c.throws, pre: c.preJumps / c.throws,
+    jumpsMin: (c.jumps / c.time) * 60, ownReturns: c.ownReturns, throws: c.throws,
+  };
+  const r = row[p];
+  console.log(`${p.padEnd(6)} throws ${c.throws}, mean angle ${r.deg.toFixed(0)}deg, mean speed ${r.speed.toFixed(2)} vc, ` +
+    `wind-up ${r.wind.toFixed(2)}s, jumped before ${pct(r.pre)} of throws, jumps ${r.jumpsMin.toFixed(1)}/min, own returns ${c.ownReturns}, ` +
+    `hit the player ${c.hitPlayer} (${c.hitLapped} after most of a lap)`);
 }
 const { mabel: m, dex: d, pip: q } = row;
-const must = (cond, msg) => { if (!cond) { console.log(`FAIL personality: ${msg}`); bad++; } };
-if (m && d && q) {
-  must(m.deg > 30, `Mabel should lob (mean angle ${m.deg.toFixed(0)}deg)`);
+if (m && d && q && !AT) {
+  must(m.deg > 40, `personality: Mabel should lob high (mean angle ${m.deg.toFixed(0)}deg, need > 40)`);
   // Flat and fast: near horizontal, at about orbit speed, faster than Mabel's lobs.
-  must(d.deg < 12 && d.speed >= 0.97 && d.speed > m.speed, `Dex should throw flat and fast (${d.deg.toFixed(0)}deg, ${d.speed.toFixed(2)} vs Mabel ${m.speed.toFixed(2)} vc)`);
-  must(q.jumpsMin > 2 * Math.max(m.jumpsMin, d.jumpsMin), `Pip should jump far more (${q.jumpsMin.toFixed(1)}/min vs ${m.jumpsMin.toFixed(1)}, ${d.jumpsMin.toFixed(1)})`);
+  must(d.deg < 12 && d.speed >= 0.97 && d.speed > m.speed + 0.1, `personality: Dex should throw flat and fast (${d.deg.toFixed(0)}deg, ${d.speed.toFixed(2)} vs Mabel ${m.speed.toFixed(2)} vc)`);
+  must(m.deg - Math.max(d.deg, q.deg) > 20, `personality: Mabel's angle should stand out by > 20deg (${m.deg.toFixed(0)} vs ${d.deg.toFixed(0)}, ${q.deg.toFixed(0)})`);
+  // Wind-ups: Mabel long, Dex short, Pip between; at least 0.25 s apart.
+  must(m.wind - q.wind >= 0.25 && q.wind - d.wind >= 0.25, `personality: wind-ups Mabel > Pip > Dex by >= 0.25 s (${m.wind.toFixed(2)}, ${q.wind.toFixed(2)}, ${d.wind.toFixed(2)})`);
+  must(q.jumpsMin > 2.5 * Math.max(m.jumpsMin, d.jumpsMin) && q.jumpsMin - Math.max(m.jumpsMin, d.jumpsMin) > 6,
+    `personality: Pip should jump far more (${q.jumpsMin.toFixed(1)}/min vs ${m.jumpsMin.toFixed(1)}, ${d.jumpsMin.toFixed(1)})`);
+  must(q.pre > 0.5 && q.pre - Math.max(m.pre, d.pre) > 0.3, `personality: Pip should jump before most throws (${pct(q.pre)} vs ${pct(m.pre)}, ${pct(d.pre)})`);
 }
-console.log(bad ? 'FAIL: some duels never finished, or a personality does not show' : 'all duels finished');
+console.log(bad ? 'FAIL: a duel never finished, a novice cannot win, or a personality does not show' : 'all duels finished; a novice can win; personalities show');
 process.exit(bad ? 1 : 0);

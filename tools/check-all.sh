@@ -11,7 +11,7 @@ for c in static-check orbit-check intro-check camera-check levels-check run-chec
   [ $rc -ne 0 ] && { echo "$out" | grep FAIL; ok=1; }
 done
 out=$(node tools/bot-check.mjs "${1:-2}" 2>&1); rc=$?
-echo "$out" | grep "idle:" | sed 's/, aim max.*//'
+echo "$out" | grep "idle *:\|overall" | sed 's/, aim max.*//'
 echo "bot-check: $(echo "$out" | tail -1) (exit $rc)"
-[ $rc -ne 0 ] && ok=1
+[ $rc -ne 0 ] && { echo "$out" | grep FAIL; ok=1; }
 exit $ok

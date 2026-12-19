@@ -46,7 +46,7 @@ export const LEVELS = [
     bodies: [body(0, 0, 10, 4.0)],
     spawns: [{ role: 'player', body: 0, a: UP }, { role: 'bot', body: 0, a: UP + Math.PI }],
     props: 'pebble',
-    diff: 0.1, lobs: 2,
+    diff: 0.4, lobs: 4,
   }),
   moon({
     // Bigger and slower: lazy 6.5 s laps; two bots.
@@ -55,7 +55,7 @@ export const LEVELS = [
     bodies: [body(0, 0, 13, 6.5)],
     spawns: [{ role: 'player', body: 0, a: UP }, { role: 'bot', body: 0, a: UP + 2.3 }, { role: 'bot', body: 0, a: UP - 2.3 }],
     bots: 2, props: 'bigslow',
-    diff: 0.15, lobs: 1,
+    diff: -0.15, lobs: 2,
     // A long lazy lap all the way round, thrown from the far side.
     demo: { body: 0, a: UP + Math.PI, deg: 0, side: 1, speed: 1.06 },
   }),
@@ -69,7 +69,7 @@ export const LEVELS = [
     camera: 'fixed', up: () => UP,
     spawns: [{ role: 'player', body: 0, a: UP }, { role: 'bot', body: 0, a: UP + Math.PI }],
     props: 'spinner',
-    diff: 0.3, lobs: 1,
+    diff: 0.15, lobs: 4,
     // The same throw both ways from the same spot: with the spin it orbits, against it it lands.
     demo: [
       { body: 0, a: UP + 0.6, deg: 0, side: 1, speed: 0.86 },
@@ -90,7 +90,7 @@ export const LEVELS = [
       { role: 'bot', body: 1, a: (up) => up },
     ],
     bots: 2, props: 'double',
-    diff: 0.2, lobs: 1,
+    diff: 0.08, lobs: 1,
     // A figure-eight found by search (tools/levels-check.mjs re-checks it).
     demo: { body: 0, a: UP, deg: -8, side: -1, speedAbs: 16 },
   }),
@@ -107,7 +107,7 @@ export const LEVELS = [
       { role: 'bot', body: 0, a: UP + Math.PI },
     ],
     bots: 2, props: 'mountain',
-    diff: 0.22, lobs: 2,
+    diff: -0.1, lobs: 3,
     demo: { body: 0, a: UP, deg: 0, side: -1, speed: 0.97, fromSummit: true },
   }),
 ];

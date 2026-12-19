@@ -182,13 +182,39 @@ show it a second time after the surprise is spent. The glowing ring gives the
 - Two balls that touch only destroy each other when they meet head-on
   (relative speed above their mean speed). Grazing balls in the same lane bump
   (an elastic swap along the line between them) and fly on.
-- Bot difficulty starts at the moon's `diff` (0.1 Pebble … 0.3 Spinner) and
-  rises 0.15 per round.
-- A breather at the start of each round: the bot waits ~2 s after "go", and
-  its first throws in round 1 are slow high lobs (the moon's `lobs`: two on
-  Pebble and the Mountain, one elsewhere). Extra bots start 1.3 s later each.
-  Against a player who stands still, round 1 lasts ~8–14 s on every moon
-  (`node tools/bot-check.mjs`).
+- Bot difficulty starts at the moon's `diff` (−0.15 Big Slow … 0.4 Pebble;
+  below 0 is looser than the old easiest) and rises 0.06 per round. The
+  comeback rule and the player read move it from there (see Bots).
+- A breather at the start of each round: bots never throw in the first 3 s
+  after "go", and their first throws in round 1 are slow high lobs (the moon's
+  `lobs`, 2–4). Extra bots start 1.5 s later each.
+
+### Balance against a new player (`node tools/bot-check.mjs`, novice mode)
+
+The first outside playtest (on 1ac6acd): a judge landed 0 hits in ~10
+throws and lost every moon 0:2. bot-check models that player
+(`tools/novice.mjs`):
+- aims at where the bot is now (no lead), with large errors: 23° in angle,
+  and 0.08 × the screen's short side in drag length, through the real power
+  curve;
+- throws 2.5–4.5 s after GO, then every 3.5–6.5 s;
+- notices a quarter of incoming balls (its own coming back: 40%) and jumps or
+  ducks 0.3–0.6 s late.
+
+Calibrated on 1ac6acd (`node tools/bot-check.mjs 30 novice --at 1ac6acd`
+loads that build from git), it gets 0.9 hits per 10 throws and loses 0:2 in
+~80% of duels. Today, per moon, bot-check asserts:
+- it wins a round in ≥ 50% of duels;
+- it wins the duel in ≥ 30% on Pebble and Big Slow;
+- median duel ≥ 45 s;
+- a bot hits it in round 1's first 12 s in at most half the duels.
+
+Typical (60 duels per moon): wins a round in 60–93%, wins the duel in
+28–62%, median duels 50–90 s. Its biggest killer on Pebble and Big Slow is
+its own returning ball, not the bot.
+
+Duels are seeded and run on a counting clock, so the rates are the same
+every run. `--seed n` checks another sample, `--moon id` one moon.
 
 ## Bots
 
@@ -198,17 +224,34 @@ show it a second time after the surprise is spent. The glowing ring gives the
   "show-off" shots: flat, long flights (Around the World attempts).
   Aiming is a generator that runs ~2.5 ms per frame over a few frames (it
   reads as a wind-up) so phones don't hitch.
-- **Error** by difficulty: Gaussian noise on angle (≈7.5° → 1.5°) and speed.
+- **Error** by effort (below): Gaussian noise on angle (1.5° + 12° × (1 −
+  effort) × the style's `aimErr`) and speed (1.5% + 14% × …).
+- **Effort** = the moon's difficulty, then:
+  - comeback: −0.25 for every round the bots have won this duel, +0.05 for
+    every round they've lost. So a leading bot eases off, a trailing one tries
+    harder, and the 1:1 decider is still relaxed. Their pauses stretch
+    likewise (× 1.5 per round won).
+  - player read: bots watch how much of the time the player is on the move
+    (walking, jumping, ducking; smoothed over ~6 s). Against a player moving
+    40%+ of the time, effort +0.8, no easing off, shorter pauses, and no
+    lobs or warm-ups. A new player stands and throws (~1% on the move); a
+    strong bot player moves ~45% of the time.
+  - two bots on a moon are each lazier: pauses × 2, 10% less noticing. You
+    have to knock out both to win a round.
 - **Dodge:** every 50 ms each ball is simulated 0.75 s ahead; if it would hit
   the bot, the bot decides once whether it noticed (more likely at higher
-  difficulty). Then: walk away if there's time, duck if it's high, jump if it's low.
+  effort). Then: walk away if there's time, duck if it's high, jump if it's low.
+- **Strong players still get a fight:** in bots-vs-bot duels (the player's
+  bot at a fixed effort of 0.6), the player wins 33–44% overall. Before #23
+  it was 29%; bot-check asserts 15–50%, with mean duels of 25–50 s per moon.
 - **Self-hits:** easy bots don't consider their own returns when aiming, and
   notice their own returning balls less often (they come from behind). In
   headless bot-vs-bot rounds about one in four rounds ends in a bot
   returning to sender. Funny, and it teaches the rule.
 - **Warm-up:** each bot's first two throws in round 1 have 2.2× the aim
-  noise. With the lobs, round 1 against a player who stands still lasts
-  ~9–20 s (Pebble and Big Slow are the slow end: Mabel only lobs).
+  noise.
+- **Before a throw** (read by the renderer as `kid.windup` 0..1): a "ready"
+  stop (`ready` s), maybe a hop (`preJump`), then the wind-up (`windup` s).
 
 ### The crew (`src/crew.js`)
 
@@ -217,9 +260,16 @@ measures it and fails if it stops showing.
 
 | | Colour | Plays | Measured (bot-check) |
 |---|---|---|---|
-| **Mabel** | green parka | the lobber: only arcs 32–76°, patient, walks out of the way | mean throw 33–36° |
-| **Dex** | purple parka | flat and fast: −4–18°, ≥ 0.9 of orbit speed, throws often, goes for Around the World (more from the summit), ducks; never lobs, so his breather is a longer wait | mean throw 2–3°, ~1.05× orbit speed |
-| **Pip** | yellow parka | the panicker: notices everything and always jumps (half the time too early, even at high balls), nervous hops when a ball is near, sloppy aim, misses their own returns | 5–10 jumps/min vs ~0 |
+| **Mabel** | green parka | the lobber: only high arcs (48–80°), a long 1.1 s wind-up, slow to throw again, walks out of the way | mean throw ~45°, wind-up ~1.1 s |
+| **Dex** | purple parka | flat and fast: −4–18°, ≥ 0.9 of orbit speed. A "ready" stop (0.6 s), then a snap 0.25 s wind-up. Throws often, goes for Around the World (more from the summit), ducks. Never lobs, so his breather is a longer wait | mean throw ~2°, ~1.1× orbit speed, wind-up ~0.25 s |
+| **Pip** | yellow parka | the panicker: hops before most throws, hops around near misses, never walks out of the way. Often jumps far too early, even at high balls. Sloppy aim, misses their own returns | jumps before ~85% of throws, 12–19 jumps/min vs < 1, wind-up ~0.8 s |
+
+bot-check fails if the margins go:
+- Mabel's mean angle is > 40° and > 20° above the others';
+- Dex is < 12°, ≥ 0.97× orbit speed and 0.1 faster than Mabel;
+- wind-ups run Mabel > Pip > Dex, each ≥ 0.25 s apart;
+- Pip jumps 2.5× as often as the others (and > 6/min more), before > 50% of
+  his throws.
 
 Casting: Pebble Mabel · Big Slow Mabel & Dex · Spinner Pip · Double Moon
 Pip (your moon) & Dex · Newton's Mountain Dex & Mabel. Names and colour dots
