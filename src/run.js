@@ -32,6 +32,18 @@ export function better(a, b) {
   return a.ownReturns < b.ownReturns;
 }
 
+/**
+ * A moon's result for its results card, from the duel's 'duelEnd' event (the film's S12
+ * builds its card with this too). mittens: what the run has left after this moon.
+ */
+export function moonResult(index, e, mittens, retry = false) {
+  const L = LEVELS[index];
+  return {
+    index, name: L.name, won: e.won, score: e.score, stats: e.stats, multiBody: L.bodies.length > 1,
+    crew: crewOfLevel(L), mittens, retry: !!retry,
+  };
+}
+
 export class Run {
   /**
    * storage: localStorage-like. upFor(level): the camera "up" angle for a level (depends on
@@ -163,12 +175,8 @@ export class Run {
       if (e.type === 'round') for (const b of this.bots) b.reset();
       if (e.type === 'returnToSender' && e.intro) { this.introDone = true; this.save(INTRO_KEY, true); }
       if (e.type === 'duelEnd' && this.state === 'moon') {
-        const L = LEVELS[this.moonIndex];
         if (!e.won) this.mittens = Math.max(0, this.mittens - 1);
-        const r = {
-          index: this.moonIndex, name: L.name, won: e.won, score: e.score, stats: e.stats, multiBody: L.bodies.length > 1,
-          crew: crewOfLevel(L), mittens: this.mittens, retry: !!this.retry,
-        };
+        const r = moonResult(this.moonIndex, e, this.mittens, this.retry);
         this.results.push(r);
         this.state = 'results';
         // last: the card's button leads to the finish card (the last moon won, or the last mitten gone).

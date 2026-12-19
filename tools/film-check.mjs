@@ -1,18 +1,25 @@
 // Film mode under node (no browser):  node tools/film-check.mjs
-// 1. Every shot steps exactly duration * 30 frames, the same way twice (seeded), with a
-//    finite director camera, and nothing else knocked out than the script says.
+// 1. The cut: S0 S1 S2 S3 S11 S5 S6 S7 S8 S12 S9 S10, ~69 s. Every shot steps exactly
+//    duration * 30 frames, the same way twice (seeded), with a finite director camera,
+//    and nothing else knocked out than the script says.
 // 2. The scripts hit their marks: each beat within ±2 frames of its scripted frame
-//    (S4's ball meets the head on its frame, S8's halo rises on the hit, ...).
-// 3. Framing: what each shot is about is inside the picture (16:9), and the dawn's sun
-//    starts behind the moon and rises past its rim.
+//    (S0's ball meets the head on its frame, S11's throw meets Mabel on its frame, S8's
+//    halo rises on the hit, S12's card comes up on its frame, ...).
+// 3. Framing: what each shot is about is inside the picture (16:9) (S0: the kid and the
+//    incoming ball from the very first frame), and the dawn's sun starts behind the moon
+//    and rises past its rim.
 // 4. The soundtrack: every cut and S8's hit on a downbeat at 120 bpm, louder music,
 //    the shot's effects at the frames they happen.
-// 5. ?film=S1..S10 through film.js's boot() with a stand-in for WebGL and the DOM:
+// 5. ?film=S0..S12 through film.js's boot() with a stand-in for WebGL and the DOM:
 //    __film.frame(i) for every frame, and __film.audio(shot) gives a WAV of the same
-//    length (rendered through audio.js against a stand-in OfflineAudioContext).
+//    length (rendered through audio.js against a stand-in OfflineAudioContext). S11's
+//    HUD is the game's own (ui.js's UI and render.js's preview, target ring, tags and
+//    chevron, nothing drawn by film.js); S12's card is ui.js's results card with the
+//    Ring count of the halo S8's duel built.
 import * as THREE from '../vendor/three/three.module.js';
 import { SHOTS, Take, FPS, BPM, SUN_AT, MUSIC_LEVEL, audioPlan, FILM_SECONDS } from '../src/film.js';
 import { KID } from '../src/game.js';
+import { bottomUI } from '../src/render.js';
 
 let bad = 0;
 const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) bad++; };
@@ -45,9 +52,20 @@ function fingerprint(g) {
 
 // ------------------------------------------------------------------ 1-3: every shot, headless
 
-ok(SHOTS.length === 10 && SHOTS.map((s) => s.id).join() === 'S1,S2,S3,S4,S5,S6,S7,S8,S9,S10', `ten shots, ${FILM_SECONDS} s in all`);
+const CUT = 'S0,S1,S2,S3,S11,S5,S6,S7,S8,S12,S9,S10';
+ok(SHOTS.map((s) => s.id).join() === CUT && FILM_SECONDS >= 66 && FILM_SECONDS <= 72 &&
+  SHOTS.every((s, i) => s.start === (i ? SHOTS[i - 1].start + SHOTS[i - 1].dur : 0)),
+`the cut: ${SHOTS.map((s) => `${s.id} ${s.start}-${s.start + s.dur} s`).join(', ')} (${FILM_SECONDS} s)`);
 
 const framing = {
+  // The cold open: the back of the head and the ball coming at it, from the first frame.
+  S0(take, f) {
+    const g = take.game, b = take.ball('ball'), h = g.headPos(g.player), r = {};
+    if (f <= take.shot.marks.hit) r.head = inFrame(h.x, h.y);
+    if (f < take.shot.marks.hit) r.ball = !!b && inFrame(b.x, b.y);     // (on the hit frame it is gone)
+    if (f > take.shot.marks.hit + 20) r.kid = kidIn(g, g.player);    // (close on the head at the bonk itself)
+    return r;
+  },
   // Dawn: the kid on top all the way; the sun behind the moon at first, clear of it later.
   S1(take, f) {
     const g = take.game;
@@ -56,7 +74,7 @@ const framing = {
     const hidden = ray.intersectsSphere(new THREE.Sphere(new THREE.Vector3(), 10.6));
     const r = { kid: kidIn(g, g.player), sunIn: inFrame(...SUN_AT) };
     if (f === 0) r.sunHidden = hidden;
-    if (f >= 110) r.sunUp = !hidden;
+    if (f >= 75) r.sunUp = !hidden;
     return r;
   },
   S2(take, f) {
@@ -70,11 +88,16 @@ const framing = {
     if (tr) { let all = true; for (let i = 0; i < tr.pts.length; i += 2) all &&= inFrame(tr.pts[i], tr.pts[i + 1], 0, 0.99); r.path = all; }
     return r;
   },
-  S4(take, f) {
-    const g = take.game, b = take.ball('ball'), h = g.headPos(g.player), r = {};
-    if (f <= take.shot.marks.hit) r.head = inFrame(h.x, h.y);
-    if (b && f >= take.shot.marks.hit - 10) r.ball = inFrame(b.x, b.y);
-    if (f > take.shot.marks.hit + 20) r.kid = kidIn(g, g.player);    // (close on the head at the bonk itself)
+  // The duel: both kids, the throw in flight and the aim preview while it is held.
+  S11(take) {
+    const g = take.game, b = take.ball('throw'), r = {};
+    for (const k of g.kids) r[k.name] = kidIn(g, k);
+    // ...and clear of the power meter at the bottom (render.js bottomUI, 1920x1080).
+    const meterNdc = -1 + (2 * (bottomUI(1920, 1080, false) + 10)) / 1080;
+    r.meterClear = g.kids.every((k) => [0, KID.headY, 3.3].every((hh) => { const q = g.kidPoint(k, hh); return ndc(q.x, q.y).y > meterNdc; }));
+    if (b) r.throw = inFrame(b.x, b.y);
+    const pts = take.aim?.preview.points;
+    if (pts) { let all = true; for (let i = 0; i < pts.length; i += 2) all &&= inFrame(pts[i], pts[i + 1]); r.preview = all; }
     return r;
   },
   S5(take) {
@@ -99,6 +122,14 @@ const framing = {
     if (f >= 170) { let all = true; for (const b of g.balls) if (b.halo) all &&= inFrame(b.x, b.y, 0, 0.99); r.halo = all; }
     return r;
   },
+  // The results card over the moon and its whole halo.
+  S12(take) {
+    const g = take.game, r = {};
+    for (const k of g.kids) r[k.name] = kidIn(g, k);
+    let all = true; for (const b of g.balls) if (b.halo) all &&= inFrame(b.x, b.y, 0, 0.99);
+    r.halo = all;
+    return r;
+  },
   S9(take, f) {
     const g = take.game, b = take.ball('newton'), r = {};
     if (f < 40 || f > 165) r.kid = kidIn(g, g.player);
@@ -108,7 +139,7 @@ const framing = {
   },
   S10(take, f) {
     const g = take.game, r = { kid: kidIn(g, g.player) };
-    if (f >= 150) {
+    if (f >= 120) {
       let all = true; for (const b of g.balls) if (b.halo) all &&= inFrame(b.x, b.y);
       r.halo = all;
       // The title arc sits at radius ~17.4-19.5 over the top of the moon.
@@ -142,7 +173,7 @@ for (const s of SHOTS) {
   const missed = Object.entries(miss).map(([k, fs]) => `${k} out of frame on ${fs.length} frames (first ${fs[0]})`);
   ok(!missed.length, `${s.id}: framing ${missed.length ? missed.join('; ') : `ok (${Object.keys(framing[s.id](take, take.frames - 1)).join(', ')})`}`);
   const hits = take.events.filter((e) => e.type === 'hit');
-  const wantHits = s.id === 'S4' ? 1 : 0;
+  const wantHits = s.id === 'S0' || s.id === 'S11' ? 1 : 0;
   // S8 films a real duel: its knock-outs are the duel's own.
   if (s.id !== 'S8') ok(hits.length === wantHits, `${s.id}: ${hits.length} knock-out${hits.length === 1 ? '' : 's'}${hits.map((e) => ` (${e.kid.name}, ${e.trick ?? 'plain'}, frame ${e.f})`).join('')}, want ${wantHits}`);
 }
@@ -154,9 +185,42 @@ for (const s of SHOTS) {
   const s3 = takes.S3.traces[0];
   const deg = Math.abs(s3.ball.swept) * 180 / Math.PI;
   ok(deg > 300 && deg < 350 && takes.S3.game.player.facing === -1, `S3: the trail draws ${deg.toFixed(0)} deg of the lap, the kid has turned back the other way`);
-  const s4 = takes.S4, hit = s4.events.find((e) => e.type === 'hit');
-  ok(hit && hit.self && hit.trick === 'RETURN TO SENDER' && s4.game.player.ko, `S4: the kid's own ball, back of the head (${hit?.trick}), pratfall`);
-  ok(s4.stamp?.text === 'RETURN TO SENDER' && s4.stamp.from - s4.marks.hit === Math.round(0.35 * FPS), 'S4: the stamp slams in 0.35 s after the bonk');
+  const s0 = takes.S0, hit = s0.events.find((e) => e.type === 'hit');
+  ok(hit && hit.self && hit.trick === 'RETURN TO SENDER' && s0.game.player.ko, `S0: the kid's own ball, back of the head (${hit?.trick}), pratfall`);
+  ok(s0.stamp?.text === 'RETURN TO SENDER' && s0.stamp.from - s0.marks.hit === Math.round(0.35 * FPS), 'S0: the stamp slams in 0.35 s after the bonk');
+  {
+    // Its very first frame: the kid and the ball already on their way to each other.
+    const t0 = new Take('S0');
+    setView(t0.view);
+    const g = t0.game, b = t0.tracked.ball, h = g.headPos(g.player);
+    ok(inFrame(h.x, h.y) && inFrame(b.x, b.y) && g.balls.includes(b), `S0: frame 0 shows the kid and the incoming ball (${Math.hypot(b.x - h.x, b.y - h.y).toFixed(1)} units apart)`);
+  }
+
+  // S11: a real duel with the HUD. Mabel's own bot (it throws, its ring goes up), the
+  // player's drag shows the preview and the target ring on Mabel, the throw meets her
+  // from behind, 1:0, then GO for round 2.
+  {
+    const t = takes.S11, g = t.game, m = t.mabel, sh = t.shot;
+    ok(!Object.hasOwn(g, 'capRing') && g.kids.every((k) => !k.locked || k.ko) && t.events.some((e) => e.type === 'throw' && e.kid === m),
+      `S11: a real duel (game rules, nobody locked, Mabel's bot throws ${t.events.filter((e) => e.type === 'throw' && e.kid === m).length} times)`);
+    const aims = [];
+    const tt = new Take('S11');
+    while (tt.step()) if (tt.aim) aims.push({ f: tt.f - 1, hit: tt.aim.preview.hit?.kid?.persona, outcome: tt.aim.preview.outcome, frac: tt.aim.frac, band: tt.aim.band });
+    const last = aims.slice(-15);
+    ok(aims.length > 30 && aims[0].f === Math.round(sh.aimFrom * FPS) && aims.at(-1).f === sh.marks.release - 1 && last.every((a) => a.hit === 'mabel' && a.outcome === 'orbit'),
+      `S11: the drag is held ${aims.length} frames; for its last ${last.length} the preview orbits and the target ring is on Mabel`);
+    const fin = aims.at(-1);
+    ok(fin.frac >= fin.band[0] && fin.frac <= fin.band[1], `S11: the meter's fill (${fin.frac.toFixed(2)}) sits in its orbit band [${fin.band.map((x) => x.toFixed(2)).join(', ')}]`);
+    const h = t.events.find((e) => e.type === 'hit');
+    ok(h && h.kid === m && h.ball === t.tracked.throw && t.fromBehind && h.f === t.marks.hit,
+      `S11: the player's throw meets Mabel from behind on frame ${h?.f} (scripted ${sh.marks.hit})`);
+    const end = t.events.find((e) => e.type === 'roundEnd'), go = t.events.find((e) => e.type === 'state' && e.state === 'play');
+    ok(end?.won === true && end.score.player === 1 && end.score.bot === 0 && end.f === h?.f && go && go.f > end.f && g.round === 2,
+      `S11: score 1:0 on the hit, round 2's GO on frame ${go?.f} (${((t.frames - go?.f) / FPS).toFixed(1)} s before the cut)`);
+    const stamps = t.stamps.map((s) => `${s.text}${s.sub ? ` (${s.sub})` : ''} @${s.from}`);
+    ok(t.stamps.map((s) => s.text).join() === 'GOTCHA!,ROUND 2,GO!' && t.stamps[0].from === end?.f && t.stamps[2].from === go?.f,
+      `S11: the game's stamps for the round: ${stamps.join(', ')}`);
+  }
   const lob = takes.S5.events.find((e) => e.type === 'splat' && !e.ghost);
   ok(takes.S5.traces[0].ball.owner.persona === 'mabel' && lob && lob.f > 120, `S5: Mabel's lob is in the air ${((lob?.f - takes.S5.marks.throw) / FPS).toFixed(1)} s`);
   const [w, a] = takes.S6.traces;
@@ -177,6 +241,18 @@ for (const s of SHOTS) {
   const s9 = takes.S9;
   ok(s9.marks.pip !== undefined && s9.marks.summit !== undefined && s9.marks.summit > s9.marks.pip,
     `S9: from the summit, past Pip (frame ${s9.marks.pip}) and back over the summit (frame ${s9.marks.summit})`);
+  // S12: the results card of S8's duel (the same seeded duel, played on to its end).
+  {
+    const t = takes.S12, r = t.result, g = t.game;
+    const s8 = SHOTS.find((s) => s.id === 'S8'), s12 = SHOTS.find((s) => s.id === 'S12');
+    const twin = s8.duel();
+    let n = 0, end = null;
+    while (!end && n < FPS * 600) { twin.update(1 / FPS); n++; end = twin.events.find((e) => e.type === 'duelEnd'); twin.events.length = 0; }
+    ok(s12.duel !== undefined && end && t.duelEnd === n && r.score.player === end.score.player && r.score.bot === end.score.bot,
+      `S12: the end of S8's duel (seed ${s8.duelSeed.toString(16)}): ${r.won ? 'WON' : 'LOST'} ${r.score.player}:${r.score.bot} on frame ${n} of it`);
+    ok(t.card && t.card.result === r && r.stats.ring === t.card.halo && r.stats.ring === g.haloCount() && r.stats.ring === twin.haloCount() && r.stats.ring > 0,
+      `S12: the card's Ring is ${r.stats.ring}, the halo the duel ends with (on screen ${t.card?.halo} as the card comes up, ${g.haloCount()} at the cut)`);
+  }
   const s10 = takes.S10;
   ok(s10.game.haloCount() >= 24 && s10.game.state === 'title', `S10: the moon wears a halo of ${s10.game.haloCount()}, the title arc is up`);
 }
@@ -198,8 +274,10 @@ for (const s of SHOTS) {
       `${s.id}: music from frame 0 (a bar line) to the end in ${s.tune}, ${p.cues.length} effect cues`);
   }
   const cue = (id, type) => audioPlan(id).cues.filter((c) => c.type === type);
-  const s4 = takes.S4;
-  ok(cue('S4', 'bonk').some((c) => Math.abs(c.t * FPS - s4.marks.hit) < 1) && cue('S4', 'stamp').length === 1, 'S4: the bonk on the hit frame, the stamp chord with the stamp');
+  const s0 = takes.S0, s11 = takes.S11;
+  ok(cue('S0', 'bonk').some((c) => Math.abs(c.t * FPS - s0.marks.hit) < 1) && cue('S0', 'stamp').length === 1, 'S0: the bonk on the hit frame, the stamp chord with the stamp');
+  ok(cue('S11', 'bonk').length === 1 && Math.abs(cue('S11', 'bonk')[0].t * FPS - s11.marks.hit) < 1 && cue('S11', 'throw').length >= 2,
+    `S11: the bonk on Mabel's hit frame, ${cue('S11', 'throw').length} throws heard`);
   ok(cue('S8', 'sting').some((c) => Math.abs(c.t - s8.peakAt) < 1e-9), 'S8: the sting on the music hit');
   ok(cue('S2', 'throw').length === 1 && cue('S2', 'whistle').length > 30, 'S2: the throw, then the ball whistles as it flies');
 }
@@ -212,18 +290,29 @@ const ctx2d = new Proxy({}, {
   get: (_, k) => (String(k).startsWith('create') ? () => ({ addColorStop() {} }) : k === 'measureText' ? (t) => ({ width: 40 * String(t).length }) : k === 'getImageData' ? () => ({ data: new Uint8ClampedArray(4) }) : () => {}),
   set: () => true,
 });
-const el = () => ({
-  style: { setProperty() {} }, dataset: {}, className: '', textContent: '', innerHTML: '',
-  classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-  appendChild() {}, removeAttribute() {}, addEventListener() {},
-});
+/** A page element: its classes are real (a Set), so the checks can read what the UI set. */
+const el = () => {
+  const cls = new Set(), kids = new Map();
+  const e = {
+    style: { setProperty() {} }, dataset: {}, textContent: '', innerHTML: '', offsetWidth: 0,
+    get className() { return [...cls].join(' '); },
+    set className(v) { cls.clear(); for (const c of String(v).split(/\s+/)) if (c) cls.add(c); },
+    classList: {
+      add: (...c) => c.forEach((x) => cls.add(x)), remove: (...c) => c.forEach((x) => cls.delete(x)),
+      toggle: (c, on = !cls.has(c)) => { if (on) cls.add(c); else cls.delete(c); return on; }, contains: (c) => cls.has(c),
+    },
+    querySelector: (q) => { if (!kids.has(q)) kids.set(q, el()); return kids.get(q); },
+    appendChild() {}, removeAttribute(a) { if (a === 'class') cls.clear(); }, addEventListener() {}, setAttribute() {}, focus() {},
+  };
+  return e;
+};
 const els = new Map();
 globalThis.document = {
-  createElement: () => ({ ...el(), width: 0, height: 0, getContext: () => ctx2d }),
+  createElement: () => Object.assign(el(), { width: 0, height: 0, getContext: () => ctx2d }),
   getElementById: (id) => { if (!els.has(id)) els.set(id, el()); return els.get(id); },
   head: el(), body: el(),
 };
-globalThis.window = { innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1, addEventListener() {} };
+globalThis.window = { innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1, addEventListener() {}, matchMedia: () => ({ matches: false }) };
 globalThis.URL.createObjectURL = () => 'blob:film';
 class Param {
   constructor(v = 0) { this.value = v; }
@@ -250,15 +339,49 @@ for (const s of SHOTS) {
   delete window.__film;
   await boot(s.id, { gl });
   const F = window.__film;
+  const body = document.body.classList, $ = (id) => document.getElementById(id);
+  // What the page shows, frame by frame, for the HUD and card shots.
+  const seen = [];
+  const probe = (i) => {
+    if (!s.hud && !s.card) return;
+    const r = F.renderer, at = r.aimTarget;
+    seen[i] = {
+      score: $('score').innerHTML, scoreOn: $('score').classList.contains('show'),
+      timer: String($('timer').textContent), timerOn: $('timer').classList.contains('show'),
+      meterOn: $('meter').classList.contains('show'), fill: $('meter-fill').dataset.outcome,
+      target: at && !at.self ? at.kid.persona : null, ringOn: r.targetRing?.visible,
+      card: $('card').innerHTML, cardOn: $('card').classList.contains('show'),
+    };
+  };
   let n = 0, err = null;
-  try { for (let i = 0; i < F.frames; i++) { F.frame(i); n++; } } catch (e) { err = e.message; }
+  try { for (let i = 0; i < F.frames; i++) { F.frame(i); probe(i); n++; } } catch (e) { err = e.message; }
+  if (s.hud) {
+    const t = F.take, rel = t.marks.release, hit = t.marks.hit, own = (k) => !Object.hasOwn(F.renderer, k);
+    ok(body.contains('film-hud') && F.ui?.constructor.name === 'UI' && own('syncTags') && own('syncMarker') && own('syncEdgeMarkers') && own('syncAimMarks'),
+      `?film=${s.id}: the game's own HUD: ui.js's UI, render.js's tags, chevron, edge arrows and aim marks (none replaced by film.js)`);
+    const pre = seen[rel - 1], after = seen[rel + 1];
+    ok(pre.meterOn && pre.fill === 'orbit' && pre.target === 'mabel' && pre.ringOn && !after.meterOn && !after.target,
+      `?film=${s.id}: while the drag is held the meter shows (${pre.fill}) and the target ring lights on Mabel; both go on the release`);
+    const sc = (i) => seen[i].score.replace(/<[^>]*>/g, '|').split('|').filter((x) => /^\d+$/.test(x)).slice(0, 2).join(':');
+    ok(seen.every((x) => x.scoreOn && x.timerOn !== undefined) && sc(hit - 1) === '0:0' && sc(hit) === '1:0' && sc(F.frames - 1) === '1:0',
+      `?film=${s.id}: the score reads ${sc(hit - 1)} before the hit, ${sc(hit)} on it and to the end`);
+    const go = t.marks.go;
+    ok(seen[0].timerOn && seen[0].timer === '60' && seen[hit - 1].timerOn && !seen[go - 2].timerOn && seen[go].timerOn && seen[go].timer === '60',
+      `?film=${s.id}: the round timer runs (${seen[0].timer} .. ${seen[hit - 1].timer}), hides between rounds, back at ${seen[go].timer} on GO`);
+  }
+  if (s.card) {
+    const t = F.take, c = t.marks.card, ring = t.result.stats.ring;
+    const row = /Ring<\/td><td>(\d+) snowball/.exec(seen[F.frames - 1].card);
+    ok(body.contains('film-card') && F.ui?.constructor.name === 'UI' && !seen[c - 1].cardOn && seen[c].cardOn && row && Number(row[1]) === ring && ring === F.take.game.haloCount(),
+      `?film=${s.id}: ui.js's results card comes up on frame ${c} (${/card-stamp[^>]*>([^<]*)</.exec(seen[c].card)?.[1]}), Ring ${row?.[1]} = the halo on screen (${F.take.game.haloCount()})`);
+  }
   let back = false;
   try { F.frame(0); } catch { back = true; }
   started = 0;
   const a = await F.audio(s.id);
   const bytes = Buffer.from(a.wav, 'base64');
   const wavOk = bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE' && bytes.length === 44 + a.samples * 4;
-  ok(F.ready && F.shot === s.id && n === s.dur * FPS && !err && back && F.shots.length === 10,
+  ok(F.ready && F.shot === s.id && n === s.dur * FPS && !err && back && F.shots.map((x) => x.id).join() === CUT,
     `?film=${s.id}: __film.frame(0..${n - 1}) = ${n} frames${err ? ` (${err})` : ''}, an earlier frame is refused`);
   ok(wavOk && a.samples === s.dur * a.sampleRate && a.seconds === s.dur && started > 20,
     `?film=${s.id}: __film.audio gives a ${a.seconds} s WAV, ${a.samples} samples at ${a.sampleRate} Hz (${started} voices)`);
