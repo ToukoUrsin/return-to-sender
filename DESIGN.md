@@ -208,8 +208,8 @@ shot without text. Ghosts are harmless and leave long gold trails.
   Space or Enter starts.
 - A run is the five moons in order. After each duel a results card shows
   hits, Around-the-World hits and own returns taken; Next goes on (Enter
-  too). Losing a duel ends the run. The finish card shows totals, the best
-  result, and Play again.
+  too). Win or lose, the run goes on to the next moon; the finish card
+  shows moons won out of five, totals, the best result, and Play again.
 - Best result: `localStorage['rts-best']`, ranked by moons won, then hits,
   then fewer own returns. `rts-intro-done` makes replays skip the opening.
 
