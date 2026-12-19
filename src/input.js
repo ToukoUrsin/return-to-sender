@@ -17,6 +17,8 @@ export class Input {
     this.onRelease = null;    // (dx, dy, len) in CSS pixels, drag vector (end - start)
     this.onTap = null;        // a short press without a drag (starts the game on the title)
     this.enterQueued = false;
+    this.escQueued = false;
+    this.aiming = false;      // set by main while keyboard-aiming: arrows aim, they don't jump
     this.onFirstGesture = null;
 
     const first = () => {
@@ -28,8 +30,10 @@ export class Input {
       if (e.repeat) return;
       const k = e.key.toLowerCase();
       this.keys.add(k);
-      if (k === 'w' || k === ' ' || k === 'arrowup') { this.jumpQueued = true; e.preventDefault(); }
+      // Jump keys; while keyboard-aiming, ↑ and W set the power instead.
+      if (k === 'w' || k === ' ' || k === 'arrowup') { if (!this.aiming) this.jumpQueued = true; e.preventDefault(); }
       if (k === 'enter') this.enterQueued = true;
+      if (k === 'escape') this.escQueued = true;
       if (k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
@@ -76,16 +80,22 @@ export class Input {
 
   /** -1 = screen left, +1 = screen right. */
   get move() {
+    if (this.aiming) return this.touchMove;
     const l = this.keys.has('a') || this.keys.has('arrowleft');
     const r = this.keys.has('d') || this.keys.has('arrowright');
     return (r ? 1 : 0) - (l ? 1 : 0) || this.touchMove;
   }
 
-  get duck() { return this.keys.has('s') || this.keys.has('arrowdown') || this.touchDuck; }
+  get duck() { return !this.aiming && (this.keys.has('s') || this.keys.has('arrowdown') || this.touchDuck); }
 
   takeJump() { const j = this.jumpQueued; this.jumpQueued = false; return j; }
 
   takeEnter() { const j = this.enterQueued; this.enterQueued = false; return j; }
+
+  takeEscape() { const j = this.escQueued; this.escQueued = false; return j; }
+
+  /** Any of these keys held? */
+  held(...keys) { return keys.some((k) => this.keys.has(k)); }
 
   /** Current drag as { dx, dy, len } (end - start), or null. */
   get dragVector() {
