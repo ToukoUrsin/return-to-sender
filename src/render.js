@@ -4,6 +4,7 @@ import { KID } from './game.js';
 import { addRim, mat, buildKid, KID_STYLES, buildSnowman, buildPine, buildFlag, buildIgloo, buildPlanet, buildTitle, mergeInto } from './models.js';
 import { surfaceR } from './physics.js';
 import { CREW } from './crew.js';
+import { MOTION } from './motion.js';
 
 const ICE = new THREE.Color(0x8fd8ff);
 const WHITE = new THREE.Color(0xffffff);
@@ -186,6 +187,7 @@ export class Renderer {
     this.kickVel = new THREE.Vector2();
     this.shake = 0;
     this.quality = 1;
+    this.motion = MOTION.full;   // setReducedMotion() swaps in MOTION.reduced
     this.padTop = 0.07;
     this.padBottom = 0.04;
 
@@ -343,7 +345,7 @@ export class Renderer {
     const op = show ? this.wideness() * 0.92 : 0;
     mk.visible = op > 0.01;
     if (!mk.visible) return;
-    const m = this.markerPos(game, this.roll, 0.12 * Math.sin(t * 4));
+    const m = this.markerPos(game, this.roll, 0.12 * Math.sin(t * 4) * this.motion.bob);
     mk.position.set(m.x, m.y, 3);
     mk.rotation.z = m.rot;
     mk.scale.setScalar(m.size);
@@ -698,8 +700,19 @@ export class Renderer {
     }
   }
 
+  /** Reduced motion: no kick or shake, a soft slow flash, slower camera moves. */
+  setReducedMotion(on) {
+    this.motion = on ? MOTION.reduced : MOTION.full;
+    if (on) { this.kickOff.set(0, 0); this.kickVel.set(0, 0); this.shake = 0; }
+  }
+
+  /** Screen shake amount (0 under reduced motion). */
+  addShake(amount) { this.shake = Math.max(this.shake, amount * this.motion.shake); }
+
   /** Screen kick: shove the camera a little in world direction (dx, dy). */
   kick(dx, dy, amount = 0.35) {
+    amount *= this.motion.kick;
+    if (!amount) return;
     const l = Math.hypot(dx, dy) || 1;
     this.kickVel.x += (dx / l) * amount * 12;
     this.kickVel.y += (dy / l) * amount * 12;
@@ -999,8 +1012,8 @@ export class Renderer {
 
       // Hit flash.
       if (u.flash > 0) {
-        u.flash = Math.max(0, u.flash - dt / 0.14);
-        for (const mm of u.mats) mm.emissive.setScalar(u.flash * 1.4);
+        u.flash = Math.max(0, u.flash - dt / this.motion.flashTime);
+        for (const mm of u.mats) mm.emissive.setScalar(u.flash * this.motion.flashPeak);
       }
     }
   }
@@ -1171,12 +1184,13 @@ export class Renderer {
 
   /**
    * Where the planet sits on screen, in pixels: centre and the ring's outer radius.
-   * Top-right, clear of the mute button, sized from the short side of the viewport.
+   * Top-right, below and left of the motion and mute buttons, sized from the short side
+   * of the viewport.
    */
   planetScreen() {
     const w = this.w || 1, h = this.h || 1;
     const ring = 0.1 * Math.min(w, h);
-    return { x: w - ring - 56, y: 60 + ring * 0.75, r: ring };
+    return { x: w - ring - 108, y: 60 + ring * 0.75, r: ring };   // clear of the motion and mute buttons
   }
 
   /**
@@ -1251,7 +1265,7 @@ export class Renderer {
     const rollTarget = L.camera === 'fixed' || game.state === 'title' ? game.up : game.kidAngle(p);
     let d = rollTarget - this.roll;
     d = Math.atan2(Math.sin(d), Math.cos(d));
-    this.roll += d * (1 - Math.exp(-dt * 3.5));
+    this.roll += d * (1 - Math.exp(-dt * this.motion.rollRate));
     const ux = Math.cos(this.roll), uy = Math.sin(this.roll);
     const rx = uy, ry = -ux;
 
@@ -1362,6 +1376,7 @@ export class Renderer {
       this.warnCamera('target', { fx, fy, dist, halfW, halfH, aspect: this.camera.aspect });
       return;
     }
+    rate *= this.motion.camRate;
     const k = 1 - Math.exp(-dt * (dist > this.dist ? rate * 1.8 : rate));
     this.focus.x += (fx - this.focus.x) * k;
     this.focus.y += (fy - this.focus.y) * k;
@@ -1372,7 +1387,7 @@ export class Renderer {
     this.kickVel.y += (-this.kickOff.y * 220 - this.kickVel.y * 18) * dt;
     this.kickOff.x += this.kickVel.x * dt;
     this.kickOff.y += this.kickVel.y * dt;
-    this.shake *= Math.exp(-dt * 8);
+    this.shake *= Math.exp(-dt * 8) * this.motion.shake;
     const sx = (Math.random() - 0.5) * this.shake + this.kickOff.x;
     const sy = (Math.random() - 0.5) * this.shake + this.kickOff.y;
     const px = this.focus.x + sx, py = this.focus.y + sy;

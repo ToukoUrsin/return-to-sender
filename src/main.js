@@ -14,6 +14,7 @@ import { UI } from './ui.js';
 import { Banter, CREW, crewOfLevel } from './crew.js';
 import { tuneFor } from './music.js';
 import { PerfMeter, perfLine } from './perf.js';
+import { MotionSetting } from './motion.js';
 
 const params = new URLSearchParams(location.search);
 const ui = new UI();
@@ -76,6 +77,25 @@ function readyLine() {
 
 const input = new Input(renderer.canvas, ui);
 input.onFirstGesture = () => sound.start();
+// Reduced motion: the system setting until the player picks; the pick is remembered.
+const motionMq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const motion = new MotionSetting(storage, () => !!motionMq?.matches);
+const motionBtn = document.getElementById('motion');
+function applyMotion() {
+  const on = motion.reduced;
+  renderer.setReducedMotion(on);
+  document.body.classList.toggle('reduced-motion', on);
+  motionBtn.setAttribute('aria-pressed', String(on));
+  motionBtn.setAttribute('aria-label', on ? 'Full motion' : 'Reduce motion');
+  motionBtn.title = on ? 'Full motion' : 'Reduce motion';
+}
+applyMotion();
+motionMq?.addEventListener?.('change', applyMotion);
+motionBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  motion.toggle();
+  applyMotion();
+});
 ui.muteBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   sound.start();
@@ -160,7 +180,7 @@ function handle(e) {
       renderer.puff(e.x, e.y, 34, 5);
       renderer.flash(e.kid);
       renderer.kick(e.ball.vx, e.ball.vy, e.kid.isPlayer ? 0.5 : 0.3);
-      renderer.shake = e.kid.isPlayer ? 0.5 : 0.25;
+      renderer.addShake(e.kid.isPlayer ? 0.5 : 0.25);
       sound.bonk();
       // Trick shots get their own stamp and sting (the opening's bonk has its own show).
       if (e.trick && game.state !== 'joke') {
