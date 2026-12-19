@@ -157,8 +157,31 @@ show it a second time after the surprise is spent. The glowing ring gives the
 - Each moon is a best-of-3 duel (first to 2 rounds, at most 5 rounds with
   ties). Under 60 s per round. The player wins a round when every bot is
   knocked out and loses it when hit. Time-out: no point.
-- Balls are cleared between rounds; the orbit ring is a hazard you build
-  during a round.
+- **The ring snowballs.** During a round, orbiting balls are a hazard you
+  build: a flat orbit from head height comes back to head height. When a round
+  ends, nothing more is knocked out (the round is decided), and every ball
+  still in orbit stays up: during the next round's banner it rises into the
+  **halo**, a lane around the whole system just above every kid (on Double
+  Moon, one ring around both moons). Each round's survivors stack a little
+  higher (0.75 units), so by round 3 the moon wears a visible ring of
+  snowballs. Up there a ball is harmless and never melts; a live ball that
+  touches one knocks it down, and from then on it flies (and hits) like any
+  other. Everything else still flying is cleared. Each moon's duel starts
+  clean.
+  - The "ROUND 2" banner says "RING OF n"; a faint ring count sits next to the
+    score; at the end of the duel the last survivors rise too, the camera
+    pulls back to show the whole halo for a beat, and the results card says
+    "Ring: n snowballs".
+  - Grace: for 1.5 s after GO, carried-over balls (a knocked-down one, say)
+    can't hit anyone.
+  - Why a scripted climb, not physics: with every orbit lethal at head height,
+    headless duels (playtest 1, ring-check) never kept more than ~1 ball alive
+    into round 2, so the theme's ring was never on screen.
+- Orbiting balls shrink away from their 4th lap (halo balls don't), and at
+  most 12 are in orbit: the oldest puffs away first.
+- Two balls that touch only destroy each other when they meet head-on
+  (relative speed above their mean speed). Grazing balls in the same lane bump
+  (an elastic swap along the line between them) and fly on.
 - Bot difficulty starts at the moon's `diff` (0.1 Pebble … 0.3 Spinner) and
   rises 0.15 per round.
 - A breather at the start of each round: the bot waits ~2 s after "go", and
