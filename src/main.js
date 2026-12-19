@@ -1,9 +1,9 @@
 // Entry point: wires the run, renderer, input, audio and UI together.
 //
 // URL flags (handy for playtests):
-//   ?moon=N    start straight on moon N (1-5), no title
-//   ?skip      skip the title (start the run at once)
-//   ?intro     play the scripted opening even if it has been seen
+//   ?moon=N    start straight on moon N (1-5), no title; moon 1 plays the opening on a first visit
+//   ?skip      skip the title and never play the opening (also with ?moon=N)
+//   ?intro     play the scripted opening even if it has been seen; wins over ?skip
 //   ?selftest  after 2 s log "[rts] selftest ok" or "[rts] selftest FAIL: ..."
 import { Run } from './run.js';
 import { LEVELS } from './levels.js';
@@ -38,6 +38,7 @@ const run = new Run({
   storage,
   upFor: (L) => (L.up ? L.up(portrait()) : Math.PI / 2),
   forceIntro: params.has('intro'),
+  skipIntro: params.has('skip'),
 });
 let game = run.game;
 let showBand = false;
@@ -56,14 +57,7 @@ function onGame(g) {
 onGame(game);
 run.events.length = 0;
 
-const moonParam = Number(params.get('moon'));
-if (moonParam >= 1 && moonParam <= LEVELS.length) {
-  run.results = [];
-  run.moonIndex = moonParam - 1;
-  run.startMoon();
-} else if (params.has('skip')) {
-  run.start();
-}
+run.boot({ moon: Number(params.get('moon')), skip: params.has('skip') });
 // The run swapped in a new game: take it now, not on the first frame, so the
 // ready line (and anything else at boot) sees the moon we actually start on.
 for (const e of run.events) if (e.type === 'game') onGame(e.game);
