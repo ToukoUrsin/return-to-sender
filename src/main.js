@@ -244,7 +244,7 @@ function handle(e) {
       ui.score(game.score, game.bots.map((b) => b.ko));
       // Trick shots get their own stamp and sting (the opening's bonk has its own show).
       if (e.trick && game.state !== 'joke') {
-        ui.trick(e.trick, { laps: e.laps, isPlayer: e.kid.isPlayer });
+        ui.trick(e.trick, { laps: e.laps, isPlayer: e.kid.isPlayer, name: e.kid.name });
         sound.sting(e.trick);
         sound.duck(0.25, 1.3);           // make room for the sting
       } else sound.duck(0.45, 0.4);

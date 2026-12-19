@@ -141,6 +141,11 @@ export class Game {
     this.round = 0;
     this.score = { player: 0, bot: 0 };
     this.stats = { hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0, throws: 0, ring: 0, haloDrops: 0 };
+    // What decided each round (#64), so the results card's points add up to the score:
+    // points = your rounds, lost = theirs; each by the knockout that ended the round:
+    // hits (the other side's ball), own (the loser's side's own ball), halo (a halo drop).
+    this.stats.points = { hits: 0, own: 0, halo: 0 };
+    this.stats.lost = { hits: 0, own: 0, halo: 0 };
     this.haloTier = 0;
     this.playTier = null;       // this round's lane for balls that rise mid-round (liftSurvivor)
     this.graceT = 0;
@@ -622,13 +627,14 @@ export class Game {
   }
 
   /** won: true if the player won the round, false if lost, null for a time-out. */
-  endRound(won, reason) {
+  endRound(won, reason, cause = null) {
     if (this.state !== 'play') return;
     if (won === true) this.score.player++;
     else if (won === false) this.score.bot++;
+    if (won !== null && cause) this.stats[won ? 'points' : 'lost'][cause]++;
     this.setState('roundEnd', reason === 'time' ? 2.2 : 2.8);
     if (reason !== 'time') { this.timeScale = 0.25; this.targetScale = 1; }
-    this.emit('roundEnd', { won, reason, score: { ...this.score } });
+    this.emit('roundEnd', { won, reason, cause, score: { ...this.score } });
   }
 
   afterRound() {
@@ -637,7 +643,7 @@ export class Game {
       this.setState('done');
       this.liftRing();
       this.stats.ring = this.ringCount();
-      this.emit('duelEnd', { won: s.player > s.bot, score: { ...s }, stats: { ...this.stats } });
+      this.emit('duelEnd', { won: s.player > s.bot, score: { ...s }, stats: { ...this.stats, points: { ...this.stats.points }, lost: { ...this.stats.lost } } });
     } else {
       this.startRound();
     }
@@ -1061,8 +1067,10 @@ export class Game {
       if (kid.isPlayer && trick === 'DOUBLE RETURN') this.stats.doubleReturns++;
       if (!kid.isPlayer && self) this.stats.botReturns++;
     }
-    if (kid.isPlayer) this.endRound(false, trick);
-    else if (this.bots.every((b) => b.ko)) this.endRound(true, trick);
+    // The point's cause (#64): a halo drop, a ball from the knocked-out kid's own side, or a hit.
+    const cause = drop ? 'halo' : ball.owner.isPlayer === kid.isPlayer ? 'own' : 'hits';
+    if (kid.isPlayer) this.endRound(false, trick, cause);
+    else if (this.bots.every((b) => b.ko)) this.endRound(true, trick, cause);
   }
 
   /** Advance by real time `realDt` (seconds). */

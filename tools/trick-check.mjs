@@ -3,6 +3,9 @@
 // 2. A real Around the World, flown by the physics: a flat orbit from the player comes
 //    round and hits a bot standing just behind them.
 // 3. The run adds the new counts to its totals, and the cards list them.
+// 1b (#64). Each way a round is decided (your hit, their own return, the halo; and the
+//    same against you) is counted as that, and the points add up to the score; the halo
+//    drop's stamp reads THE HALO! and says on whom.
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
@@ -10,7 +13,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const imp = (p) => import(pathToFileURL(path.join(root, p)));
 const { Game } = await imp('src/game.js');
 const { LEVELS } = await imp('src/levels.js');
-const { trickRows, TRICKS } = await imp('src/ui.js');
+const { trickRows, TRICKS, pointRows, theirLine } = await imp('src/ui.js');
 
 const TAU = Math.PI * 2;
 let fails = 0;
@@ -71,6 +74,33 @@ const bi = LEVELS.findIndex((L) => L.name === 'Big Slow');
   const g = inPlay(pi);
   const e = forceHit(g, g.player, g.player, 1.0);
   ok(e?.name === 'RETURN TO SENDER' && g.stats.ownReturns === 1 && g.stats.doubleReturns === 0, `your own ball after one lap: ${e?.name}, own ${g.stats.ownReturns}`);
+}
+
+// 1b. #64: what decided each round, so the results card's points add up to the score.
+{
+  const sum = (p) => p.hits + p.own + p.halo;
+  const cases = [
+    ['your hit', (g) => forceHit(g, g.player, g.bot, 0.4), 'points', 'hits'],
+    ['their own return', (g) => forceHit(g, g.bot, g.bot, 1.0), 'points', 'own'],
+    ['your own return', (g) => forceHit(g, g.player, g.player, 1.0), 'lost', 'own'],
+    ['their hit', (g) => forceHit(g, g.bot, g.player, 0.4), 'lost', 'hits'],
+    ['the halo on them', (g) => { const f = g.frame(g.bot); const b = g.throwBall(g.player, f.tx, f.ty, 5); g.haloDrop(b, g.bot); }, 'points', 'halo'],
+    ['the halo on you', (g) => { g.player.cooldown = 0; const f = g.frame(g.player); const b = g.throwBall(g.player, f.tx, f.ty, 5); g.haloDrop(b, g.player); }, 'lost', 'halo'],
+  ];
+  for (const [name, act, side, cause] of cases) {
+    const g = inPlay(pi);
+    act(g);
+    const s = g.stats;
+    ok(s[side][cause] === 1 && sum(s.points) === g.score.player && sum(s.lost) === g.score.bot,
+      `${name} decides the round: ${side}.${cause} = ${s[side][cause]}, points ${JSON.stringify(s.points)} add up to ${g.score.player}:${g.score.bot}`);
+  }
+  const rows = pointRows({ points: { hits: 1, own: 1, halo: 0 } });
+  ok(rows.map((r) => r[0]).join('|') === 'Your hits|Their own snowballs|The halo' && rows.reduce((n, r) => n + r[1], 0) === 2,
+    `results card points: ${rows.map((r) => `${r[0]} ${r[1]}`).join(', ')} (a won 2:1)`);
+  ok(theirLine({ bot: 1 }, { hits: 0, own: 1, halo: 0 }) === 'Their 1: 0 hits, 1 your own snowball, 0 halo', `their points line: ${theirLine({ bot: 1 }, { hits: 0, own: 1, halo: 0 })}`);
+  const h = TRICKS['HALO DROP'];
+  ok(h.text === 'THE HALO!' && h.sub({ isPlayer: true }) === 'IT CAME DOWN ON YOU' && h.sub({ name: 'Mabel' }) === 'IT CAME DOWN ON MABEL',
+    `a halo drop's stamp: ${h.text} / ${h.sub({ name: 'Mabel' })}`);
 }
 
 // 2. A real Around the World on Pebble.

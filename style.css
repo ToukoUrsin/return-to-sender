@@ -49,6 +49,16 @@ html, body {
 #score .ring { display: none; align-items: center; gap: .25em; margin-left: .5em; font-size: .62em; opacity: .55; font-weight: 700; }
 #score .ring.on { display: inline-flex; }
 #score .ring-o { width: .85em; height: .85em; border-radius: 50%; border: .16em solid #dff4ff; box-sizing: border-box; }
+/* #64: labelled ("ring 3"), and the first time it shows, a tooltip-like line says what it is. */
+#score .ring-l { font-weight: 700; letter-spacing: .04em; }
+#score .ring { position: relative; }
+#score .ring.hint { opacity: 1; }
+#score .ring.hint::after {
+  content: 'snowballs still in orbit: the halo'; position: absolute; left: calc(100% + .7em); top: 50%; transform: translateY(-50%);
+  white-space: nowrap; font-size: .85em; font-weight: 700; padding: .25em .6em; border-radius: .5em;
+  background: #0b1433d9; color: #f6faff; text-shadow: none; animation: ringHint .3s ease;
+}
+@keyframes ringHint { from { opacity: 0; transform: translate(-.4em, -50%); } }
 
 #timer {
   position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + clamp(26px, 4.6vmin, 42px)); left: 50%;
@@ -262,6 +272,12 @@ body.on-title #touch { display: none !important; }
 #card table.stats td { padding: 6px 4px; border-bottom: 1px dashed #1b234022; }
 #card table.stats td:first-child { text-align: left; opacity: .75; }
 #card table.stats td:last-child { text-align: right; font-weight: 900; font-size: 20px; font-variant-numeric: tabular-nums; }
+/* Your points (#64): what won each round, adding up to the score on the stamp. */
+#card table.stats.points { margin-bottom: 4px; }
+#card table.stats.points td { padding: 3px 4px; }
+#card table.stats.points td:first-child { opacity: 1; font-weight: 800; }
+#card tr.point-row.t-halo td:first-child { color: #a87a12; }
+#card .card-their { font-size: 13px; font-weight: 700; opacity: .6; margin: 0 0 8px; text-align: left; padding: 0 4px; }
 #card .best { font-weight: 800; color: #d7263d; min-height: 1.2em; margin-bottom: 12px; }
 #card .go { background: #0b1433; color: #f6faff; }
 

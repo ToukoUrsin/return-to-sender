@@ -6,6 +6,16 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 /** The orbit band as the nudge shows it: where the throw curve puts a flat throw's band. */
 const BAND_DEMO = BAND_U;
+export const RING_HINT_MS = 4500;
+
+/** True if this browser has seen `key` before; marks it seen (no storage: never seen). */
+function seen(key) {
+  try {
+    if (localStorage.getItem(key)) return true;
+    localStorage.setItem(key, '1');
+  } catch { /* private mode, node: show it */ }
+  return false;
+}
 
 /** "vs ● Mabel & ● Dex", each dot in that kid's parka colour. crew: [{ name, color }]. */
 export function vsLine(crew = []) {
@@ -59,8 +69,19 @@ export const TRICKS = {
   'MOON BANK': { cls: 't-bank', sub: 'OFF THE OTHER MOON' },
   'RETURN TO SENDER': { cls: 't-rts', sub: (i) => (i.isPlayer ? 'YOUR OWN BALL' : 'THEIR OWN BALL') },
   'DOUBLE RETURN': { cls: 't-double', sub: 'TWICE AROUND. TWICE.' },
-  'HALO DROP': { cls: 't-halo', sub: (i) => (i.isPlayer ? 'YOU JUMPED INTO THE HALO' : 'JUMPED INTO THE HALO') },
+  // #64: the halo deciding a knockout reads as the halo, and says on whom it came down.
+  'HALO DROP': { cls: 't-halo', text: 'THE HALO!', sub: (i) => (i.isPlayer ? 'IT CAME DOWN ON YOU' : `IT CAME DOWN ON ${String(i.name || 'THEM').toUpperCase()}`) },
 };
+
+/**
+ * The results card's points (#64): what won you each round, as rows that add up to your
+ * score (Game.stats.points: the knockout that ended each round you won). A won 2:1 with
+ * "Hits 1" read as a contradiction when a bot's own ball won the other round.
+ */
+export function pointRows(s) {
+  const p = s.points || { hits: 0, own: 0, halo: 0 };
+  return [['Your hits', p.hits, 'point-row'], ['Their own snowballs', p.own, 'point-row'], ['The halo', p.halo, 'point-row t-halo']];
+}
 
 /**
  * Trick rows for a results or finish card: [label, value, stamp class]. Around the
@@ -75,7 +96,15 @@ export function trickRows(s, multiBody = false) {
   return rows;
 }
 
-const statRow = ([k, v, cls]) => `<tr${cls ? ` class="trick-row ${cls}"` : ''}><td>${cls ? '<span class="mini-stamp"></span>' : ''}${k}</td><td>${v}</td></tr>`;
+const statRow = ([k, v, cls]) => (cls?.startsWith('point-row')
+  ? `<tr class="${cls}"><td>${k}</td><td>${v}</td></tr>`
+  : `<tr${cls ? ` class="trick-row ${cls}"` : ''}><td>${cls ? '<span class="mini-stamp"></span>' : ''}${k}</td><td>${v}</td></tr>`);
+
+/** The other side's points in one line (#64): "Their 1: 0 hits, 1 your own snowball, 0 halo". */
+export function theirLine(score, lost = { hits: 0, own: 0, halo: 0 }) {
+  const n = (v, one) => `${v} ${one}${v === 1 ? '' : 's'}`;
+  return `Their ${score.bot}: ${n(lost.hits, 'hit')}, ${n(lost.own, 'your own snowball')}, ${lost.halo} halo`;
+}
 
 export class UI {
   constructor() {
@@ -175,7 +204,7 @@ export class UI {
     const t = TRICKS[name];
     if (!t) return;
     const sub = typeof t.sub === 'function' ? t.sub(info) : t.sub;
-    this.stamp(name, `big trick ${t.cls}`, 1900, sub, 2);
+    this.stamp(t.text || name, `big trick ${t.cls}`, 1900, sub, 2);
   }
 
   /** A short speech bubble; `place` moves its tail to a screen point every frame. */
@@ -216,14 +245,18 @@ export class UI {
   score(s, down = null) {
     const dots = down && down.length > 1 ? down.map((d) => `<span class="dot blue${d ? ' out' : ''}"></span>`).join('') : '<span class="dot blue"></span>';
     this.scoreEl.innerHTML = `<span class="dot red"></span>${s.player}<span class="sep">:</span>${s.bot}${dots}` +
-      `<span class="ring" title="Snowballs in orbit"><span class="ring-o"></span><span class="ring-n"></span></span>`;
+      `<span class="ring" title="Snowballs still in orbit: the halo"><span class="ring-o"></span><span class="ring-l">ring</span><span class="ring-n"></span></span>`;
     this.ringN = -1;
     this.scoreText = `${s.player}:${s.bot}`;
     this.scoreDown = down ? down.filter(Boolean).length : 0;
     this.scoreEl.classList.add('show');
   }
 
-  /** The faint ring readout next to the score: snowballs in orbit (touches the DOM only on change). */
+  /**
+   * The faint ring readout next to the score, "○ ring N": snowballs in orbit (touches the
+   * DOM only on change). #64: the first time it shows (once per browser), a line beside it
+   * says what it is for RING_HINT_MS.
+   */
   ring(n) {
     if (n === this.ringN) return;
     this.ringN = n;
@@ -231,6 +264,14 @@ export class UI {
     if (!el) return;
     el.querySelector('.ring-n').textContent = n;
     el.classList.toggle('on', n > 0);
+    const now = performance.now();
+    if (n > 0 && !this.ringHintUntil && !seen('rts-ring-hint')) this.ringHintUntil = now + RING_HINT_MS;
+    const hint = now < (this.ringHintUntil || 0);
+    el.classList.toggle('hint', hint);
+    if (hint) {
+      clearTimeout(this.ringHintTimer);
+      this.ringHintTimer = setTimeout(() => this.scoreEl.querySelector('.ring')?.classList.remove('hint'), this.ringHintUntil - now);
+    }
   }
 
   timer(t, visible) {
@@ -412,7 +453,6 @@ export class UI {
   results(r, last, total) {
     const s = r.stats;
     const rows = [
-      ['Hits', s.hits],
       ['Ring', `${s.ring || 0} snowball${s.ring === 1 ? '' : 's'}`],
       ...trickRows(s, r.multiBody),
       ['Own returns taken', s.ownReturns],
@@ -423,6 +463,8 @@ export class UI {
       <div class="card-vs">${vsLine(r.crew)}</div>
       <div class="card-stamp ${r.won ? 'won' : 'lost'}">${r.won ? 'WON' : 'LOST'} ${r.score.player}:${r.score.bot}</div>
       ${r.mittens == null ? '' : `<div class="card-mittens${r.won ? '' : ' lost'}">${mittenRow(r.mittens)}<span>${r.won ? '' : 'Lost a mitten. '}${mittensText(r.mittens)} left</span></div>`}
+      <table class="stats points">${pointRows(s).map(statRow).join('')}</table>
+      <div class="card-their">${theirLine(r.score, s.lost)}</div>
       <table class="stats">${rows.map(statRow).join('')}</table>`,
     resultsButton(r, last), () => this.onNext?.());
   }
