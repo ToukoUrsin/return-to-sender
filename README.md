@@ -19,7 +19,7 @@ Controls: drag anywhere and release to throw (slingshot). A/D or arrows to
 walk, W/Space/↑ to jump, S/↓ to duck. On touch screens: drag to throw, on-screen
 buttons to walk and jump.
 
-`?skip` skips the scripted opening.
+`?skip` skips the scripted opening. `?selftest` logs `[rts] selftest ok` or `[rts] selftest FAIL: ...` after 2 s (camera finite, moon in view).
 
 ## Checks (node, no browser)
 
@@ -28,6 +28,7 @@ node tools/orbit-check.mjs   # orbit period, energy drift, orbit bands
 node tools/intro-check.mjs   # plays the scripted opening headlessly
 node tools/bot-check.mjs     # bot rounds: hit rates, tricks, aim cost
 node tools/static-check.mjs  # imports, three.js names, builds the models
+node tools/camera-check.mjs  # camera never goes NaN; same check as ?selftest
 ```
 
 ## Layout
