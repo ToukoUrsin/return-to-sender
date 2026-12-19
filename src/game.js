@@ -25,6 +25,7 @@ export const KID = {
 export const ROUND_TIME = 60;
 export const WINS_NEEDED = 2;   // best of 3
 const MAX_ROUNDS = 5;           // time-outs don't loop forever
+const DIFF_RISE = 0.06;         // bots' difficulty added per round (was 0.15: round 3 was a wall)
 const MAX_BALLS = 32;
 export const MAX_RING = 12;     // at most this many balls in orbit; the oldest puffs away
 export const RING_GRACE = 1.5;  // s after GO in which carried-over balls can't hit anyone
@@ -124,7 +125,8 @@ export class Game {
 
   get spinAngle() { return this.bodies[0].rot; }
 
-  get difficulty() { return Math.min(1, this.level.diff + 0.15 * (this.round - 1)); }
+  /** Bots' difficulty: the moon's, rising gently each round (bots.js adds the comeback). */
+  get difficulty() { return Math.min(1, this.level.diff + DIFF_RISE * (this.round - 1)); }
 
   emit(type, data = {}) { this.events.push({ type, ...data }); }
 
