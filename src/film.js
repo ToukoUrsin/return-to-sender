@@ -18,6 +18,7 @@ import { Game, KID } from './game.js';
 import { LEVELS } from './levels.js';
 import { TUNES, stepNotes, stepTime } from './music.js';
 import { surfaceR } from './physics.js';
+import { Bot } from './bots.js';
 
 export const FPS = 30;
 /** Film tempo: a bar is 2 s, so every cut (all on whole even seconds) is a downbeat. */
@@ -415,46 +416,61 @@ export const SHOTS = [
   },
   {
     id: 'S8', title: 'The halo', dur: 8, tune: 'pebble',
-    peakAt: 4,           // s: everything still in orbit rises at once, on the music hit
+    peakAt: 4,           // s: round 3 starts (or the duel ends) on the music hit, and the ring rises
+    // A real duel, filmed: Pebble with the game's own rules (nobody immune, the normal ring
+    // cap, its own rounds), Mabel against the player played by a bot, seeded. Whatever halo
+    // that duel has built by round 3 is the halo on screen.
+    duelSeed: 0x43a10,
+    /** The duel: a Game and its bots, all drawing on their own seeded random numbers. */
+    duel() {
+      const r = rng(this.duelSeed);
+      return withRandom(r, () => {
+        const g = new Game({ level: LEVEL.pebble, up: UP, noDemo: true });
+        const foe = () => g.bots.find((b) => !b.ko);
+        const brains = g.bots.map((k, i) => new Bot(g, k, g.player, i));
+        brains.push(new Bot(g, g.player, foe, 0));
+        for (const b of brains) b.slice = Infinity;     // the whole aim search in one frame
+        const step = g.update.bind(g);
+        // Bots and game advance together, at the checks' 1/60 s (tools/ring-check.mjs).
+        g.update = (dt) => withRandom(r, () => {
+          for (let i = 0; i < 2; i++) {
+            for (const b of brains) b.update(dt / 2);
+            const n0 = g.events.length;
+            step(dt / 2);
+            for (let j = n0; j < g.events.length; j++) if (g.events[j].type === 'round') for (const b of brains) b.reset();
+          }
+        });
+        return g;
+      });
+    },
     setup(take) {
-      const g = stage('pebble', { state: 'play' });
-      g.roundT = 1e6;
-      for (const k of g.kids) k.ghost = true;      // a show duel: nobody is knocked out
-      take.duelUntil = 6.6;
-      // Five seconds of duel before the first frame, so balls are already lapping.
-      for (let s = 0; s < 5 * 240; s++) {
-        if (s % 96 === 0) this.volley(take, g);
-        autoDuck(g, g.kids);
-        g.update(1 / 240);
+      // The frame round 3 starts on (or the duel ends, 2:0), found on a twin of the duel;
+      // then the duel is played up to peakAt s before it.
+      const twin = this.duel();
+      const peak = (e) => (e.type === 'round' && e.round === 3) || e.type === 'duelEnd';
+      let n = 0;
+      while (n < FPS * 400) {
+        twin.update(1 / FPS); n++;
+        if (twin.events.some(peak)) break;
+        twin.events.length = 0;
       }
-      g.events.length = 0;
-      g.acc = 0;
+      const g = this.duel();
+      for (let i = 0; i < n - 1 - this.peakAt * FPS; i++) { g.update(1 / FPS); g.events.length = 0; }
+      take.risen = 0;
       return g;
     },
-    /** One throw each, alternating directions, every 0.4 s: all near the circular speed. */
-    volley(take, g) {
-      const n = (take.volleys = (take.volleys || 0) + 1);
-      for (const k of g.kids) {
-        // Mostly one way round, so most balls survive to rise; now and then one comes
-        // the other way and two meet head-on in a puff.
-        const side = !k.isPlayer && n % 4 === 0 ? -1 : 1;
-        toss(g, k, { deg: -1.5 + take.rng() * 4, side, v: 0.975 + take.rng() * 0.045 });
-      }
+    onEvent(take, e) {
+      // Everything still in orbit as round 3 starts rises at once (Game.liftRing).
+      if (e.type === 'halo' && !e.mid && take.marks.peak === take.f) take.risen = e.rose;
     },
-    cue(take, t) {
-      const g = take.game;
-      if (t < take.duelUntil && take.f % 12 === 0) this.volley(take, g);
-      autoDuck(g, g.kids);
+    cue(take) {
       if (at(take, this.peakAt)) {
         take.mark('peak');
-        take.risen = g.liftRing();
-        g.playTier = null;
         take.shake = 0.5;
         take.sound('duck', 0.3, 1.2);
         take.sound('sting', 'AROUND THE WORLD');
         take.sound('stamp', true);
       }
-      if (at(take, 6.8)) { g.liftRing(); g.playTier = null; }
     },
     // On the duel, then a pull-back on the hit to the moon wearing its ring.
     camera(take, t) {

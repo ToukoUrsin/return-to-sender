@@ -1297,6 +1297,39 @@ export class Renderer {
     this.scene.add(this.ring);
   }
 
+  /**
+   * A faint band where the halo circles, shown whenever there is one (in play too): it
+   * widens and brightens as the halo grows, so a thicker ring reads at a glance.
+   */
+  syncHaloBand(game) {
+    let n = 0, r0 = Infinity, r1 = 0;
+    for (const b of game.balls) {
+      if (!b.halo || b.ghost) continue;
+      n++; r0 = Math.min(r0, b.halo.r); r1 = Math.max(r1, b.halo.r);
+    }
+    let band = this.haloBand;
+    if (!n) { if (band) band.visible = false; return; }
+    const m = Math.min(n, 12), pad = 0.18 + 0.035 * m;
+    const inner = Math.round((r0 - pad) * 20) / 20, outer = Math.round((r1 + pad) * 20) / 20;
+    if (!band) {
+      band = this.haloBand = new THREE.Mesh(new THREE.BufferGeometry(),
+        new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+      band.renderOrder = -1;
+      band.userData.key = '';
+      this.scene.add(band);
+    }
+    const key = `${inner},${outer}`;
+    if (band.userData.key !== key) {
+      band.geometry.dispose();
+      band.geometry = new THREE.RingGeometry(inner, outer, 160, 1);
+      band.userData.key = key;
+    }
+    const C = game.lapCenter;
+    band.position.set(C.x, C.y, 0.05);
+    band.material.opacity = 0.05 + 0.011 * m;
+    band.visible = true;
+  }
+
   clearRing() {
     if (!this.ring) return;
     this.scene.remove(this.ring);
@@ -1924,7 +1957,10 @@ export class Renderer {
       }
       // Wide: anything flying or being aimed (capped on portrait so kids stay readable).
       const span = game.bodies.reduce((m, b) => Math.max(m, Math.hypot(b.x - C.x, b.y - C.y) + b.r), 0);
-      const cap = portrait ? span + 4.5 : Math.max(MAX_WIDE_R, span + 8);
+      // A halo is kept in frame on portrait too (it is what the duel builds).
+      let haloR = 0;
+      for (const b of game.balls) if (b.halo) haloR = Math.max(haloR, b.halo.r);
+      const cap = portrait ? Math.max(span + 4.5, Math.min(MAX_WIDE_R, haloR + 0.8)) : Math.max(MAX_WIDE_R, span + 8);
       let wideR = 0;
       for (const b of game.balls) {
         if (b.title || b.delay > 0) continue;
@@ -2031,6 +2067,7 @@ export class Renderer {
     this.syncAimMarks(game, t);
     this.syncTags(game);
     this.syncBalls(game);
+    this.syncHaloBand(game);
     this.syncEdgeMarkers(game);
     this.syncPuffs(dt);
     this.syncDecor(dt, t);

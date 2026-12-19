@@ -143,7 +143,8 @@ for (const s of SHOTS) {
   ok(!missed.length, `${s.id}: framing ${missed.length ? missed.join('; ') : `ok (${Object.keys(framing[s.id](take, take.frames - 1)).join(', ')})`}`);
   const hits = take.events.filter((e) => e.type === 'hit');
   const wantHits = s.id === 'S4' ? 1 : 0;
-  ok(hits.length === wantHits, `${s.id}: ${hits.length} knock-out${hits.length === 1 ? '' : 's'}${hits.map((e) => ` (${e.kid.name}, ${e.trick ?? 'plain'}, frame ${e.f})`).join('')}, want ${wantHits}`);
+  // S8 films a real duel: its knock-outs are the duel's own.
+  if (s.id !== 'S8') ok(hits.length === wantHits, `${s.id}: ${hits.length} knock-out${hits.length === 1 ? '' : 's'}${hits.map((e) => ` (${e.kid.name}, ${e.trick ?? 'plain'}, frame ${e.f})`).join('')}, want ${wantHits}`);
 }
 
 // What the shots are about, beyond the frames.
@@ -168,7 +169,11 @@ for (const s of SHOTS) {
   for (let i = 0; i < eight.pts.length; i += 2) { if (eight.pts[i] < -16) left = true; if (eight.pts[i] > 16) right = true; }
   ok(left && right, 'S7: the trail loops round both moons');
   const s8 = takes.S8;
-  ok(s8.risen >= 6 && s8.game.haloCount() >= 24, `S8: ${s8.risen} balls rise together on the hit, ${s8.game.haloCount()} in the halo at the end`);
+  // S8 films a real duel (#43): game rules untouched, round 3's rise (or the duel's end) on the hit.
+  const g8 = s8.game, peakEv = s8.events.find((e) => (e.type === 'round' && e.round === 3) || e.type === 'duelEnd');
+  ok(!Object.hasOwn(g8, 'capRing') && g8.kids.every((k) => !k.ghost) && peakEv?.f === s8.marks.peak && s8.marks.peak === 120,
+    `S8: a real duel on ${g8.level.name} (normal cap, nobody immune), ${peakEv?.type === 'round' ? 'round 3 starts' : 'the duel ends'} on the hit (frame ${peakEv?.f}): ` +
+    `${s8.risen} balls rise together, ${g8.haloCount()} in the halo at the end`);
   const s9 = takes.S9;
   ok(s9.marks.pip !== undefined && s9.marks.summit !== undefined && s9.marks.summit > s9.marks.pip,
     `S9: from the summit, past Pip (frame ${s9.marks.pip}) and back over the summit (frame ${s9.marks.summit})`);

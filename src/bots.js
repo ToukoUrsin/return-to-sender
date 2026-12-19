@@ -1,5 +1,5 @@
 // Bot brains. Pure logic on top of Game; runs under node.
-import { makeParticle, verlet, touchingBody, angleDelta, BALL_R } from './physics.js';
+import { touchingBody, angleDelta, surfaceR, BALL_R } from './physics.js';
 import { KID } from './game.js';
 import { playOf } from './crew.js';
 
@@ -8,6 +8,32 @@ const AIM_T = 3.0;
 const THREAT_T = 0.75;
 const QUIET = 3.0;          // s after GO in which a bot never throws
 const GAP = 3.0;            // s between throws at difficulty 0, before style and comeback
+export const STALL = 5;     // s: if nobody has thrown for this long, a bot throws
+const STALL_LEAD = 0.4;     // s before STALL the stall-breaker's timer runs out (stand still, aim)
+// Ring throws: flat, a little faster than a circular orbit, so the release point is the
+// orbit's lowest point and the ball passes over every head but its thrower's. It comes back
+// round to the thrower (Return to Sender), and once past rises into the halo (game.js).
+const EARLY = 15;           // s after GO in which bots use the style's ringEarly chance
+const RING_FROM = 0.8;      // s after GO: the first ring throw (aimed ones wait for QUIET)
+const RING_DEG = [-3, 0, 3, 6, 9];
+const RING_V = [1.05, 1.075, 1.1, 1.125, 1.15];   // x the local circular speed (total: spin and walk included)
+const RING_LAPS = 1.25;     // flown this many of its own laps when choosing one (it rises at 1.15)
+const RING_MAX_T = 10;      // s: at most
+const RING_MULTI = {        // a system of moons: angles, speeds, and seconds flown
+  deg: [-16, -12, -8, -4, 0, 4, 8, 12, 16],
+  v: [1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4],
+  T: 6.5,
+};
+const RING_CLEAR = 0.3;     // it must miss every other head by at least this
+const RING_SELF_FROM = 0.4; // s: from then on it must miss the thrower too...
+const RING_SELF = 0.85;     // ...until this much of its lap (one moon)
+const RING_SELF_MULTI = 3;  // ...until this many s (a system of moons); then it must clear
+const RING_DUCK = 0.05;     // ...us ducked by this much (we duck when it comes back)
+const RING_BAND = 0.2;      // ...anywhere within this angle (rad) of our spot
+const RING_NOTICE = 0.98;   // chance a bot remembers its (or a teammate's) ring ball coming back
+const RING_GAP = [1.2, 0.8]; // s (+ up to) before the next throw after a ring throw (x1.5 for two bots)
+const LONE_OPEN = 5;        // a bot alone on its moon (Pebble, Spinner) opens with this many more
+const LONE_BREATH = 2.5;    // ...and aims at nobody for this much longer (s) while it does
 const EASE_WON = 0.25;      // effort lost per round the bots have won this duel
 const PUSH_LOST = 0.05;     // effort gained per round they have lost
 const ERR_DEG = 12;         // aim noise at effort 0 (deg, on top of 1.5), x the style's aimErr
@@ -27,6 +53,27 @@ function gauss() {
   return (Math.random() + Math.random() + Math.random() - 1.5) * 1.414;
 }
 
+// The bots' look-ahead flies its own scratch particles with its own copy of physics.js's
+// velocity Verlet. physics.js's verlet also steps the game's balls, which take many shapes
+// (halo, ring, lap counts): its stores go generic and box every number, and inlined into the
+// aim search that was ~100 KB of garbage a frame (perf-check). These only ever see a Probe.
+class Probe { constructor() { this.x = 0.5; this.y = 0.5; this.vx = 0.5; this.vy = 0.5; this.ax = 0.5; this.ay = 0.5; } }
+function probeAccel(p, bodies) {
+  let ax = 0, ay = 0;
+  for (let i = 0; i < bodies.length; i++) {
+    const b = bodies[i], dx = p.x - b.x, dy = p.y - b.y, r2 = dx * dx + dy * dy, q = -b.gm / (r2 * Math.sqrt(r2));
+    ax += q * dx; ay += q * dy;
+  }
+  p.ax = ax; p.ay = ay;
+}
+function probeStep(p, bodies, dt) {
+  const h = dt * 0.5;
+  p.vx += p.ax * h; p.vy += p.ay * h;
+  p.x += p.vx * dt; p.y += p.vy * dt;
+  probeAccel(p, bodies);
+  p.vx += p.ax * h; p.vy += p.ay * h;
+}
+
 export class Bot {
   constructor(game, kid, target, index = 0, skill = null) {
     this.game = game;
@@ -41,6 +88,8 @@ export class Bot {
     this.decided = new Map();   // ball id -> { act: 'jump'|'duck'|'none', at: hit time }
     this.duckT = 0;
     this.hopT = 0;
+    this.slice = 2.5;           // ms of aim search per frame (film mode: Infinity, one frame)
+    this.ringBalls = new Set();
   }
 
   /** This bot's play style (crew.js): how it throws, dodges and fidgets. */
@@ -94,18 +143,46 @@ export class Bot {
   reset() {
     this.aimJob = null;
     this.primed = false;
-    // A breather at round start: the bot never throws in the first QUIET s after "go",
-    // and its opening throws are slow high lobs you can see coming.
-    this.throwT = QUIET + Math.random() * 0.8 + this.index * 1.5;
+    // A breather at round start: the bot never throws at anyone in the first QUIET s after
+    // "go", and its opening throws are slow high lobs you can see coming.
+    this.aimFrom = QUIET + Math.random() * 0.8 + this.index * 1.5;
     this.throws = 0;
     this.lobs = this.game.round === 1 ? (this.game.level.lobs ?? 1) : 0;
     // A bot that doesn't lob gives the breather as time instead: ~1.6 s per lob.
-    if (!this.play.lobs) { this.throwT += 1.6 * this.lobs; this.lobs = 0; }
+    if (!this.play.lobs) { this.aimFrom += 1.6 * this.lobs; this.lobs = 0; }
+    // A bot alone on its moon opens the ring by itself: a longer breather for it.
+    if (this.play.ringOpen && this.game.bots.length === 1) this.aimFrom += LONE_BREATH;
+    // Ring throws go over everyone's head: a bot that opens with them starts soon after "go".
+    // (Not before its whole wind-up has played.)
+    const pre = this.play.windup + this.play.ready;
+    this.throwT = this.play.ringOpen ? Math.max(RING_FROM, pre) + Math.random() * 0.5 + this.index * 0.8 : this.aimFrom;
+    // Aimed throws keep their own clock (aimAt, s into the round): ring throws come in the
+    // gaps between them and never put one off.
+    this.aimAt = this.aimFrom;
+    this.nextRing = !!this.play.ringOpen;
     this.kid.windup = 0;
     this.decided.clear();
     this.duckT = 0;
     this.walkT = 0;
+    this.stall = false;
+    this.ringJob = false;
+    this.rings = 0;             // ring throws this round
+    this.ringBalls = new Set();   // ids of our own ring throws (we know they come back)
   }
+
+  /**
+   * Chance the next throw is a ring throw: the style's first ringOpen throws of a round
+   * always are, then its ringEarly chance for the round's first EARLY s, then its ring chance.
+   */
+  get ringChance() {
+    const g = this.game, pl = this.play;
+    const open = (pl.ringOpen ?? 0) + (pl.ringOpen && g.bots.length === 1 ? LONE_OPEN : 0);
+    if (this.rings < open) return 1;
+    return (g.roundElapsed < EARLY ? pl.ringEarly : pl.ring) ?? 0;
+  }
+
+  /** The bot that breaks a stall: the first one standing. */
+  get stallBreaker() { return !this.kid.isPlayer && this.game.bots.find((b) => !b.ko) === this.kid; }
 
   update(dt) {
     const g = this.game, k = this.kid, c = k.ctrl;
@@ -121,17 +198,19 @@ export class Bot {
       this.scanT = 0.05;
       this.scanThreats(diff);
     }
-    let act = null;
+    let act = null, hold = false;
     for (const [id, d] of this.decided) {
       d.t -= dt;
       if (d.t < -1) { this.decided.delete(id); continue; }
+      // A known ring ball coming: stand still for it, so it comes where we planned to duck.
+      if (d.ring && d.t > -0.5) hold = true;
       if (d.act === 'jump' && d.t <= (d.early ? 0.45 : 0.2) && d.t > -0.2) act = d.early ? 'hop' : 'jump';
-      if (d.act === 'duck' && d.t <= 0.18 && d.t > -0.25) act = act || 'duck';
+      if (d.act === 'duck' && d.t <= (d.long ? 0.5 : 0.18) && d.t > (d.long ? -0.5 : -0.25)) act = act || 'duck';
       if (d.act === 'walk' && d.t > -0.2) { c.move = d.dir; }
     }
     if ((act === 'jump' || act === 'hop') && k.alt <= 0) { c.jump = true; c.hop = act === 'hop'; }   // Pip's far-too-early panic: a short low flinch
     if (act === 'duck') c.duck = true;
-    if (act || c.move) { k.windup = 0; return; }
+    if (act || c.move || hold) { k.windup = 0; return; }
 
     // --- Nerves (Pip): little hops around near misses (a ball close by that won't hit; one
     // that will is the dodge's business), and a yelp now and then.
@@ -160,6 +239,11 @@ export class Bot {
       this.walkT = 0.4 + Math.random() * 1.2;
     }
     this.throwT -= dt;
+    // Nobody has thrown for a while: the first bot standing throws by STALL s.
+    if (this.stallBreaker) {
+      const left = STALL - STALL_LEAD - g.quietT;
+      if (left < this.throwT) { this.throwT = Math.max(0, left); this.stall = true; }
+    }
     // Before a throw: stop (a "ready" beat for Dex), maybe hop (Pip), then a visible
     // wind-up of the style's length (k.windup 0..1, read by the renderer).
     const wind = pl.windup, pre = wind + pl.ready;
@@ -176,17 +260,40 @@ export class Bot {
       // and warm-ups are for a player who stands still; one already on the move gets none.
       const easy = this.readFrac < 0.5;
       const warmup = easy && g.round === 1 && this.throws < 2;
-      if (!this.aimJob) this.aimJob = this.aim(diff, easy && this.throws < this.lobs, warmup);
-      const until = performance.now() + 2.5;
-      let r;
-      do r = this.aimJob.next(); while (!r.done && performance.now() < until);
-      if (r.done) {
+      const lob = easy && this.throws < this.lobs;
+      const now = g.roundElapsed;
+      if (!this.aimJob) {
+        // A stall in the breather is broken with a ring throw, after it with an aimed one.
+        // Otherwise a ring throw if one is wanted and there is still room before aimAt.
+        this.ringJob = this.stall ? now < this.aimFrom : this.nextRing && now < this.aimAt;
+        this.aimJob = this.ringJob ? this.ringAim() : this.aim(diff, lob, warmup);
+      }
+      const until = performance.now() + this.slice;
+      let r = { done: false };
+      // No aimed throw before aimAt (the breather, then the gap since the last): wait for it,
+      // standing. A stall-breaker's throw doesn't wait.
+      if (!this.ringJob && !this.stall && now < this.aimAt) { this.aimJob = null; this.throwT = this.aimAt - now; }
+      else do r = this.aimJob.next(); while (!r.done && performance.now() < until);
+      if (r.done && !r.value && this.ringJob) {
+        // No ring throw from here (a mountain in the way): an ordinary one, from next frame.
+        this.ringJob = false;
+        this.aimJob = this.aim(diff, lob, warmup);
+      } else if (r.done) {
         this.aimJob = null;
-        if (r.value) g.throwBall(k, r.value.dx, r.value.dy, r.value.speed);
-        this.throws++;
+        const ball = r.value ? g.throwBall(k, r.value.dx, r.value.dy, r.value.speed) : null;
+        if (ball && this.ringJob) { ball.ring = true; this.ringBalls.add(ball.id); this.rings++; }
+        if (!this.ringJob) this.throws++;     // lobs and warm-ups count aimed throws
         k.windup = 0;
         this.primed = false;
-        this.throwT = (GAP - 1.5 * diff + Math.random() * 0.9) * pl.gap * this.pace;
+        // A ring throw aims at nobody: it comes between the aimed throws, not instead of one.
+        // After an aimed throw the next is due a gap later; a ring throw wanted meanwhile
+        // goes in that gap if it fits (a wind-up's room to spare), else after the aimed one.
+        if (!this.ringJob) this.aimAt = now + (GAP - 1.5 * diff + Math.random() * 0.9) * pl.gap * this.pace;
+        this.nextRing = Math.random() < this.ringChance;
+        const ringGap = (RING_GAP[0] + Math.random() * RING_GAP[1]) * (g.bots.length > 1 ? 1.5 : 1);
+        const fits = now + ringGap + pl.windup + pl.ready < this.aimAt;
+        this.throwT = this.nextRing && fits ? ringGap : Math.max(0, this.aimAt - now);
+        this.stall = this.ringJob = false;
       }
     }
   }
@@ -201,14 +308,14 @@ export class Bot {
     const circles = g.kidCircles(k);
     k.duck = duck; k.alt = alt;
     const body = g.bodyOf(k), ground = g.groundR(k);
-    const p = (this.probe ||= { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0 });
+    const p = (this.probe ||= new Probe());
     for (const b of g.balls) {
-      if (this.decided.has(b.id)) continue;
+      if (b.halo || b.ghost || this.decided.has(b.id)) continue;   // the halo hits nobody
       if (b.owner === k && !b.cleared) continue;
       p.x = b.x; p.y = b.y; p.vx = b.vx; p.vy = b.vy; p.ax = b.ax; p.ay = b.ay;
       let hitT = -1, hitH = 0;
       for (let t = 0; t < THREAT_T; t += AIM_DT) {
-        verlet(p, g.bodies, AIM_DT);
+        probeStep(p, g.bodies, AIM_DT);
         if (touchingBody(g.bodies, p.x, p.y, b.r * 0.6)) break;
         for (const c of circles) {
           const rr = c.r + b.r + 0.1;
@@ -222,10 +329,22 @@ export class Bot {
       const own = b.owner === k;
       const pl = this.play;
       const crowd = g.bots.length > 1 && !k.isPlayer ? CROWD_NOTICE : 0;
-      const p0 = Math.min(0.97, Math.max(0.1, (own ? 0.3 * pl.noticeOwn : NOTICE[0]) + (NOTICE[1] - NOTICE[0]) * diff + pl.notice - crowd));
+      // A ring ball of ours, or a teammate's (bots see each other throw them): known to come
+      // round at head height.
+      const ring = own ? this.ringBalls.has(b.id) : !!b.ring && !b.owner.isPlayer && !k.isPlayer;
+      const p0 = ring ? RING_NOTICE
+        : Math.min(0.97, Math.max(0.1, (own ? 0.3 * pl.noticeOwn : NOTICE[0]) + (NOTICE[1] - NOTICE[0]) * diff + pl.notice - crowd));
       if (Math.random() > p0) { this.decided.set(b.id, { act: 'none', t: hitT }); continue; }
       let act;
-      if (pl.dodge === 'panic') {
+      if (ring && hitH > KID.duckY + KID.duckR + b.r) {
+        // A ring ball back round at head height: duck under it, early and for long, as we
+        // may be walking into it (and stand still for it: see update).
+        act = { act: 'duck', t: hitT, long: true, ring: true };
+      } else if (ring) {
+        // One that comes round lower (a bump on the way knocked it down): jump it. (Walking
+        // along a flat ball's path only puts the hit off.)
+        act = { act: 'jump', t: hitT, ring: true };
+      } else if (pl.dodge === 'panic') {
         // Pip never walks away: ducks under a high ball, jumps a low one, and a third of the
         // time jumps far too early, whatever the height.
         const high = hitH > KID.duckY + KID.duckR + b.r - 0.05;
@@ -252,11 +371,13 @@ export class Bot {
    */
   scoreThrow(rel, dvx, dvy, tgt, own, maxT, timeCost, selfCost) {
     const g = this.game;
-    const p = makeParticle(rel.x, rel.y, rel.vx + dvx, rel.vy + dvy, g.bodies);
+    const p = this.sp || (this.sp = new Probe());     // one scratch particle, reused
+    p.x = rel.x; p.y = rel.y; p.vx = rel.vx + dvx; p.vy = rel.vy + dvy;
+    probeAccel(p, g.bodies);
     const th = this.th || (this.th = { x: 0, y: 0 });
     let minD2 = Infinity, minT = 0, selfRisk = false, cleared = false;
     for (let t = AIM_DT; t < maxT; t += AIM_DT) {
-      verlet(p, g.bodies, AIM_DT);
+      probeStep(p, g.bodies, AIM_DT);
       if (touchingBody(g.bodies, p.x, p.y, BALL_R * 0.6)) break;
       // Target keeps walking as it is now (and rides its moon's spin).
       g.predictHead(tgt, t, 0.7, th);
@@ -308,6 +429,124 @@ export class Bot {
       }
     }
     if (!best) return null;
+    return this.noisy(best, diff, warmup);
+  }
+
+  /**
+   * A ring throw: flat and a little over the circular speed, so it stays up and clears every
+   * other head by RING_CLEAR. Of the candidates that do, the one that clears them most.
+   * Null if none does (from the lowlands of a mountain, say). A generator, like aim().
+   */
+  *ringAim() {
+    const g = this.game, k = this.kid;
+    const rel = g.release(k), f = g.frame(k), body = g.bodyOf(k);
+    const vc = Math.sqrt(body.gm / Math.hypot(rel.x - body.x, rel.y - body.y));
+    const heads = g.kids.filter((o) => o !== k && !o.ko);
+    // Between two moons few paths stay up (figure-eights): search wider, and for as long as
+    // the game's own test of an orbit (Game.classify) flies them.
+    const multi = g.bodies.length > 1;
+    const maxT = multi ? RING_MULTI.T : RING_MAX_T;
+    const degs = multi ? RING_MULTI.deg : RING_DEG, vs = multi ? RING_MULTI.v : RING_V;
+    // The way the ring already turns (or the spin's): a ring throw the same way slips past
+    // the halo and the other ring balls instead of meeting them head-on.
+    const C = g.lapCenter;
+    let turn = 0;
+    for (const b of g.balls) if (!b.ghost && (b.halo || b.outcome === 'orbit')) turn += (b.x - C.x) * b.vy - (b.y - C.y) * b.vx;
+    const want = Math.sign(turn) || Math.sign(body.spin) || 1;
+    // The side that turns the wanted way round the system first; the other only if it can't.
+    const plus = Math.sign((rel.x - C.x) * f.ty - (rel.y - C.y) * f.tx) || 1;
+    let best = null;
+    for (const side of plus === want ? [1, -1] : [-1, 1]) {
+      if (best) break;
+      for (const deg of degs) {
+        const a = (deg * Math.PI) / 180;
+        const dx = f.tx * side * Math.cos(a) + f.ux * Math.sin(a);
+        const dy = f.ty * side * Math.cos(a) + f.uy * Math.sin(a);
+        for (const mul of vs) {
+          const v = mul * vc - (rel.vx * dx + rel.vy * dy);   // what the spin and the walk don't give
+          if (v <= 0) continue;
+          // One moon: fly it a little past its own lap (when it rises), whatever its period.
+          let T = maxT;
+          if (!multi) {
+            const r = Math.hypot(rel.x - body.x, rel.y - body.y), vx = rel.vx + dx * v, vy = rel.vy + dy * v;
+            const inv = 2 / r - (vx * vx + vy * vy) / body.gm;
+            T = inv > 0 ? Math.min(RING_MAX_T, RING_LAPS * 2 * Math.PI * Math.sqrt(1 / (inv * inv * inv * body.gm))) : RING_MAX_T;
+          }
+          // It may come back to us at the end of its lap (the joke), not sooner (a spinning
+          // moon carries us into its path).
+          const clear = this.ringClear(rel, dx * v, dy * v, heads, T, multi ? RING_SELF_MULTI : (T / RING_LAPS) * RING_SELF);
+          if (clear > RING_CLEAR && (!best || clear > best.clear)) best = { clear, deg, side, v };
+          yield;
+        }
+      }
+    }
+    if (!best) return null;
+    // A practised throw: a little noise, not the aimed throw's (less where paths are touchy).
+    const a = ((best.deg + gauss() * (multi ? 0.3 : 1.2)) * Math.PI) / 180;
+    return {
+      dx: f.tx * best.side * Math.cos(a) + f.ux * Math.sin(a),
+      dy: f.ty * best.side * Math.cos(a) + f.uy * Math.sin(a),
+      speed: best.v * (1 + gauss() * (multi ? 0.002 : 0.01)),
+    };
+  }
+
+  /**
+   * How far a throw stays from every other kid's head over maxT s, from ours between
+   * RING_SELF_FROM and selfUntil s, and from ours ducked after that (each riding its moon's
+   * spin, not walking); -1 if it comes down.
+   */
+  ringClear(rel, dvx, dvy, kids, maxT, selfUntil) {
+    const g = this.game;
+    // Velocity Verlet (physics.js) on locals: this runs for dozens of candidates a frame,
+    // and stores to an object's fields would allocate on every step.
+    const bodies = g.bodies, nb = bodies.length, dt = AIM_DT, hdt = dt / 2;
+    // (No helper closure for the gravity sum: locals it captured would be boxed on every write.)
+    let px = rel.x, py = rel.y, vx = rel.vx + dvx, vy = rel.vy + dvy, ax = 0, ay = 0;
+    for (let i = 0; i < nb; i++) {
+      const o = bodies[i], dx = px - o.x, dy = py - o.y, r2 = dx * dx + dy * dy, q = -o.gm / (r2 * Math.sqrt(r2));
+      ax += q * dx; ay += q * dy;
+    }
+    const reach = KID.headR + BALL_R;
+    const h = this.th || (this.th = { x: 0.5, y: 0.5 });
+    let clear = Infinity;
+    for (let t = AIM_DT; t < maxT; t += AIM_DT) {
+      vx += ax * hdt; vy += ay * hdt; px += vx * dt; py += vy * dt;
+      ax = 0; ay = 0;
+      for (let i = 0; i < nb; i++) {
+        const o = bodies[i], dx = px - o.x, dy = py - o.y, r2 = dx * dx + dy * dy, q = -o.gm / (r2 * Math.sqrt(r2));
+        ax += q * dx; ay += q * dy;
+      }
+      vx += ax * hdt; vy += ay * hdt;
+      if (touchingBody(bodies, px, py, BALL_R * 0.6)) return -1;
+      // Our own head early on; after that, our ducked head (we duck when it comes back).
+      const self = t > RING_SELF_FROM;
+      for (let i = self ? -1 : 0; i < kids.length; i++) {
+        const o = i < 0 ? this.kid : kids[i];
+        const b = g.bodyOf(o), a = g.kidAngle(o) + b.spin * t;
+        if (i < 0 && t >= selfUntil) {
+          // Back round to us: over our ducked head anywhere within RING_BAND of our spot (we
+          // may have wandered off it), by RING_DUCK. Ascending throws come back lowest just
+          // behind where they left.
+          const bx = px - b.x, by = py - b.y, ang = Math.atan2(by, bx);
+          if (Math.abs(angleDelta(a, ang)) > RING_BAND) continue;
+          const d = Math.sqrt(bx * bx + by * by) - surfaceR(b, ang) - KID.duckY - KID.duckR - BALL_R - RING_DUCK + RING_CLEAR;
+          if (d < clear) clear = d;
+          continue;
+        }
+        g.predictHead(o, t, 0, h);
+        const hx = h.x - b.x, hy = h.y - b.y;
+        const r = Math.sqrt(hx * hx + hy * hy), rr = reach;
+        h.x = b.x + Math.cos(a) * r; h.y = b.y + Math.sin(a) * r;
+        const ex = px - h.x, ey = py - h.y, d = Math.sqrt(ex * ex + ey * ey) - rr;
+        if (d < clear) clear = d;
+      }
+    }
+    return clear;
+  }
+
+  /** The chosen throw, with this bot's aim noise. */
+  noisy(best, diff, warmup) {
+    const g = this.game, k = this.kid, pl = this.play, f = g.frame(k);
     const err = (1 - diff) * pl.aimErr * (warmup ? 2.2 : 1);
     const a = ((best.deg + gauss() * (1.5 + ERR_DEG * err)) * Math.PI) / 180;
     const v = best.v * (1 + gauss() * (0.015 + ERR_SPEED * err));
