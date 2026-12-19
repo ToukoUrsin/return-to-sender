@@ -1,7 +1,8 @@
 // three.js view of the game. Reads Game state, never writes it.
 import * as THREE from '../vendor/three/three.module.js';
 import { KID } from './game.js';
-import { addRim, mat, buildKid, KID_STYLES, buildSnowman, buildPine, buildFlag, buildIgloo, buildPlanet } from './models.js';
+import { addRim, mat, buildKid, KID_STYLES, buildSnowman, buildPine, buildFlag, buildIgloo, buildPlanet, buildTitle } from './models.js';
+import { surfaceR } from './physics.js';
 
 const ICE = new THREE.Color(0x8fd8ff);
 const WHITE = new THREE.Color(0xffffff);
@@ -9,6 +10,8 @@ const RED = new THREE.Color(0xff5a5a);
 const OUTCOME_COLOR = { land: WHITE, orbit: ICE, escape: RED };
 const TRAIL_COLOR = { player: new THREE.Color(0xff7a6b), bot: new THREE.Color(0x5cc2ff) };
 const TRAIL_N = 30;
+const GHOST_TRAIL_N = 170;       // demo throws leave ~3 s of glowing path: the lesson
+const GHOST_COLOR = new THREE.Color(0xffd98a);
 const MAX_PUFF = 500;
 const MAX_SPLATS = 40;
 const MAX_PRINTS = 50;
@@ -283,41 +286,87 @@ export class Renderer {
     const idx = [];
     for (let i = 0; i < n - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     this.trailIndex = new THREE.Uint16BufferAttribute(idx, 1);
+    const gidx = [];
+    for (let i = 0; i < GHOST_TRAIL_N - 1; i++) { const a = i * 2; gidx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    this.ghostTrailIndex = new THREE.Uint16BufferAttribute(gidx, 1);
+    this.ghostMat = new THREE.MeshBasicMaterial({ color: 0xfff4dc, transparent: true, opacity: 0.9 });
   }
 
-  setLevel(level) {
-    if (this.moonGroup) this.scene.remove(this.moonGroup);
-    const R = level.R;
-    this.R = R;
-    const group = new THREE.Group();
-    this.moonGroup = group;
+  /** Builds the moons of a level (one group per body) and its props. */
+  setLevel(level, game) {
+    for (const g of this.bodyGroups || []) this.scene.remove(g);
+    for (const s of this.splats || []) s.lump.parent?.remove(s.lump, s.decal);
+    for (const p of this.prints || []) p.parent?.remove(p);
+    this.splats = [];
+    this.prints = [];
+    this.flags = [];
+    this.sparkSets = [];
+    this.level = level;
+    this.R = level.R;
+    const bodies = game ? game.bodies : level.bodies;
+    this.bodyGroups = bodies.map((b, i) => this.buildBody(b, i, level));
+    this.bodyDisp = this.bodyGroups.map((g) => g.userData.disp);
+    this.moon = this.bodyGroups[0].userData.mesh;
+    this.moonGroup = this.bodyGroups[0];
+    for (const g of this.bodyGroups) this.scene.add(g);
+    this.placeProps(level, bodies);
+    if (this.titleText) this.scene.remove(this.titleText);
+    this.titleText = buildTitle(level.R);
+    this.titleText.visible = false;
+    this.scene.add(this.titleText);
+  }
 
-    // Packed snow: smooth sphere, soft drifts on the visible face, zero displacement on
-    // the rim (z = 0) so the silhouette matches the physics radius exactly.
-    const noise = makeNoise(7);
+  buildBody(body, index, level) {
+    const R = body.r;
+    const group = new THREE.Group();
+    group.position.set(body.x, body.y, 0);
+
+    // Packed snow: smooth sphere, soft drifts on the visible face, zero drift on the rim
+    // (z = 0) so the silhouette matches the physics radius exactly. A mountain is added
+    // everywhere, rim included, with the same cos^2 profile as physics.surfaceR().
+    const noise = makeNoise(7 + index * 13);
+    const peak = body.peak;
+    const pdir = peak ? new THREE.Vector3(Math.cos(peak.angle), Math.sin(peak.angle), 0) : null;
+    const peakH = (nx, ny, nz) => {
+      if (!peak) return 0;
+      const d = Math.acos(Math.min(1, nx * pdir.x + ny * pdir.y + nz * pdir.z));
+      if (d >= peak.w) return 0;
+      const c = Math.cos((Math.PI / 2) * (d / peak.w));
+      return peak.h * c * c;
+    };
     const disp = (nx, ny, nz) => {
       const zf = Math.abs(nz);
       const w = Math.min(1, Math.max(0, (zf - 0.12) / 0.4));
-      return noise(nx * 2.2, ny * 2.2, nz * 2.2) * 0.45 * w * w * (3 - 2 * w);
+      return noise(nx * 2.2, ny * 2.2, nz * 2.2) * 0.45 * (R / 10) * w * w * (3 - 2 * w) + peakH(nx, ny, nz);
     };
-    this.moonDisp = disp;
-    const geo = mergeVertices(new THREE.IcosahedronGeometry(1, 28));
+    group.userData.disp = disp;
+    group.userData.r = R;
+    const detail = Math.round(Math.max(16, Math.min(34, R * 2.8)) + (peak ? 10 : 0));
+    const geo = mergeVertices(new THREE.IcosahedronGeometry(1, detail));
     const pos = geo.attributes.position;
     const col = new Float32Array(pos.count * 3);
-    const snow = new THREE.Color(0xf4f8ff), shade = new THREE.Color(0xbfd3f0), warm = new THREE.Color(0xfff3e6), c = new THREE.Color();
+    const snow = new THREE.Color(level.color ?? 0xf4f8ff).lerp(new THREE.Color(0xf4f8ff), 0.6);
+    const shade = new THREE.Color(0xbfd3f0), warm = new THREE.Color(0xfff3e6), rock = new THREE.Color(0x7d8db0), c = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
       const d = disp(x, y, z);
       pos.setXYZ(i, x * (R + d), y * (R + d), z * (R + d));
       const n2 = noise(x * 5 + 3, y * 5, z * 5);
-      c.copy(snow).lerp(shade, Math.max(0, -d * 2.2 + 0.15 + n2 * 0.25)).lerp(warm, Math.max(0, n2) * 0.25);
+      const drift = d - peakH(x, y, z);
+      c.copy(snow).lerp(shade, Math.max(0, -drift * 2.2 + 0.15 + n2 * 0.25)).lerp(warm, Math.max(0, n2) * 0.25);
+      if (peak) {
+        // Rocky flanks below a snow cap.
+        const ph = peakH(x, y, z) / peak.h;
+        if (ph > 0.08 && ph < 0.72) c.lerp(rock, Math.min(1, (0.5 - Math.abs(ph - 0.4)) * 2.4) * (0.6 + 0.4 * n2));
+      }
       col.set([c.r, c.g, c.b], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
     const moonMat = addRim(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }), 0x6fb2ff, 1.0, 3.0);
-    this.moon = new THREE.Mesh(geo, moonMat);
-    group.add(this.moon);
+    const mesh = new THREE.Mesh(geo, moonMat);
+    group.add(mesh);
+    group.userData.mesh = mesh;
 
     // Glow behind the rim.
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.soft, color: 0x4f86d9, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -326,49 +375,89 @@ export class Renderer {
     group.add(halo);
 
     // Sparkles on the visible face; brightness follows the key light.
-    const sn = 520;
+    const sn = Math.round(5.2 * R * R);
     const spos = new Float32Array(sn * 3), scol = new Float32Array(sn * 3);
-    this.sparkData = [];
+    const data = [];
     for (let i = 0; i < sn; i++) {
-      let x, y, z;
+      let x, y, z, l;
       do {
         x = Math.random() * 2 - 1; y = Math.random() * 2 - 1; z = Math.random();
-      } while (x * x + y * y + z * z > 1 || x * x + y * y + z * z < 0.05);
-      const l = Math.hypot(x, y, z);
+        l = Math.hypot(x, y, z);
+      } while (l > 1 || l < 0.2 || z / l < 0.1);
       x /= l; y /= l; z /= l;
-      if (z < 0.1) { i--; continue; }
       const rr = R + disp(x, y, z) + 0.05;
       spos.set([x * rr, y * rr, z * rr], i * 3);
       const lit = Math.max(0, x * KEY_DIR.x + y * KEY_DIR.y + z * KEY_DIR.z);
-      this.sparkData.push({ ph: Math.random() * 100, rate: 0.6 + Math.random() * 1.6, lit: 0.25 + lit });
+      data.push({ ph: Math.random() * 100, rate: 0.6 + Math.random() * 1.6, lit: 0.25 + lit });
     }
     const sg = new THREE.BufferGeometry();
     sg.setAttribute('position', new THREE.BufferAttribute(spos, 3));
     sg.setAttribute('color', new THREE.BufferAttribute(scol, 3));
-    this.sparkles = new THREE.Points(sg, new THREE.PointsMaterial({
+    const sparkles = new THREE.Points(sg, new THREE.PointsMaterial({
       size: 0.42, map: this.sparkTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
-    group.add(this.sparkles);
+    group.add(sparkles);
+    this.sparkSets.push({ points: sparkles, data });
+    return group;
+  }
 
-    // Props on the rim: they show where you are on the curve.
-    const place = (obj, ang, z = -1.1, scale = 1) => {
-      const rr = Math.sqrt(R * R - z * z) - 0.15;
+  /** Props on the rims: they show where you are on the curve (and that a moon spins). */
+  placeProps(level, bodies) {
+    const UP = Math.PI / 2;
+    const place = (bi, obj, ang, z = -1.1, scale = 1) => {
+      const g = this.bodyGroups[bi], b = bodies[bi];
+      const rr = Math.sqrt(Math.max(0, surfaceR(b, ang + (b.rot || 0)) ** 2 - z * z)) - 0.15;
       obj.position.set(Math.cos(ang) * rr, Math.sin(ang) * rr, z);
       obj.rotation.z = ang - Math.PI / 2;
       obj.scale.setScalar(scale);
-      group.add(obj);
+      g.add(obj);
       return obj;
     };
-    const up = Math.PI / 2;
-    place(buildSnowman(), up + 0.75, -1.2);
-    place(buildPine(4.4), up - 0.95, -1.3);
-    place(buildPine(3.4), up - 1.3, -2.2, 0.8);
-    place(buildIgloo(), up + 2.2, -1.4);
-    this.flag = place(buildFlag(0xffc93c), up + Math.PI - 0.6, -1.0);
-    place(buildPine(3.8), up + Math.PI + 0.9, -1.5, 0.9);
-    place(buildSnowman(), up - 2.3, -1.6, 0.8);
-    this.scene.add(group);
-    this.level = level;
+    const flag = (bi, ang, color, z, s) => { const f = place(bi, buildFlag(color), ang, z, s); this.flags.push(f); return f; };
+    switch (level.props) {
+      case 'pebble':
+        place(0, buildSnowman(), UP + 0.75, -1.2);
+        place(0, buildPine(4.4), UP - 0.95, -1.3);
+        place(0, buildPine(3.4), UP - 1.3, -2.2, 0.8);
+        place(0, buildIgloo(), UP + 2.2, -1.4);
+        flag(0, UP + Math.PI - 0.6, 0xffc93c, -1.0);
+        place(0, buildPine(3.8), UP + Math.PI + 0.9, -1.5, 0.9);
+        place(0, buildSnowman(), UP - 2.3, -1.6, 0.8);
+        break;
+      case 'bigslow':
+        for (const [a, s] of [[0.5, 1.1], [0.8, 0.8], [1.6, 1], [2.9, 1.2], [3.3, 0.9], [4.4, 1], [5.6, 0.8]]) place(0, buildPine(4.2), UP + a, -1.6, s);
+        place(0, buildSnowman(), UP - 0.7, -1.3, 1.1);
+        place(0, buildIgloo(), UP + 2.25, -1.5, 1.2);
+        place(0, buildSnowman(), UP + 3.9, -1.4);
+        flag(0, UP - 1.6, 0x7ee0a1, -1.0);
+        break;
+      case 'spinner':
+        // Evenly spaced, high-contrast landmarks so the turning reads at a glance.
+        for (let i = 0; i < 6; i++) {
+          const a = UP + 0.5 + (i / 6) * Math.PI * 2;
+          if (i % 2 === 0) flag(0, a, i === 0 ? 0xff7a6b : 0xffc93c, -1.0, 0.9);
+          else place(0, buildPine(3.6), a, -1.4, 0.85);
+        }
+        place(0, buildSnowman(), UP + Math.PI + 0.5, -1.3, 0.9);
+        break;
+      case 'double':
+        place(0, buildPine(3.4), UP + 1.0, -1.2, 0.75);
+        place(0, buildSnowman(), UP - 1.4, -1.2, 0.7);
+        place(1, buildIgloo(), UP + 1.1, -1.2, 0.8);
+        flag(1, UP - 1.2, 0x7ee0a1, -0.9, 0.8);
+        place(1, buildPine(3.2), Math.PI + UP, -1.2, 0.75);
+        break;
+      case 'mountain': {
+        const pk = bodies[0].peak.angle;
+        flag(0, pk, 0xe5383b, -0.6, 1.0);                  // the summit flag: the hill to hold
+        place(0, buildPine(3.6), pk + 0.75, -1.3, 0.9);
+        place(0, buildPine(3.2), pk - 0.8, -1.5, 0.8);
+        place(0, buildPine(4.0), pk + 2.4, -1.3);
+        place(0, buildSnowman(), pk - 2.2, -1.3, 0.9);
+        place(0, buildIgloo(), pk + Math.PI, -1.4);
+        break;
+      }
+    }
   }
 
   resize() {
@@ -436,7 +525,9 @@ export class Renderer {
     c.updateMatrixWorld();
     const frustum = new THREE.Frustum().setFromProjectionMatrix(
       new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse));
-    if (!frustum.intersectsSphere(new THREE.Sphere(new THREE.Vector3(0, 0, 0), this.R))) return 'moon outside the view frustum';
+    for (const [i, g] of (this.bodyGroups || [{ position: new THREE.Vector3(), userData: { r: this.R } }]).entries()) {
+      if (!frustum.intersectsSphere(new THREE.Sphere(g.position.clone(), g.userData.r))) return `moon ${i + 1} outside the view frustum`;
+    }
     const calls = this.renderer.info.render.calls;
     if (!calls) return 'no draw calls in the last frame';
     return null;
@@ -450,56 +541,66 @@ export class Renderer {
     m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(t, b, n));
   }
 
-  /** Surface point on the visible face at rim angle `a`, tilted `phi` towards the camera. */
-  surfacePoint(a, phi, lift = 0.04) {
+  /**
+   * Surface point on body `bi`'s visible face at local rim angle `a` (the body's own
+   * frame), tilted `phi` towards the camera. Returns body-local position and normal.
+   */
+  surfacePoint(bi, a, phi, lift = 0.04) {
     const nx = Math.cos(a) * Math.cos(phi), ny = Math.sin(a) * Math.cos(phi), nz = Math.sin(phi);
-    const rr = this.R + this.moonDisp(nx, ny, nz) + lift;
+    const rr = this.bodyGroups[bi].userData.r + this.bodyDisp[bi](nx, ny, nz) + lift;
     return { p: new THREE.Vector3(nx * rr, ny * rr, nz * rr), n: new THREE.Vector3(nx, ny, nz) };
   }
 
-  splat(x, y, nx, ny, size = 1) {
-    const a = Math.atan2(ny, nx);
+  /** e: the game's splat event. Marks are attached to their moon so they ride its spin. */
+  splat(e, game) {
+    const { x, y, nx, ny } = e;
+    const size = e.size ?? 1;
+    const bi = e.body ?? 0;
+    const g = this.bodyGroups[bi], b = game.bodies[bi];
+    const la = Math.atan2(ny, nx) - (b.rot || 0);          // angle in the body's own frame
     // A lump on the rim (visible in silhouette) ...
     const lump = new THREE.Mesh(this.lumpGeo, this.lumpMat);
     const s = 0.42 * size;
-    lump.position.set(x - nx * 0.06, y - ny * 0.06, 0.2 + Math.random() * 0.3);
-    lump.rotation.z = a;
+    const lr = Math.hypot(x - b.x, y - b.y) - 0.06;
+    lump.position.set(Math.cos(la) * lr, Math.sin(la) * lr, 0.2 + Math.random() * 0.3);
+    lump.rotation.z = la;
     lump.scale.set(s * 0.5, s * 1.5, s * 1.3);
     // ... and a splat decal on the visible face just inside the rim.
-    const { p, n } = this.surfacePoint(a, 0.22 + Math.random() * 0.12, 0.05);
+    const { p, n } = this.surfacePoint(bi, la, 0.22 + Math.random() * 0.12, 0.05);
     const decal = new THREE.Mesh(this.decalGeo, new THREE.MeshStandardMaterial({
       color: 0xffffff, emissive: 0x9fb8d6, emissiveIntensity: 0.35, roughness: 0.5, transparent: true,
       depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4,
     }));
     decal.position.copy(p);
-    this.orientOnSurface(decal, n, a);
+    this.orientOnSurface(decal, n, la);
     decal.rotateZ(Math.random() * 6.28);
     decal.scale.setScalar(0.75 * size);
-    this.scene.add(lump, decal);
+    g.add(lump, decal);
     this.splats.push({ lump, decal, t: 0, ly: lump.scale.y, ds: decal.scale.x });
     if (this.splats.length > MAX_SPLATS) {
       const old = this.splats.shift();
-      this.scene.remove(old.lump, old.decal);
+      old.lump.parent?.remove(old.lump, old.decal);
       old.decal.material.dispose();
     }
     this.puff(x + nx * 0.3, y + ny * 0.3, 16, 3.2);
   }
 
   footprint(kid, game, side) {
-    const a = game.kidAngle(kid);
-    const { p, n } = this.surfacePoint(a, 0.2 + side * 0.05, 0.03);
+    const bi = kid.bi;
+    const la = kid.theta;                                    // kids live in the body's frame
+    const { p, n } = this.surfacePoint(bi, la, 0.2 + side * 0.05, 0.03);
     const m = new THREE.Mesh(this.printGeo, new THREE.MeshBasicMaterial({
       color: 0x9fb6d9, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
     }));
     m.position.copy(p);
-    this.orientOnSurface(m, n, a);     // long axis along the walking direction
+    this.orientOnSurface(m, n, la);     // long axis along the walking direction
     m.scale.set(0.24, 0.15, 1);
     m.userData.t = 0;
-    this.scene.add(m);
+    this.bodyGroups[bi].add(m);
     this.prints.push(m);
     if (this.prints.length > MAX_PRINTS) {
       const old = this.prints.shift();
-      this.scene.remove(old);
+      old.parent?.remove(old);
       old.material.dispose();
     }
   }
@@ -569,11 +670,17 @@ export class Renderer {
   // ------------------------------------------------------------------ kids
 
   syncKids(game, dt, t) {
+    // Kids from a previous moon (or the title) leave with it.
+    for (const [id, m] of this.kidMeshes) {
+      if (game.kids.some((k) => k.id === id)) continue;
+      this.scene.remove(m);
+      this.kidMeshes.delete(id);
+    }
     for (const k of game.kids) {
       let m = this.kidMeshes.get(k.id);
       if (!m) {
         m = buildKid(k.isPlayer ? KID_STYLES.player : KID_STYLES.bot);
-        m.userData.lastAngle = game.kidAngle(k);
+        m.userData.lastTheta = k.theta;
         m.userData.stepDist = 0;
         m.userData.stepSide = 1;
         this.kidMeshes.set(k.id, m);
@@ -581,8 +688,9 @@ export class Renderer {
       }
       const u = m.userData;
       const { pose, lean, mirror, hips, armF, armB, tailPivot, eyes, held, stars } = u;
-      const a = game.kidAngle(k);
-      m.position.set(Math.cos(a) * (game.R + k.alt), Math.sin(a) * (game.R + k.alt), 0);
+      const feet = game.feetPos(k);
+      const a = feet.a;
+      m.position.set(feet.x, feet.y, 0);
       m.rotation.z = a - Math.PI / 2;
       const ease = (rate) => 1 - Math.exp(-dt * rate);
 
@@ -592,15 +700,14 @@ export class Renderer {
       const back = face;   // sign of rotation.z that leans backwards
 
       const grounded = k.alt <= 0.001;
-      const speed = Math.abs(k.vTheta) * game.R;
+      const speed = Math.abs(k.vTheta) * game.groundR(k);
       const walking = grounded && speed > 0.6 && !k.ko && !k.duck;
 
-      // Footprints.
-      let da = a - u.lastAngle;
-      da = Math.atan2(Math.sin(da), Math.cos(da));
-      u.lastAngle = a;
-      if (grounded && !k.ko) {
-        u.stepDist += Math.abs(da - game.level.spin * dt) * game.R;
+      // Footprints (measured in the moon's own frame, so a spinning moon doesn't walk you).
+      const da = k.theta - u.lastTheta;
+      u.lastTheta = k.theta;
+      if (grounded && !k.ko && Math.abs(da) < 1) {
+        u.stepDist += Math.abs(da) * game.groundR(k);
         if (u.stepDist > 0.9) { u.stepDist = 0; u.stepSide *= -1; this.footprint(k, game, u.stepSide); }
       }
 
@@ -711,23 +818,27 @@ export class Renderer {
       alive.add(b.id);
       let m = this.ballMeshes.get(b.id);
       const who = b.owner.isPlayer ? 'player' : 'bot';
+      const N = b.ghost ? GHOST_TRAIL_N : TRAIL_N;
       if (!m) {
-        const mesh = new THREE.Mesh(this.ballGeo, this.ballMats[who]);
+        const mesh = new THREE.Mesh(this.ballGeo, b.ghost ? this.ghostMat : this.ballMats[who]);
         const tg = new THREE.BufferGeometry();
-        tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 2 * 3), 3));
-        tg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 2 * 3), 3));
-        tg.setIndex(this.trailIndex);
+        tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3));
+        tg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3));
+        tg.setIndex(b.ghost ? this.ghostTrailIndex : this.trailIndex);
         const trail = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({
           vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
         }));
         trail.frustumCulled = false;
         trail.renderOrder = 3;
         const hist = [];
-        for (let i = 0; i < TRAIL_N; i++) hist.push(b.x, b.y);
-        m = { mesh, trail, hist };
+        for (let i = 0; i < N; i++) hist.push(b.x, b.y);
+        m = { mesh, trail, hist, N };
         this.ballMeshes.set(b.id, m);
         this.scene.add(mesh, trail);
       }
+      const waiting = b.delay > 0;
+      m.mesh.visible = m.trail.visible = !waiting;
+      if (waiting) continue;
       m.mesh.position.set(b.x, b.y, 0.15);
       m.mesh.scale.setScalar(b.r);
       m.mesh.rotation.z += 0.25;
@@ -737,19 +848,22 @@ export class Renderer {
       h.copyWithin(2, 0, h.length - 2);
       h[0] = b.x; h[1] = b.y;
       const tp = m.trail.geometry.attributes.position, tc = m.trail.geometry.attributes.color;
-      const c = TRAIL_COLOR[who];
-      const glow = b.outcome === 'orbit' ? 0.8 : 0.6;
-      for (let i = 0; i < TRAIL_N; i++) {
-        const i0 = Math.max(0, i - 1) * 2, i1 = Math.min(TRAIL_N - 1, i + 1) * 2;
+      const c = b.ghost ? GHOST_COLOR : TRAIL_COLOR[who];
+      const glow = b.ghost ? (b.title ? 0.45 : 0.75) : b.outcome === 'orbit' ? 0.8 : 0.6;
+      // Ghost trails fade in over their first second, and out at the end of their life.
+      const life = b.ghost ? Math.min(1, b.age / 0.6, Number.isFinite(b.life) ? (b.life - b.age) / 1.2 : 1) : 1;
+      const TN = m.N;
+      for (let i = 0; i < TN; i++) {
+        const i0 = Math.max(0, i - 1) * 2, i1 = Math.min(TN - 1, i + 1) * 2;
         let tx = h[i0] - h[i1], ty = h[i0 + 1] - h[i1 + 1];
         const tl = Math.hypot(tx, ty) || 1;
         tx /= tl; ty /= tl;
-        const f = 1 - i / (TRAIL_N - 1);
-        const wdt = b.r * 0.85 * f;
+        const f = 1 - i / (TN - 1);
+        const wdt = b.r * (b.ghost ? 0.6 + 0.3 * f : 0.85 * f);
         const x = h[i * 2], y = h[i * 2 + 1];
         tp.setXYZ(i * 2, x - ty * wdt, y + tx * wdt, 0.1);
         tp.setXYZ(i * 2 + 1, x + ty * wdt, y - tx * wdt, 0.1);
-        const k = f * f * glow * Math.min(1, b.r / 0.3);
+        const k = (b.ghost ? f : f * f) * glow * life * Math.min(1, b.r / 0.3);
         tc.setXYZ(i * 2, c.r * k, c.g * k, c.b * k);
         tc.setXYZ(i * 2 + 1, c.r * k, c.g * k, c.b * k);
       }
@@ -796,22 +910,22 @@ export class Renderer {
       const p = this.prints[i];
       p.userData.t += dt;
       p.material.opacity = 0.55 * Math.max(0, 1 - p.userData.t / 7);
-      if (p.userData.t > 7) { this.scene.remove(p); p.material.dispose(); this.prints.splice(i, 1); }
+      if (p.userData.t > 7) { p.parent?.remove(p); p.material.dispose(); this.prints.splice(i, 1); }
     }
-    if (this.sparkles) {
-      const col = this.sparkles.geometry.attributes.color;
-      for (let i = 0; i < this.sparkData.length; i++) {
-        const s = this.sparkData[i];
+    for (const set of this.sparkSets || []) {
+      const col = set.points.geometry.attributes.color;
+      for (let i = 0; i < set.data.length; i++) {
+        const s = set.data[i];
         const v = Math.max(0, Math.sin(t * s.rate + s.ph)) ** 14 * s.lit;
         col.setXYZ(i, v, v * 0.97, v * 0.9);
       }
       col.needsUpdate = true;
     }
-    if (this.flag) {
-      const cloth = this.flag.userData.cloth.geometry.attributes.position;
+    for (const flag of this.flags || []) {
+      const cloth = flag.userData.cloth.geometry.attributes.position;
       for (let i = 0; i < cloth.count; i++) {
         const x = cloth.getX(i);
-        cloth.setZ(i, Math.sin(t * 5 - x * 3) * 0.18 * x);
+        cloth.setZ(i, Math.sin(t * 5 - x * 3 + flag.id) * 0.18 * x);
       }
       cloth.needsUpdate = true;
     }
@@ -827,7 +941,11 @@ export class Renderer {
   updateCamera(game, dt) {
     dt = Number.isFinite(dt) ? Math.min(0.1, Math.max(0, dt)) : 0;
     const p = game.player;
-    let d = game.kidAngle(p) - this.roll;
+    const L = game.level;
+    // Roll: follow your kid (left stays left), or hold still where seeing the world
+    // turn is the point (Spinner) or the layout matters (Double Moon, the Mountain).
+    const rollTarget = L.camera === 'fixed' || game.state === 'title' ? game.up : game.kidAngle(p);
+    let d = rollTarget - this.roll;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.roll += d * (1 - Math.exp(-dt * 3.5));
     const ux = Math.cos(this.roll), uy = Math.sin(this.roll);
@@ -836,13 +954,27 @@ export class Renderer {
     const pts = [];
     const add = (x, y) => pts.push(x, y);
     const R = game.R;
+    const C = game.lapCenter;
     const head = game.headPos(p);
     const pa = game.kidAngle(p);
     const pc = Math.cos(pa), ps = Math.sin(pa);
+    const feet = game.feetPos(p);
     let rate = 1.6;
 
     const introShot = (game.state === 'intro' && game.intro.slowmo) || (game.state === 'joke' && game.stateT > 1.4);
-    if (introShot) {
+    if (game.state === 'title') {
+      // The top of the moon with your kid on it, and sky above for the title.
+      const b = game.bodies[0], gu = game.up, cu = Math.cos(gu), su = Math.sin(gu);
+      add(b.x + cu * (R - 3), b.y + su * (R - 3));
+      add(b.x + cu * (R + 12.5), b.y + su * (R + 12.5));
+      // The ends of the title arc.
+      const ha = (this.titleText?.userData.halfAngle ?? 0.6) + 0.08, tr = R + 9.2;
+      add(b.x + Math.cos(gu + ha) * tr, b.y + Math.sin(gu + ha) * tr);
+      add(b.x + Math.cos(gu - ha) * tr, b.y + Math.sin(gu - ha) * tr);
+      add(b.x - su * (R + 1), b.y + cu * (R + 1));
+      add(b.x + su * (R + 1), b.y - cu * (R + 1));
+      rate = 2;
+    } else if (introShot) {
       // Close on the back of the player's head, with the incoming ball in frame.
       add(head.x + pc * 2.2, head.y + ps * 2.2);
       add(head.x - pc * 3.2, head.y - ps * 3.2);
@@ -856,40 +988,41 @@ export class Renderer {
       // Close on your kid only while nothing else matters (the opening, landscape).
       const close = !portrait && game.state === 'intro' && !game.intro.ball;
       // Always: the player, with sky above them.
-      add(pc * (R - 2.5), ps * (R - 2.5));
-      add(pc * (R + 7.5), ps * (R + 7.5));
-      add(pc * R - ps * 6, ps * R + pc * 6);
-      add(pc * R + ps * 6, ps * R - pc * 6);
+      add(feet.x - pc * 2.5, feet.y - ps * 2.5);
+      add(feet.x + pc * 7.5, feet.y + ps * 7.5);
+      add(feet.x - ps * 6, feet.y + pc * 6);
+      add(feet.x + ps * 6, feet.y - pc * 6);
       if (!close) {
         // Every moon in full, with a kid-height margin, so no kid is ever off-screen.
         for (const body of game.bodies) {
           const m = body.r + 3.9;
           for (let i = 0; i < 16; i++) { const q = (i / 16) * Math.PI * 2; add(body.x + Math.cos(q) * m, body.y + Math.sin(q) * m); }
           if (body.peak) {
-            const pa2 = body.peak.angle + (game.spinAngle || 0), pr = body.r + body.peak.h + 3.9;
+            const pa2 = body.peak.angle + body.rot, pr = body.r + body.peak.h + 3.9;
             add(body.x + Math.cos(pa2) * pr, body.y + Math.sin(pa2) * pr);
           }
         }
       }
       // Wide: anything flying or being aimed (capped on portrait so kids stay readable).
-      const cap = portrait ? R + 4.5 : MAX_WIDE_R;
+      const span = game.bodies.reduce((m, b) => Math.max(m, Math.hypot(b.x - C.x, b.y - C.y) + b.r), 0);
+      const cap = portrait ? span + 4.5 : Math.max(MAX_WIDE_R, span + 8);
       let wideR = 0;
       for (const b of game.balls) {
-        if (b.ghost && b.title) continue;
-        const r = Math.hypot(b.x, b.y);
+        if (b.title || b.delay > 0) continue;
+        const r = Math.hypot(b.x - C.x, b.y - C.y);
         wideR = Math.max(wideR, b.outcome === 'escape' ? r : Math.max(r, b.apo || 0));
       }
       if (this.aimPoints) {
         const ap = this.aimPoints;
-        for (let i = 0; i < ap.length; i += 2) wideR = Math.max(wideR, Math.hypot(ap[i], ap[i + 1]));
-        wideR = Math.max(wideR, R + 3.5);
+        for (let i = 0; i < ap.length; i += 2) wideR = Math.max(wideR, Math.hypot(ap[i] - C.x, ap[i + 1] - C.y));
+        wideR = Math.max(wideR, span + 3.5);
       }
       if (wideR > 0) this.wideHold = 1.4;
       else this.wideHold -= dt;
       if (wideR > 0 || this.wideHold > 0) {
-        if (wideR > 0) this.lastWideR = Math.min(cap, Math.max(R + 3.8, wideR + 1.2));
-        const wr = Math.min(cap, this.lastWideR || R + 3.8);
-        for (let i = 0; i < 12; i++) { const q = (i / 12) * Math.PI * 2; add(Math.cos(q) * wr, Math.sin(q) * wr); }
+        if (wideR > 0) this.lastWideR = Math.min(cap, Math.max(span + 3.8, wideR + 1.2));
+        const wr = Math.min(cap, this.lastWideR || span + 3.8);
+        for (let i = 0; i < 12; i++) { const q = (i / 12) * Math.PI * 2; add(C.x + Math.cos(q) * wr, C.y + Math.sin(q) * wr); }
       }
     }
 
@@ -957,6 +1090,17 @@ export class Renderer {
   }
 
   frame(game, dt, t) {
+    // Moons spin (Spinner) by rotating their groups; marks and props ride along.
+    if (this.bodyGroups) game.bodies.forEach((b, i) => { this.bodyGroups[i].rotation.z = b.rot || 0; });
+    if (this.titleText) {
+      const show = game.state === 'title';
+      const tm = this.titleText.children[0].material;
+      tm.opacity += ((show ? 1 : 0) - tm.opacity) * (1 - Math.exp(-dt * 4));
+      this.titleText.visible = tm.opacity > 0.01;
+      const b0 = game.bodies[0];
+      this.titleText.position.set(b0.x, b0.y, 0);
+      this.titleText.rotation.z = game.up - Math.PI / 2;
+    }
     dt = Number.isFinite(dt) ? Math.min(0.1, Math.max(0, dt)) : 0;   // never negative or NaN
     this.updateCamera(game, dt);
     this.syncKids(game, dt, t);

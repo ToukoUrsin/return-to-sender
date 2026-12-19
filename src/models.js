@@ -286,3 +286,74 @@ export function buildPlanet() {
   g.rotation.z = 0.35;
   return g;
 }
+
+// ------------------------------------------------------------------ title
+
+/**
+ * The game's name set in the scene: letters along an arc concentric with the moon,
+ * above the kid's head. Drawn on a canvas (no font files). The group's origin is the
+ * moon's centre; rotate it so the arc's middle points along the camera's up.
+ */
+export function buildTitle(R, text = 'RETURN TO SENDER') {
+  const x0 = -(R + 3.5), x1 = R + 3.5, y0 = R + 4.2, y1 = R + 12;  // world rectangle covered
+  const k = 80;                                                     // pixels per unit
+  const W = Math.round((x1 - x0) * k), H = Math.round((y1 - y0) * k);
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const cx = -x0 * k, cy = y1 * k;            // the moon's centre in canvas pixels
+  const radius = (R + 7.4) * k;               // text baseline
+  const size = 1.9 * k;
+  g.font = `900 ${size}px "Arial Black", "Arial Rounded MT Bold", system-ui, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  const spacing = 0.06 * size;
+  const widths = [...text].map((ch) => g.measureText(ch).width + spacing);
+  const total = widths.reduce((a, b) => a + b, 0) - spacing;
+  const drawArc = (fn) => {
+    let acc = -total / 2;
+    [...text].forEach((ch, i) => {
+      const w = widths[i];
+      const th = (acc + (w - spacing) / 2) / radius;
+      acc += w;
+      g.save();
+      g.translate(cx + radius * Math.sin(th), cy - radius * Math.cos(th));
+      g.rotate(th);
+      fn(ch);
+      g.restore();
+    });
+  };
+  // Soft glow, navy outline, snow-white letters.
+  g.shadowColor = 'rgba(120,180,255,0.55)';
+  g.shadowBlur = 0.5 * k;
+  g.lineJoin = 'round';
+  g.lineWidth = 0.28 * k;
+  g.strokeStyle = '#0b1433';
+  drawArc((ch) => g.strokeText(ch, 0, 0));
+  g.shadowBlur = 0;
+  g.fillStyle = '#f6faff';
+  drawArc((ch) => g.fillText(ch, 0, 0));
+  // A thin postal-red rule under the arc, like a stamp's border.
+  const half = total / 2 / radius;
+  g.strokeStyle = '#d7263d';
+  g.lineWidth = 0.12 * k;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.arc(cx, cy, radius - 0.45 * k, -Math.PI / 2 - half * 0.8, -Math.PI / 2 + half * 0.8);
+  g.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const plane = new THREE.Mesh(
+    new THREE.PlaneGeometry(x1 - x0, y1 - y0),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }),
+  );
+  plane.position.set((x0 + x1) / 2, (y0 + y1) / 2, 1.5);
+  plane.renderOrder = 8;
+  const group = new THREE.Group();
+  group.add(plane);
+  group.userData.halfAngle = total / 2 / radius;
+  group.userData.radius = R + 7.4;
+  return group;
+}

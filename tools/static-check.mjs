@@ -34,13 +34,18 @@ for (const f of files) {
 }
 
 // Minimal DOM stub: enough for CanvasTexture sources.
-const ctx2d = new Proxy({}, { get: (_, k) => (k === 'createRadialGradient' || k === 'createLinearGradient') ? () => ({ addColorStop() {} }) : () => {} });
+const ctx2d = new Proxy({}, {
+  get: (_, k) => (k === 'createRadialGradient' || k === 'createLinearGradient') ? () => ({ addColorStop() {} })
+    : k === 'measureText' ? (t) => ({ width: 40 * String(t).length }) : () => {},
+  set: () => true,
+});
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d }) };
 const models = await import(pathToFileURL(path.join(src, 'models.js')));
 const count = (o) => { let n = 0; o.traverse((c) => { if (c.isMesh) n++; }); return n; };
 for (const [name, build] of [
   ['kid', () => models.buildKid(models.KID_STYLES.player)], ['snowman', models.buildSnowman],
   ['pine', models.buildPine], ['flag', models.buildFlag], ['igloo', models.buildIgloo], ['planet', models.buildPlanet],
+  ['title', () => models.buildTitle(10)],
 ]) {
   try {
     const o = build();
