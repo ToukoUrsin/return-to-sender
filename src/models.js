@@ -366,23 +366,62 @@ export function buildPlanet() {
  * The game's name set in the scene: letters along an arc concentric with the moon,
  * above the kid's head. Drawn on a canvas (no font files). The group's origin is the
  * moon's centre; rotate it so the arc's middle points along the camera's up.
+ *
+ * opts.maxHalf: the widest the arc may open (radians either side of its middle); the
+ * letters shrink to fit (narrow screens). userData.corners holds every glyph's box
+ * corners (outline included) in the group's frame, [x0, y0, x1, y1, ...], so the
+ * camera can frame the arc's real ends and top.
  */
-export function buildTitle(R, text = 'RETURN TO SENDER') {
-  const x0 = -(R + 3.5), x1 = R + 3.5, y0 = R + 4.2, y1 = R + 12;  // world rectangle covered
-  const k = 80;                                                     // pixels per unit
+export function buildTitle(R, { text = 'RETURN TO SENDER', maxHalf = Infinity } = {}) {
+  const k = 80;                                // canvas pixels per unit
+  const base = R + 7.4;                        // text baseline radius, world units
+  const radius = base * k;
+  const font = (px) => `900 ${px}px "Arial Black", "Arial Rounded MT Bold", system-ui, sans-serif`;
+  const probe = document.createElement('canvas').getContext('2d');
+  let size = 1.9 * k;
+  const measure = () => {
+    probe.font = font(size);
+    const spacing = 0.06 * size;
+    const widths = [...text].map((ch) => probe.measureText(ch).width + spacing);
+    return { spacing, widths, total: widths.reduce((a, b) => a + b, 0) - spacing };
+  };
+  let m = measure();
+  if (m.total / 2 / radius > maxHalf) { size *= (maxHalf * 2 * radius) / m.total; m = measure(); }
+  const { spacing, widths, total } = m;
+
+  // Each glyph's box in world units (group frame, +y = the arc's middle): the cap height
+  // plus the outline and glow above the baseline, a little below it, half a width either side.
+  const pad = 0.3;                             // outline (0.14) and glow, world units
+  const up = (0.74 * size) / k + pad, down = pad, corners = [];
+  {
+    let acc = -total / 2;
+    widths.forEach((w) => {
+      const th = (acc + (w - spacing) / 2) / radius;
+      const hw = (w - spacing) / 2 / k + pad;
+      acc += w;
+      const rx = Math.sin(th), ry = Math.cos(th);   // outwards
+      const tx = Math.cos(th), ty = -Math.sin(th);  // along the arc, left to right
+      for (const [a, h] of [[-hw, -down], [hw, -down], [-hw, up], [hw, up]]) {
+        corners.push(rx * (base + h) + tx * a, ry * (base + h) + ty * a);
+      }
+    });
+  }
+  // The canvas covers exactly the glyphs (plus a margin), whatever the arc's length.
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < corners.length; i += 2) {
+    x0 = Math.min(x0, corners[i]); x1 = Math.max(x1, corners[i]);
+    y0 = Math.min(y0, corners[i + 1]); y1 = Math.max(y1, corners[i + 1]);
+  }
+  x1 = Math.max(Math.abs(x0), Math.abs(x1)) + 0.3; x0 = -x1;
+  y0 = Math.min(y0, base - 0.7) - 0.3; y1 += 0.3;
   const W = Math.round((x1 - x0) * k), H = Math.round((y1 - y0) * k);
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
   const cx = -x0 * k, cy = y1 * k;            // the moon's centre in canvas pixels
-  const radius = (R + 7.4) * k;               // text baseline
-  const size = 1.9 * k;
-  g.font = `900 ${size}px "Arial Black", "Arial Rounded MT Bold", system-ui, sans-serif`;
+  g.font = font(size);
   g.textAlign = 'center';
   g.textBaseline = 'alphabetic';
-  const spacing = 0.06 * size;
-  const widths = [...text].map((ch) => g.measureText(ch).width + spacing);
-  const total = widths.reduce((a, b) => a + b, 0) - spacing;
   const drawArc = (fn) => {
     let acc = -total / 2;
     [...text].forEach((ch, i) => {
@@ -420,13 +459,16 @@ export function buildTitle(R, text = 'RETURN TO SENDER') {
   tex.anisotropy = 4;
   const plane = new THREE.Mesh(
     new THREE.PlaneGeometry(x1 - x0, y1 - y0),
-    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }),
+    // Starts invisible: it fades in on the title and nowhere else.
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }),
   );
   plane.position.set((x0 + x1) / 2, (y0 + y1) / 2, 1.5);
   plane.renderOrder = 8;
   const group = new THREE.Group();
   group.add(plane);
+  group.visible = false;
   group.userData.halfAngle = total / 2 / radius;
-  group.userData.radius = R + 7.4;
+  group.userData.radius = base;
+  group.userData.corners = corners;
   return group;
 }

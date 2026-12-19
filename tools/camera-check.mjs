@@ -2,13 +2,24 @@
 // Drives Renderer.updateCamera through the cases that once produced a NaN camera
 // (a 0x0 viewport at boot, a negative first dt), the title, the opening, and duels on
 // every moon in landscape and portrait. Runs the same selfTest() as ?selftest, and checks
-// every kid stays on screen, clear of the score and the touch buttons.
+// every kid stays on screen, clear of the score and the touch buttons. Also: the title arc
+// sits fully on screen (12 px margin) and hides the moment the title ends; after a missed
+// opening throw the whole moon and the dummy bot are in frame; on a phone every ball in
+// flight is on screen or has an edge marker pointing at it; Spinner's camera holds still.
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const imp = (p) => import(pathToFileURL(path.join(root, p)));
-const ctx2d = new Proxy({}, { get: (_, k) => (String(k).startsWith('create') ? () => ({ addColorStop() {} }) : k === 'measureText' ? () => ({ width: 40 }) : () => {}), set: () => true });
+// A 2D context stand-in. measureText follows the font size with roughly Arial Black's
+// widths (capitals ~0.8 em, a space 0.33 em), so the title arc has its real length here.
+let fontPx = 10;
+const ctx2d = new Proxy({}, {
+  get: (_, k) => (String(k).startsWith('create') ? () => ({ addColorStop() {} })
+    : k === 'measureText' ? (s) => ({ width: [...s].reduce((a, ch) => a + fontPx * (ch === ' ' ? 0.33 : 0.8), 0) })
+    : () => {}),
+  set: (_, k, v) => { if (k === 'font') fontPx = parseFloat(String(v).split(' ')[1]) || fontPx; return true; },
+});
 let touch = false;
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d }), body: { classList: { contains: () => touch } } };
 globalThis.window = { innerWidth: 1280, innerHeight: 720 };
@@ -115,17 +126,39 @@ for (const bad of [-0.03, NaN, Infinity, 5]) {
   for (let i = 0; i < 30; i++) r.updateCamera(g, 0.016);
   check(`dt = ${bad}`, r);
 }
-// 3. Title, both orientations.
+/** Screen pixels of a world point on the play plane. */
+function toScreen(r, x, y) {
+  const v = new THREE.Vector3(x, y, 0).project(r.camera);
+  return { x: (v.x + 1) / 2 * r.w, y: (1 - v.y) / 2 * r.h, ndc: v };
+}
+
+// 3. Title, both orientations: the arc fully on screen with a margin, and gone the
+//    moment the title ends.
 for (const [w, h] of [[1280, 720], [390, 844]]) {
   const g = new Game({ title: true }), r = cameraRig(w, h, g);
   const pw = planetWatch();
-  for (let i = 0; i < 120; i++) { g.update(1 / 60); r.updateCamera(g, 1 / 60); pw.step(r, g); }
+  const step = () => { g.update(1 / 60); r.syncTitle(g, 1 / 60); r.updateCamera(g, 1 / 60); pw.step(r, g); };
+  for (let i = 0; i < 120; i++) step();
   if (pw.bad) { console.log(`FAIL title ${w}x${h}: ${pw.bad}`); fails++; }
   // Once the camera has settled, the planet must sit clear of the title's orbit and the moon.
   let hid = 0;
-  for (let i = 0; i < 300; i++) { g.update(1 / 60); r.updateCamera(g, 1 / 60); pw.step(r, g); if (r.planetCovered(g)) hid++; }
+  for (let i = 0; i < 300; i++) { step(); if (r.planetCovered(g)) hid++; }
   if (hid) { console.log(`FAIL title ${w}x${h}: the planet is behind play for ${hid} frames`); fails++; }
-  check(`title ${w}x${h}`, r);
+  r.camera.updateMatrixWorld();
+  const tc = r.titleCorners(g);
+  let margin = Infinity;
+  for (let i = 0; i < tc.length; i += 2) {
+    const s = toScreen(r, tc[i], tc[i + 1]);
+    margin = Math.min(margin, s.x, r.w - s.x, s.y, r.h - s.y);
+  }
+  if (!tc.length || margin < 12) { console.log(`FAIL title ${w}x${h}: the title arc's corners come within ${margin.toFixed(0)} px of the screen edge (need 12)`); fails++; }
+  if (!r.titleText?.visible) { console.log(`FAIL title ${w}x${h}: the title arc is not showing`); fails++; }
+  // Leave the title: the arc must be hidden within 1 s (it is, at once).
+  const g2 = new Game({ intro: true });
+  let gone = null;
+  for (let i = 0; i < 60 && gone === null; i++) { r.syncTitle(g2, 1 / 60); r.updateCamera(g2, 1 / 60); if (r.titleText.visible === false) gone = i / 60; }
+  if (gone === null) { console.log(`FAIL title ${w}x${h}: the title arc is still visible 1 s after the title ended`); fails++; }
+  check(`title ${w}x${h}`, r, `  arc margin ${margin.toFixed(0)} px, hidden after ${gone === null ? '>1' : gone.toFixed(2)} s, arc half-angle ${r.titleText.userData.halfAngle.toFixed(2)}`);
 }
 // 4. The opening with a drag preview, then round 1 (Pebble).
 for (const [w, h] of [[1280, 720], [390, 844]]) {
@@ -142,6 +175,56 @@ for (const [w, h] of [[1280, 720], [390, 844]]) {
   if (worst) { console.log(`FAIL opening ${w}x${h}: ${worst}`); fails++; }
   check(`opening ${w}x${h} (state ${g.state})`, r);
 }
+// 4b. A missed opening throw (too hard, then too soft): from 1 s after the miss until
+//     the next throw, the whole moon and the dummy bot stay in frame.
+for (const [w, h] of [[1280, 720], [390, 844]]) {
+  for (const [how, speed] of [['too hard', 30], ['too soft', 6]]) {
+    const g = new Game({ intro: true }), r = cameraRig(w, h, g);
+    for (let i = 0; i < 60; i++) { g.update(1 / 60); r.updateCamera(g, 1 / 60); }
+    const f = g.frame(g.player);
+    g.throwBall(g.player, -f.tx * 0.95 + f.ux * 0.3, -f.ty * 0.95 + f.uy * 0.3, speed);
+    let t = 0, missT = null, bad = null;
+    while (t < 12 && (missT === null || t < missT + 6)) {
+      g.events.length = 0;
+      g.update(1 / 60); r.updateCamera(g, 1 / 60); t += 1 / 60;
+      if (missT === null && g.intro.misses > 0) missT = t;
+      if (missT !== null && t > missT + 1 && !bad) {
+        r.camera.updateMatrixWorld();
+        const b = g.bodies[0], pts = [];
+        for (let i = 0; i < 24; i++) { const q = (i / 24) * Math.PI * 2; pts.push([b.x + Math.cos(q) * b.r, b.y + Math.sin(q) * b.r, 'moon rim']); }
+        for (const hh of [0, 3.35 * r.kidScale()]) { const p = g.kidPoint(g.bot, hh); pts.push([p.x, p.y, 'dummy bot']); }
+        for (const [x, y, what] of pts) {
+          const { ndc } = toScreen(r, x, y);
+          if (Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) { bad = `${what} out of frame ${(t - missT).toFixed(1)} s after the miss (ndc ${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)}, dist ${r.dist.toFixed(0)})`; break; }
+        }
+      }
+    }
+    if (missT === null) { console.log(`FAIL opening miss ${how} ${w}x${h}: the throw did not miss`); fails++; continue; }
+    if (bad) { console.log(`FAIL opening miss ${how} ${w}x${h}: ${bad}`); fails++; }
+    check(`opening miss ${how} ${w}x${h}`, r, `  dist ${r.dist.toFixed(0)}, kids x${r.kidScale().toFixed(2)}`);
+  }
+}
+
+/** Every ball in flight is on screen or has an edge marker that sits on screen. Null when fine. */
+function ballsShown(r, g) {
+  r.camera.updateMatrixWorld();
+  const marks = r.edgeMarkers(g);
+  for (const b of g.balls) {
+    if (b.title || b.delay > 0) continue;
+    const s = toScreen(r, b.x, b.y);
+    const on = s.x >= 0 && s.x <= r.w && s.y >= 0 && s.y <= r.h;
+    const m = marks.find((mk) => mk.ball === b);
+    if (!on && !m) return `ball ${b.id} off screen at (${s.x.toFixed(0)}, ${s.y.toFixed(0)}) with no edge marker`;
+    if (m && (m.x < 8 || m.x > r.w - 8 || m.y < 8 || m.y > r.h - 8)) return `edge marker off screen at (${m.x.toFixed(0)}, ${m.y.toFixed(0)})`;
+    if (m) {
+      // It points at the ball.
+      const a = Math.atan2(m.y - s.y, s.x - m.x), d = Math.atan2(Math.sin(a - m.ang), Math.cos(a - m.ang));
+      if (Math.abs(d) > 0.05) return `edge marker points ${d.toFixed(2)} rad away from its ball`;
+    }
+  }
+  return null;
+}
+
 // 5. Duels on every moon, both orientations: camera sane and every kid in view.
 for (let li = 0; li < LEVELS.length; li++) {
   for (const [w, h] of [[1280, 720], [390, 844]]) {
@@ -151,13 +234,26 @@ for (let li = 0; li < LEVELS.length; li++) {
     const r = cameraRig(w, h, g);
     const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
     bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
-    let t = 0, worst = null, offscreen = null, maxDist = 0, lastMiss = null;
+    let t = 0, worst = null, offscreen = null, maxDist = 0, lastMiss = null, unshown = null, marked = 0;
+    // Spinner: from 2.5 s (settled) the camera holds its position and roll.
+    const still = L.spin ? { p: null, roll: 0, dp: 0, dr: 0, from: 2.5, to: 22.5 } : null;
     const pw = planetWatch();
     while (t < 40 && g.state !== 'done') {
       for (const b of bots) b.update(1 / 60);
       for (const e of g.events) if (e.type === 'round') bots.forEach((b) => b.reset());
       g.events.length = 0;
       g.update(1 / 60); r.updateCamera(g, 1 / 60); pw.step(r, g); t += 1 / 60;
+      if (still && t >= still.from && t <= still.to) {
+        const p = r.camera.position;
+        if (!still.p) { still.p = p.clone(); still.roll = r.roll; }
+        still.dp = Math.max(still.dp, p.distanceTo(still.p));
+        still.dr = Math.max(still.dr, Math.abs(Math.atan2(Math.sin(r.roll - still.roll), Math.cos(r.roll - still.roll))) * 180 / Math.PI);
+        still.n = (still.n || 0) + 1;
+      }
+      if (w < h && t > 1.5) {
+        unshown = unshown || ballsShown(r, g);
+        marked += r.edgeMarkers(g).length ? 1 : 0;
+      }
       if (Math.abs(t % 0.5) < 1 / 60 && t > 1.5) {
         worst = worst || r.selfTest();
         // The camera eases (and a kid can hop off the summit), so allow a moment:
@@ -171,7 +267,15 @@ for (let li = 0; li < LEVELS.length; li++) {
     if (worst) { console.log(`FAIL ${L.name} ${w}x${h}: ${worst}`); fails++; }
     if (offscreen) { console.log(`FAIL ${L.name} ${w}x${h}: kid out of view: ${offscreen}`); fails++; }
     if (pw.bad) { console.log(`FAIL ${L.name} ${w}x${h}: ${pw.bad}`); fails++; }
-    check(`${L.name} ${w}x${h}`, r, `  max dist ${maxDist.toFixed(0)}, kids x${r.kidScale(maxDist).toFixed(2)} (${(3.35 * r.kidScale(maxDist) * r.pxPerUnit(maxDist)).toFixed(0)} px), planet faded ${pw.seconds.toFixed(1)} s`);
+    if (unshown) { console.log(`FAIL ${L.name} ${w}x${h}: ${unshown}`); fails++; }
+    let extra = '';
+    if (still) {
+      const span = (still.n || 0) / 60;
+      if (span < 19.9 || still.dp >= 0.5 || still.dr >= 1) { console.log(`FAIL ${L.name} ${w}x${h}: camera moved ${still.dp.toFixed(2)} units / rolled ${still.dr.toFixed(2)} deg over ${span.toFixed(1)} s (need < 0.5 / < 1 over 20 s)`); fails++; }
+      extra = `, still: ${still.dp.toFixed(2)} units / ${still.dr.toFixed(2)} deg over ${span.toFixed(0)} s`;
+    }
+    if (w < h) extra += `, edge markers on ${(marked / 60).toFixed(1)} s`;
+    check(`${L.name} ${w}x${h}`, r, `  max dist ${maxDist.toFixed(0)}, kids x${r.kidScale(maxDist).toFixed(2)} (${(3.35 * r.kidScale(maxDist) * r.pxPerUnit(maxDist)).toFixed(0)} px), planet faded ${pw.seconds.toFixed(1)} s${extra}`);
   }
 }
 // 6. Reduced motion: no kick or shake reaches the camera, and with the slower camera

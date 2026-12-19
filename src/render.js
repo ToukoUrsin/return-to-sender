@@ -499,10 +499,50 @@ export class Renderer {
     this.moonGroup = this.bodyGroups[0];
     for (const g of this.bodyGroups) this.scene.add(g);
     this.placeProps(level, bodies);
-    if (this.titleText) this.scene.remove(this.titleText);
-    this.titleText = buildTitle(level.R);
-    this.titleText.visible = false;
-    this.scene.add(this.titleText);
+    // The title arc is built on demand (syncTitle), only while a title is showing.
+    this.dropTitle();
+  }
+
+  dropTitle() {
+    if (!this.titleText) return;
+    this.scene?.remove(this.titleText);
+    this.titleText.children[0].material.map?.dispose();
+    this.titleText = null;
+  }
+
+  /**
+   * The title arc: built for this screen shape (shortened on narrow screens so it fits
+   * beside the moon), fades in on the title, and is hidden the moment the title ends,
+   * so it is never drawn behind a HUD.
+   */
+  syncTitle(game, dt) {
+    if (game.state !== 'title') {
+      if (this.titleText) { this.titleText.visible = false; this.titleText.children[0].material.opacity = 0; }
+      return;
+    }
+    const narrow = this.camera.aspect < 0.85;
+    if (this.titleText && this.titleText.userData.narrow !== narrow) this.dropTitle();
+    if (!this.titleText) {
+      this.titleText = buildTitle(game.R, { maxHalf: narrow ? 0.5 : 0.8 });
+      this.titleText.userData.narrow = narrow;
+      this.scene?.add(this.titleText);
+    }
+    const tm = this.titleText.children[0].material;
+    tm.opacity += (1 - tm.opacity) * (1 - Math.exp(-dt * 4));
+    this.titleText.visible = tm.opacity > 0.01;
+    const b0 = game.bodies[0];
+    this.titleText.position.set(b0.x, b0.y, 0);
+    this.titleText.rotation.z = game.up - Math.PI / 2;
+  }
+
+  /** The title arc's glyph corners in world coordinates, [x, y, ...] (empty without a title). */
+  titleCorners(game) {
+    const T = this.titleText;
+    if (!T) return [];
+    const b0 = game.bodies[0], a = game.up - Math.PI / 2, c = Math.cos(a), s = Math.sin(a);
+    const src = T.userData.corners, out = [];
+    for (let i = 0; i < src.length; i += 2) out.push(b0.x + src[i] * c - src[i + 1] * s, b0.y + src[i] * s + src[i + 1] * c);
+    return out;
   }
 
   buildBody(body, index, level) {
@@ -1121,6 +1161,74 @@ export class Renderer {
     }
   }
 
+  /**
+   * Balls in flight outside the screen, each as an edge marker: a point on the border
+   * (inside the band between the HUD pads) on the line from the middle of the view to
+   * the ball, the angle it points (screen radians, x right, y up) and the thrower's colour.
+   * Pure: reads the camera, writes nothing.
+   */
+  edgeMarkers(game) {
+    const out = [];
+    const w = this.w || 1, h = this.h || 1;
+    const v = (this.tmpE ||= new THREE.Vector3());
+    this.camera.updateMatrixWorld();
+    const inset = 16;
+    const top = Math.max(inset, this.padTop * h + 10), bottom = h - Math.max(inset, this.padBottom * h + 10);
+    const cx = w / 2, cy = (top + bottom) / 2;
+    for (const b of game.balls) {
+      if (b.title || b.delay > 0) continue;
+      v.set(b.x, b.y, 0).project(this.camera);
+      const sx = (v.x + 1) / 2 * w, sy = (1 - v.y) / 2 * h;
+      if (sx >= 0 && sx <= w && sy >= 0 && sy <= h) continue;   // in frame
+      const dx = sx - cx, dy = sy - cy;
+      // Scale the ray from the centre down to the inset rectangle.
+      const kx = dx ? ((dx > 0 ? w - inset : inset) - cx) / dx : Infinity;
+      const ky = dy ? ((dy > 0 ? bottom : top) - cy) / dy : Infinity;
+      const k = Math.min(1, kx, ky);
+      out.push({
+        ball: b, x: cx + dx * k, y: cy + dy * k, ang: Math.atan2(-dy, dx),
+        color: b.ghost ? GHOST_COLOR : this.trailColor(b.owner),
+      });
+    }
+    return out;
+  }
+
+  /** Draws edgeMarkers() as small arrows in the thrower's colour, from a pool. */
+  syncEdgeMarkers(game) {
+    const list = this.edgeMarkers(game);
+    const pool = (this.edgePool ||= []);
+    if (!this.edgeGeo) {
+      const sh = new THREE.Shape();
+      sh.moveTo(0.6, 0); sh.lineTo(-0.45, 0.5); sh.lineTo(-0.2, 0); sh.lineTo(-0.45, -0.5); sh.closePath();
+      this.edgeGeo = new THREE.ShapeGeometry(sh);
+    }
+    while (pool.length < list.length) {
+      const g = new THREE.Group();
+      const edge = new THREE.Mesh(this.edgeGeo, new THREE.MeshBasicMaterial({ color: 0x0a1230, transparent: true, opacity: 0.7, depthTest: false, depthWrite: false }));
+      const fill = new THREE.Mesh(this.edgeGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthTest: false, depthWrite: false }));
+      edge.scale.setScalar(1.35); edge.position.x = -0.05;
+      edge.renderOrder = 22; fill.renderOrder = 23;
+      g.add(edge, fill);
+      g.frustumCulled = false;
+      this.scene.add(g);
+      pool.push(g);
+    }
+    // Screen pixel -> point on the play plane (the camera looks straight down at it).
+    const c = this.camera, px = this.pxPerUnit(c.position.z);
+    const ux = Math.cos(this.roll), uy = Math.sin(this.roll), rx = uy, ry = -ux;
+    pool.forEach((g, i) => {
+      const m = list[i];
+      g.visible = !!m;
+      if (!m) return;
+      const ox = (m.x - this.w / 2) / px, oy = (this.h / 2 - m.y) / px;
+      g.position.set(c.position.x + rx * ox + ux * oy, c.position.y + ry * ox + uy * oy, 0);
+      const dx = rx * Math.cos(m.ang) + ux * Math.sin(m.ang), dy = ry * Math.cos(m.ang) + uy * Math.sin(m.ang);
+      g.rotation.z = Math.atan2(dy, dx);
+      g.scale.setScalar(16 / px);
+      g.children[1].material.color.copy(m.color);
+    });
+  }
+
   syncPuffs(dt) {
     const pos = this.puffs.geometry.attributes.position, col = this.puffs.geometry.attributes.color;
     const P = pos.array, C = col.array;
@@ -1286,10 +1394,14 @@ export class Renderer {
       const b = game.bodies[0], gu = game.up, cu = Math.cos(gu), su = Math.sin(gu);
       add(b.x + cu * (R - 3), b.y + su * (R - 3));
       add(b.x + cu * (R + 12.5), b.y + su * (R + 12.5));
-      // The ends of the title arc.
-      const ha = (this.titleText?.userData.halfAngle ?? 0.6) + 0.08, tr = R + 9.2;
-      add(b.x + Math.cos(gu + ha) * tr, b.y + Math.sin(gu + ha) * tr);
-      add(b.x + Math.cos(gu - ha) * tr, b.y + Math.sin(gu - ha) * tr);
+      // The title arc as drawn: every glyph's corners, outline included.
+      const tc = this.titleCorners(game);
+      if (tc.length) for (let i = 0; i < tc.length; i += 2) add(tc[i], tc[i + 1]);
+      else {
+        const ha = 0.8, tr = R + 9.8;
+        add(b.x + Math.cos(gu + ha) * tr, b.y + Math.sin(gu + ha) * tr);
+        add(b.x + Math.cos(gu - ha) * tr, b.y + Math.sin(gu - ha) * tr);
+      }
       add(b.x - su * (R + 1), b.y + cu * (R + 1));
       add(b.x + su * (R + 1), b.y - cu * (R + 1));
       rate = 2;
@@ -1302,10 +1414,19 @@ export class Renderer {
       const b = game.intro.ball;
       if (b) add(b.x, b.y);
       rate = 3;
+    } else if (L.spin) {
+      // A spinning moon: one still shot of the whole moon, centred on it, at a fixed roll,
+      // so the stars and the frame stand still and only the moon and its kids turn.
+      // Balls flying further out show as edge markers (syncEdgeMarkers).
+      const b = game.bodies[0];
+      const { gap, size } = this.markerSize();
+      const m = b.r + KID_TOP * this.kidScale() + 0.55 + gap + size * 1.25;
+      for (let i = 0; i < 16; i++) { const q = (i / 16) * Math.PI * 2; add(b.x + Math.cos(q) * m, b.y + Math.sin(q) * m); }
     } else {
       const portrait = this.camera.aspect < 0.85;
-      // Close on your kid only while nothing else matters (the opening, landscape).
-      const close = !portrait && game.state === 'intro' && !game.intro.ball;
+      // Close on your kid only before the first throw of the opening (landscape). After
+      // a miss the shot pulls out to the whole moon and the dummy bot.
+      const close = !portrait && game.state === 'intro' && !game.intro.ball && !game.intro.misses;
       // Always: the player, with sky above them.
       add(feet.x - pc * 2.5, feet.y - ps * 2.5);
       add(feet.x + pc * 7.5, feet.y + ps * 7.5);
@@ -1422,21 +1543,14 @@ export class Renderer {
   frame(game, dt, t) {
     // Moons spin (Spinner) by rotating their groups; marks and props ride along.
     if (this.bodyGroups) game.bodies.forEach((b, i) => { this.bodyGroups[i].rotation.z = b.rot || 0; });
-    if (this.titleText) {
-      const show = game.state === 'title';
-      const tm = this.titleText.children[0].material;
-      tm.opacity += ((show ? 1 : 0) - tm.opacity) * (1 - Math.exp(-dt * 4));
-      this.titleText.visible = tm.opacity > 0.01;
-      const b0 = game.bodies[0];
-      this.titleText.position.set(b0.x, b0.y, 0);
-      this.titleText.rotation.z = game.up - Math.PI / 2;
-    }
     dt = Number.isFinite(dt) ? Math.min(0.1, Math.max(0, dt)) : 0;   // never negative or NaN
+    this.syncTitle(game, dt);
     this.updateCamera(game, dt);
     this.placePlanet(game, dt);
     this.syncKids(game, dt, t);
     this.syncMarker(game, t);
     this.syncBalls(game);
+    this.syncEdgeMarkers(game);
     this.syncPuffs(dt);
     this.syncDecor(dt, t);
     if (this.ring) {
