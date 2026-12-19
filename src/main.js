@@ -1,6 +1,12 @@
-// Entry point: wires game, bots, renderer, input, audio and UI together.
-import { Game } from './game.js';
-import { Bot } from './bots.js';
+// Entry point: wires the run, renderer, input, audio and UI together.
+//
+// URL flags (handy for playtests):
+//   ?moon=N    start straight on moon N (1-5), no title
+//   ?skip      skip the title (start the run at once)
+//   ?intro     play the scripted opening even if it has been seen
+//   ?selftest  after 2 s log "[rts] selftest ok" or "[rts] selftest FAIL: ..."
+import { Run } from './run.js';
+import { LEVELS } from './levels.js';
 import { Renderer } from './render.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
@@ -20,14 +26,38 @@ try {
   throw err;
 }
 
-let game, bot;
-function newGame() {
-  game = new Game({ skipIntro: params.has('skip') });
-  bot = new Bot(game, game.bot, game.player);
-  renderer.setLevel(game.level);
-  ui.score(game.score);
+const portrait = () => window.innerWidth / Math.max(1, window.innerHeight) < 0.85;
+let storage = null;
+try { storage = window.localStorage; } catch { /* storage blocked: no memory, still playable */ }
+const run = new Run({
+  storage,
+  upFor: (L) => (L.up ? L.up(portrait()) : Math.PI / 2),
+  forceIntro: params.has('intro'),
+});
+let game = run.game;
+let showBand = false;
+
+function onGame(g) {
+  game = g;
+  renderer.setLevel(g.level, g);
+  renderer.hidePreview();
+  showBand = false;
+  ui.hint('');
+  ui.score(g.score);
+  ui.title(g.state === 'title');
+  ui.hud(g.state !== 'title');
 }
-newGame();
+onGame(game);
+run.events.length = 0;
+
+const moonParam = Number(params.get('moon'));
+if (moonParam >= 1 && moonParam <= LEVELS.length) {
+  run.results = [];
+  run.moonIndex = moonParam - 1;
+  run.startMoon();
+} else if (params.has('skip')) {
+  run.start();
+}
 
 const input = new Input(renderer.canvas, ui);
 input.onFirstGesture = () => sound.start();
@@ -38,6 +68,17 @@ ui.muteBtn.addEventListener('click', (e) => {
   ui.setMuted(sound.muted);
 });
 window.addEventListener('resize', () => renderer.resize());
+
+function startFromTitle() {
+  if (run.state !== 'title') return;
+  sound.start();
+  sound.stamp(false);
+  run.start();
+}
+input.onTap = startFromTitle;
+ui.onStart = startFromTitle;
+ui.onNext = () => { ui.hideCards(); run.next(); };
+ui.onAgain = () => { ui.hideCards(); run.start(); };
 
 // ------------------------------------------------------------------ throwing
 
@@ -52,20 +93,27 @@ function dragToThrow(dx, dy, len) {
 }
 
 const speedToFrac = (v) => (v - game.level.vMin) / (game.level.vMax - game.level.vMin);
-let showBand = false;
 
 input.onRelease = (dx, dy, len) => {
+  if (run.state === 'title') { startFromTitle(); return; }
   const t = dragToThrow(dx, dy, len);
   game.throwBall(game.player, t.dx, t.dy, t.speed);
 };
 
 // ------------------------------------------------------------------ events
 
-const STAMP_LINES = { player: ['SPLAT!', 'BONK!', 'GOTCHA!'], bot: ['OOF!', 'SNOWED!', 'BRRR!'] };
+const STAMP_LINES = { won: ['SPLAT!', 'BONK!', 'GOTCHA!'], lost: ['OOF!', 'SNOWED!', 'BRRR!'] };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 function handle(e) {
   switch (e.type) {
+    case 'game':
+      onGame(e.game);
+      break;
+    case 'card':
+      ui.nameCard(e.level.name, e.index + 1, LEVELS.length);
+      sound.stamp(false);
+      break;
     case 'hint':
       ui.hint(e.text);
       if (e.showBand) showBand = true;
@@ -76,8 +124,8 @@ function handle(e) {
       if (e.kid.isPlayer) renderer.kick(-e.ball.vx, -e.ball.vy, 0.18 + 0.2 * e.power);
       break;
     case 'splat':
-      renderer.splat(e.x, e.y, e.nx, e.ny, e.size);
-      sound.splat(Math.min(1, e.size));
+      renderer.splat(e, game);
+      if (!e.ghost) sound.splat(Math.min(1, e.size));
       break;
     case 'puff':
       renderer.puff(e.x, e.y, e.collide ? 22 : 8, e.collide ? 4 : 1.5);
@@ -102,16 +150,22 @@ function handle(e) {
       ui.score(e.score);
       if (e.reason === 'time') ui.stamp('TIME', 'info', 1400);
       else if (!e.reason) {
-        ui.stamp(e.loser === game.player ? pick(STAMP_LINES.bot) : pick(STAMP_LINES.player), 'big', 1600);
+        ui.stamp(e.won ? pick(STAMP_LINES.won) : pick(STAMP_LINES.lost), 'big', 1600);
         sound.stamp(false);
       }
       break;
     case 'round':
-      bot.reset();
       showBand = false;
       ui.hint('');
       ui.stamp(`ROUND ${e.round}`, 'info', 900);
       ui.score(game.score);
+      break;
+    case 'results':
+      setTimeout(() => ui.results(e.result, e.last, LEVELS.length), 1200);
+      break;
+    case 'finish':
+      ui.finish(e.totals, e.best, e.isBest, LEVELS.length);
+      sound.stamp(true);
       break;
     case 'jump':
       if (e.kid.isPlayer) sound.jump();
@@ -142,7 +196,15 @@ function frame(now) {
   const right = renderer.screenToWorldDir(1, 0);
   const rightIsPlus = right.x * f.tx + right.y * f.ty > 0 ? 1 : -1;
   p.ctrl.move = input.move * rightIsPlus;
-  if (input.takeJump()) p.ctrl.jump = true;
+  if (input.takeJump()) {
+    if (run.state === 'title') startFromTitle();
+    else p.ctrl.jump = true;
+  }
+  if (input.takeEnter()) {
+    if (run.state === 'title') startFromTitle();
+    else if (run.state === 'results' && ui.cardOpen) ui.onNext();
+    else if (run.state === 'finish' && ui.cardOpen) ui.onAgain();
+  }
   p.ctrl.duck = input.duck;
 
   // Aiming preview.
@@ -165,19 +227,18 @@ function frame(now) {
     renderer.aimPoints = null;
   }
 
-  bot.update(dt);
-  game.update(dt);
-  for (const e of game.events) handle(e);
-  game.events.length = 0;
+  run.update(dt);
+  for (const e of run.events) handle(e);
+  run.events.length = 0;
 
   ui.timer(game.roundT, game.state === 'play' || game.state === 'roundEnd');
 
-  // Whistle: nearest flying ball to the player's head (not one just thrown).
+  // Whistle: nearest flying ball to the player's head (not one just thrown, not demos).
   if (sound.ctx) {
     const h = game.headPos(p);
     let best = null, bd = Infinity;
     for (const b of game.balls) {
-      if (b.owner === p && !b.cleared) continue;
+      if ((b.owner === p && !b.cleared) || b.ghost) continue;
       const d = Math.hypot(b.x - h.x, b.y - h.y);
       if (d < bd) { bd = d; best = b; }
     }
@@ -197,17 +258,17 @@ function frame(now) {
 
 renderer.frame(game, 0, 0);
 ui.ready();
-console.info(`[rts] ready: level=${game.level.name} GM=${game.level.gm.toFixed(1)} vCirc=${game.level.vCirc.toFixed(2)} state=${game.state}`);
-window.__rts = { get game() { return game; }, renderer, sound, ui, selftest: null };
+console.info(`[rts] ready: state=${run.state} moon=${game.level.name} best=${run.best ? `${run.best.moons}/${LEVELS.length}` : 'none'}`);
+window.__rts = { get game() { return game; }, run, renderer, sound, ui, selftest: null };
 
-// ?selftest: after 2 s, check the camera is finite and the moon is in view.
+// ?selftest: after 2 s, check the camera is finite and the moons are in view.
 if (params.has('selftest')) {
   setTimeout(() => {
     let err;
     try { err = renderer.selfTest(); } catch (e) { err = `exception: ${e.message}`; }
     window.__rts.selftest = err ? `FAIL: ${err}` : 'ok';
     if (err) console.error(`[rts] selftest FAIL: ${err}`);
-    else console.info('[rts] selftest ok');
+    else console.info(`[rts] selftest ok (${run.state}, ${game.level.name})`);
   }, 2000);
 }
 requestAnimationFrame(frame);

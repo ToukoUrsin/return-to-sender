@@ -123,3 +123,66 @@ body.touch #touch { display: block; }
 #btn-jump { right: max(16px, env(safe-area-inset-right)); width: 76px !important; height: 76px !important; }
 body.touch #meter { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 92px); }
 body.touch #hint { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 120px); }
+
+/* HUD hidden on the title. */
+#hud.hidden #score, #hud.hidden #timer { opacity: 0 !important; }
+body.on-title #touch { display: none !important; }
+
+/* Title: quiet, one line and one button, under the title arc in the scene. */
+#title-ui {
+  position: fixed; left: 0; right: 0; bottom: max(28px, env(safe-area-inset-bottom)); z-index: 8;
+  display: grid; justify-items: center; gap: 14px; padding: 0 20px; text-align: center;
+  opacity: 0; pointer-events: none; transition: opacity .6s ease;
+}
+#title-ui.show { opacity: 1; pointer-events: auto; }
+#title-ui .newton {
+  margin: 0; max-width: 34em; font-size: clamp(13px, 2.2vmin, 17px); line-height: 1.4; opacity: .72;
+  font-style: italic; text-shadow: 0 2px 8px #000a;
+}
+.go {
+  font-weight: 800; letter-spacing: .08em; font-size: clamp(15px, 2.6vmin, 20px); padding: .7em 1.6em;
+  border-radius: 999px; background: #f6faff; color: #0b1433; box-shadow: 0 4px 20px #0008, 0 0 0 3px #ffffff30;
+  transition: transform .1s ease, box-shadow .2s;
+}
+.go:hover, .go:focus-visible { transform: scale(1.04); box-shadow: 0 4px 24px #0009, 0 0 0 4px var(--ice); outline: none; }
+#title-ui .go { animation: breathe 2.6s ease-in-out infinite; }
+@keyframes breathe { 50% { transform: scale(1.05); } }
+
+/* Moon name card: number and name, slammed in like a stamp. */
+#namecard {
+  position: absolute; left: 50%; top: 24%; transform: translate(-50%, -50%) rotate(-4deg) scale(1.8);
+  text-align: center; opacity: 0; pointer-events: none; color: var(--ink);
+}
+#namecard .nc-num { font-weight: 800; letter-spacing: .35em; font-size: clamp(12px, 2.2vmin, 18px); opacity: .7; }
+#namecard .nc-name {
+  font-weight: 900; letter-spacing: .06em; font-size: clamp(30px, 8vmin, 84px); line-height: 1.05; white-space: nowrap;
+  text-transform: uppercase; text-shadow: 0 3px 18px #000c, 0 0 2px #000;
+}
+#namecard.show { animation: ncIn .32s cubic-bezier(.3, 1.6, .5, 1) forwards; }
+#namecard.show.out { animation: ncOut .5s ease forwards; }
+@keyframes ncIn { to { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg) scale(1); } }
+@keyframes ncOut { from { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg) scale(1); } to { opacity: 0; transform: translate(-50%, -60%) rotate(-4deg) scale(.95); } }
+
+/* Results and finish cards: a postcard. */
+#card {
+  position: fixed; left: 50%; top: 50%; z-index: 12; width: min(88vw, 380px);
+  transform: translate(-50%, -46%) rotate(-1.5deg) scale(.96); opacity: 0; pointer-events: none;
+  padding: 22px 22px 20px; border-radius: 14px; text-align: center; color: #1b2340;
+  background: #fbf7ef; box-shadow: 0 18px 60px #000a, inset 0 0 0 6px #fbf7ef, inset 0 0 0 8px #d7263d33;
+  transition: opacity .35s ease, transform .35s cubic-bezier(.3, 1.4, .5, 1);
+}
+#card.show { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) rotate(-1.5deg) scale(1); }
+#card .card-num { font-weight: 800; letter-spacing: .3em; font-size: 12px; opacity: .55; }
+#card .card-title { font-weight: 900; font-size: clamp(22px, 4.4vmin, 30px); margin: 4px 0 10px; text-transform: uppercase; letter-spacing: .04em; }
+#card .card-stamp {
+  display: inline-block; font-weight: 900; letter-spacing: .1em; font-size: clamp(20px, 4vmin, 26px);
+  padding: .2em .6em; border: 3px solid currentColor; border-radius: 6px; transform: rotate(-6deg); margin: 2px 0 12px;
+}
+#card .card-stamp.won { color: #1c8a55; }
+#card .card-stamp.lost { color: #d7263d; }
+#card table.stats { width: 100%; border-collapse: collapse; margin: 0 0 14px; font-size: 16px; }
+#card table.stats td { padding: 6px 4px; border-bottom: 1px dashed #1b234022; }
+#card table.stats td:first-child { text-align: left; opacity: .75; }
+#card table.stats td:last-child { text-align: right; font-weight: 900; font-size: 20px; font-variant-numeric: tabular-nums; }
+#card .best { font-weight: 800; color: #d7263d; min-height: 1.2em; margin-bottom: 12px; }
+#card .go { background: #0b1433; color: #f6faff; }

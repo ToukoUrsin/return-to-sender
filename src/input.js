@@ -15,6 +15,8 @@ export class Input {
     this.jumpQueued = false;
     this.drag = null;         // { id, x0, y0, x, y }
     this.onRelease = null;    // (dx, dy, len) in CSS pixels, drag vector (end - start)
+    this.onTap = null;        // a short press without a drag (starts the game on the title)
+    this.enterQueued = false;
     this.onFirstGesture = null;
 
     const first = () => {
@@ -27,6 +29,7 @@ export class Input {
       const k = e.key.toLowerCase();
       this.keys.add(k);
       if (k === 'w' || k === ' ' || k === 'arrowup') { this.jumpQueued = true; e.preventDefault(); }
+      if (k === 'enter') this.enterQueued = true;
       if (k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
@@ -50,6 +53,7 @@ export class Input {
       this.drag = null;
       const dx = d.x - d.x0, dy = d.y - d.y0, len = Math.hypot(dx, dy);
       if (!cancel && len >= DEAD_ZONE && this.onRelease) this.onRelease(dx, dy, len);
+      else if (!cancel && len < DEAD_ZONE && this.onTap) this.onTap();
     };
     canvas.addEventListener('pointerup', (e) => end(e, false));
     canvas.addEventListener('pointercancel', (e) => end(e, true));
@@ -80,6 +84,8 @@ export class Input {
   get duck() { return this.keys.has('s') || this.keys.has('arrowdown') || this.touchDuck; }
 
   takeJump() { const j = this.jumpQueued; this.jumpQueued = false; return j; }
+
+  takeEnter() { const j = this.enterQueued; this.enterQueued = false; return j; }
 
   /** Current drag as { dx, dy, len } (end - start), or null. */
   get dragVector() {
