@@ -15,6 +15,7 @@ import { Banter, CREW, crewOfLevel } from './crew.js';
 import { tuneFor } from './music.js';
 import { PerfMeter, perfLine } from './perf.js';
 import { MotionSetting } from './motion.js';
+import { KeyAim, AIM_KEYS, aimToWorld } from './aim.js';
 
 const params = new URLSearchParams(location.search);
 const ui = new UI();
@@ -127,6 +128,16 @@ function dragToThrow(dx, dy, len) {
   return { dx: w.x / l, dy: w.y / l, speed: L.vMin + frac * (L.vMax - L.vMin), frac };
 }
 
+/** A keyboard aim as a throw (same shape as dragToThrow). */
+function keyAimToThrow(aim, f, rightIsPlus) {
+  const w = aimToWorld(aim.deg, f, rightIsPlus);
+  const L = game.level;
+  return { dx: w.x, dy: w.y, speed: L.vMin + aim.power * (L.vMax - L.vMin), frac: aim.power };
+}
+
+const keyAim = new KeyAim();
+const touchUI = document.body.classList.contains('touch');
+
 const speedToFrac = (v) => (v - game.level.vMin) / (game.level.vMax - game.level.vMin);
 
 input.onRelease = (dx, dy, len) => {
@@ -160,7 +171,8 @@ function handle(e) {
       sound.stamp(false);
       break;
     case 'hint':
-      ui.hint(e.text);
+      // Keyboard players get their way of throwing named in the opening's first hint.
+      ui.hint(!touchUI && /^Drag back/.test(e.text) ? `${e.text} (or hold F)` : e.text);
       if (e.showBand) showBand = true;
       break;
     case 'throw':
@@ -262,10 +274,32 @@ function frame(now) {
   }
   p.ctrl.duck = input.duck;
 
-  // Aiming preview.
+  // Keyboard aiming (hold F or J): arrows aim instead of walking; release throws.
+  const canAim = !p.ko && (game.state === 'intro' || game.state === 'play') && !p.locked && game.canThrow(p);
+  const aimHeld = input.held(...AIM_KEYS);
+  if (aimHeld && !keyAim.active && canAim && !input.drag) keyAim.start(p.facing * rightIsPlus > 0);
+  let keyThrow = null;
+  if (keyAim.active) {
+    if (input.takeEscape() || !canAim || input.drag) keyAim.cancel();
+    else if (!aimHeld) {
+      const a = keyAim.release();
+      const t = keyAimToThrow(a, f, rightIsPlus);
+      game.throwBall(p, t.dx, t.dy, t.speed);
+    } else {
+      keyAim.update(dt, {
+        left: input.held('a', 'arrowleft'), right: input.held('d', 'arrowright'),
+        up: input.held('w', 'arrowup'), down: input.held('s', 'arrowdown'), fine: input.held('shift'),
+      });
+      keyThrow = keyAimToThrow(keyAim, f, rightIsPlus);
+    }
+  } else input.takeEscape();
+  input.aiming = keyAim.active;
+  if (keyAim.active) { p.ctrl.move = 0; p.ctrl.duck = false; }
+
+  // Aiming preview (a drag, or the keyboard aim).
   const drag = input.dragVector;
-  if (drag && !p.ko && (game.state === 'intro' || game.state === 'play') && !p.locked) {
-    const t = dragToThrow(drag.dx, drag.dy, drag.len);
+  if ((drag || keyThrow) && !p.ko && (game.state === 'intro' || game.state === 'play') && !p.locked) {
+    const t = keyThrow || dragToThrow(drag.dx, drag.dy, drag.len);
     const pv = game.preview(p, t.dx, t.dy, t.speed);
     renderer.setPreview(pv.points, pv.outcome, { fadeTail: game.state !== 'intro', dir: { x: t.dx, y: t.dy }, power: t.frac });
     const band = (game.state === 'intro' && showBand && pv.band) ? pv.band.map(speedToFrac) : null;

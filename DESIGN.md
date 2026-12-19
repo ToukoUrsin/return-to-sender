@@ -253,6 +253,16 @@ shot without text. Ghosts are harmless and leave long gold trails.
 ## Controls
 
 - Mouse: drag anywhere to throw. A/D or ←/→ walk, W/Space/↑ jump, S/↓ duck.
+- **Keyboard only** (`src/aim.js`): hold F or J to aim, with the same preview,
+  power meter and opening training wheels as a drag. While aiming, ←/→ swing
+  the aim over the kid (flat right → straight up → flat left, 75°/s), ↑/↓
+  set the power (55%/s), Shift slows both for fine work; let go to throw,
+  Esc cancels. The aim is remembered between throws, so a good one can be
+  repeated and nudged. The first aim is flat at 60% power: on Pebble that
+  orbits, so "hold F, let go" lands the opening's joke. The title lists the
+  keys (not on touch screens), and the opening's first hint adds "(or hold F)".
+  `tools/aim-check.mjs` gets through the opening with keys only and checks the
+  keyboard reaches every throw a drag can.
 - Touch: drag anywhere to throw; on-screen ◀ ▶ bottom-left, jump bottom-right.
   Multi-touch: walk with one thumb while aiming with the other.
 - **Reduced motion** (the wave button left of mute; follows the system's

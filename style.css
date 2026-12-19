@@ -247,3 +247,7 @@ body.reduced-motion #bubble.show { animation: calmInBubble .25s ease forwards; }
 @keyframes calmIn { from { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(1); } to { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(1); } }
 @keyframes calmInCard { from { opacity: 0; transform: translate(-50%, -50%) rotate(-4deg) scale(1); } to { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg) scale(1); } }
 @keyframes calmInBubble { from { opacity: 0; transform: translate(-50%, calc(-100% - 12px)) scale(1); } to { opacity: 1; transform: translate(-50%, calc(-100% - 12px)) scale(1); } }
+
+/* Keyboard controls on the title: quiet, and only where there's a keyboard. */
+#title-ui .keys { margin: .2em 0 0; font-size: clamp(11px, 1.6vmin, 14px); opacity: .55; letter-spacing: .02em; }
+body.touch #title-ui .keys { display: none; }
