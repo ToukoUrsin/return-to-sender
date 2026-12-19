@@ -179,6 +179,55 @@ export class Sound {
     });
   }
 
+  /** One plucked/bell note into the effects bus (and a little echo). */
+  note(f, t, { type = 'triangle', peak = 0.2, dec = 0.5, glide = 0, echo = true } = {}) {
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f, t);
+    if (glide) o.frequency.exponentialRampToValueAtTime(f * glide, t + dec);
+    this.env(g, t, 0.008, peak, dec);
+    o.connect(g).connect(this.sfx);
+    if (echo) g.connect(this.echo);
+    o.start(t);
+    o.stop(t + dec + 0.1);
+  }
+
+  /**
+   * A short sting per trick shot, on top of the stamp's thud:
+   * Around the World: a quick run up the scale that lands on a bright chord.
+   * Moon Bank: a ping-pong between two pitches, like a ball off a wall.
+   * Return to Sender (in a round): a sad slide down.
+   * Double Return: the slide down, twice, the second one lower.
+   */
+  sting(name) {
+    if (!this.ctx) return;
+    const t = this.t + 0.02;
+    this.land();
+    switch (name) {
+      case 'AROUND THE WORLD': {
+        [523.25, 587.33, 659.25, 783.99, 880, 1046.5].forEach((f, i) => this.note(f, t + i * 0.045, { peak: 0.16, dec: 0.25 }));
+        [783.99, 1046.5, 1318.5].forEach((f) => this.note(f, t + 0.3, { type: 'sine', peak: 0.17, dec: 1.1 }));
+        break;
+      }
+      case 'MOON BANK': {
+        [880, 1318.5, 880, 1318.5, 1760].forEach((f, i) => this.note(f, t + i * 0.09, { type: 'square', peak: 0.06 + i * 0.012, dec: 0.16, echo: i === 4 }));
+        this.note(659.25, t + 0.45, { type: 'sine', peak: 0.2, dec: 0.9 });
+        break;
+      }
+      case 'RETURN TO SENDER':
+        this.note(392, t, { type: 'sawtooth', peak: 0.09, dec: 0.55, glide: 0.5 });
+        this.note(196, t + 0.05, { type: 'triangle', peak: 0.16, dec: 0.6, glide: 0.5 });
+        break;
+      case 'DOUBLE RETURN':
+        this.note(440, t, { type: 'sawtooth', peak: 0.09, dec: 0.4, glide: 0.6 });
+        this.note(330, t + 0.42, { type: 'sawtooth', peak: 0.1, dec: 0.7, glide: 0.45 });
+        this.note(165, t + 0.45, { type: 'triangle', peak: 0.18, dec: 0.7, glide: 0.5 });
+        break;
+      default:
+        this.stamp(true);
+    }
+  }
+
   // ------------------------------------------------------------ whistle with Doppler
 
   buildWhistle() {

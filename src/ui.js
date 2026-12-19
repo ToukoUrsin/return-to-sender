@@ -3,6 +3,28 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** Trick shots: stamp colour class and the line under the stamp. */
+export const TRICKS = {
+  'AROUND THE WORLD': { cls: 't-atw', sub: (i) => (i.laps >= 1.85 ? `${Math.floor(i.laps + 0.15)} LAPS` : 'ONE FULL LAP') },
+  'MOON BANK': { cls: 't-bank', sub: 'OFF THE OTHER MOON' },
+  'RETURN TO SENDER': { cls: 't-rts', sub: (i) => (i.isPlayer ? 'YOUR OWN BALL' : 'THEIR OWN BALL') },
+  'DOUBLE RETURN': { cls: 't-double', sub: 'TWICE AROUND. TWICE.' },
+};
+
+/**
+ * Trick rows for a results or finish card: [label, value, stamp class]. Around the
+ * World always; the rest only when they happened (Moon Bank also on two-moon duels).
+ */
+export function trickRows(s, multiBody = false) {
+  const rows = [['Around the World', s.atw || 0, 't-atw']];
+  if (s.bank || multiBody) rows.push(['Moon Bank', s.bank || 0, 't-bank']);
+  if (s.botReturns) rows.push(['Bots returned to sender', s.botReturns, 't-rts']);
+  if (s.doubleReturns) rows.push(['Double Returns taken', s.doubleReturns, 't-double']);
+  return rows;
+}
+
+const statRow = ([k, v, cls]) => `<tr${cls ? ` class="trick-row ${cls}"` : ''}><td>${cls ? '<span class="mini-stamp"></span>' : ''}${k}</td><td>${v}</td></tr>`;
+
 export class UI {
   constructor() {
     this.hintEl = $('hint');
@@ -23,6 +45,7 @@ export class UI {
     this.cardEl = $('card');
     this.hudEl = $('hud');
     this.stampTimer = 0;
+    this.stampPri = 0; this.stampUntil = 0; this.stampQueued = 0;
     this.cardTimer = 0;
     this.cardOpen = false;
     this.onStart = null;
@@ -47,8 +70,21 @@ export class UI {
     this.hintEl.classList.add('show');
   }
 
-  /** A postal-stamp style slam. kind: 'big' | 'small' | 'info'. */
-  stamp(text, kind = 'big', ms = 2200, sub = '') {
+  /**
+   * A postal-stamp style slam. kind: 'big' | 'small' | 'info' (plus extra classes).
+   * One stamp at a time: a stamp with a lower priority than the one showing waits
+   * until it has gone (only the latest waits), so a trick is never cut off by
+   * "ROUND 2".
+   */
+  stamp(text, kind = 'big', ms = 2200, sub = '', priority = 0) {
+    const now = performance.now();
+    if (priority < this.stampPri && now < this.stampUntil) {
+      clearTimeout(this.stampQueued);
+      this.stampQueued = setTimeout(() => this.stamp(text, kind, ms, sub, priority), this.stampUntil - now);
+      return;
+    }
+    this.stampPri = priority;
+    this.stampUntil = now + ms;
     const el = this.stampEl;
     el.className = '';
     el.innerHTML = '';
@@ -67,6 +103,14 @@ export class UI {
     el.className = `show ${kind}`;
     clearTimeout(this.stampTimer);
     this.stampTimer = setTimeout(() => el.classList.add('out'), ms);
+  }
+
+  /** A trick shot's stamp, in its own colour, with a short line under it. */
+  trick(name, info = {}) {
+    const t = TRICKS[name];
+    if (!t) return;
+    const sub = typeof t.sub === 'function' ? t.sub(info) : t.sub;
+    this.stamp(name, `big trick ${t.cls}`, 1900, sub, 2);
   }
 
   score(s) {
@@ -140,15 +184,14 @@ export class UI {
     const s = r.stats;
     const rows = [
       ['Hits', s.hits],
-      ['Around the World', s.atw],
-      ...(s.bank ? [['Moon Bank', s.bank]] : []),
+      ...trickRows(s, r.multiBody),
       ['Own returns taken', s.ownReturns],
     ];
     this.openCard(`
       <div class="card-num">${r.index + 1} / ${total}</div>
       <div class="card-title">${esc(r.name)}</div>
       <div class="card-stamp ${r.won ? 'won' : 'lost'}">${r.won ? 'WON' : 'LOST'} ${r.score.player}:${r.score.bot}</div>
-      <table class="stats">${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>`,
+      <table class="stats">${rows.map(statRow).join('')}</table>`,
     last ? 'Finish' : 'Next moon', () => this.onNext?.());
   }
 
@@ -156,12 +199,7 @@ export class UI {
     this.openCard(`
       <div class="card-title">Run complete</div>
       <div class="card-stamp ${t.moons >= 3 ? 'won' : 'lost'}">${t.moons} / ${total} MOONS</div>
-      <table class="stats">
-        <tr><td>Hits</td><td>${t.hits}</td></tr>
-        <tr><td>Around the World</td><td>${t.atw}</td></tr>
-        ${t.bank ? `<tr><td>Moon Bank</td><td>${t.bank}</td></tr>` : ''}
-        <tr><td>Own returns taken</td><td>${t.ownReturns}</td></tr>
-      </table>
+      <table class="stats">${[['Hits', t.hits], ...trickRows(t, true), ['Own returns taken', t.ownReturns]].map(statRow).join('')}</table>
       <div class="best">${isBest ? 'New best!' : best ? `Best: ${best.moons} / ${total} moons, ${best.hits} hits` : ''}</div>`,
     'Play again', () => this.onAgain?.());
   }

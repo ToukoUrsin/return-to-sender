@@ -186,3 +186,18 @@ body.on-title #touch { display: none !important; }
 #card table.stats td:last-child { text-align: right; font-weight: 900; font-size: 20px; font-variant-numeric: tabular-nums; }
 #card .best { font-weight: 800; color: #d7263d; min-height: 1.2em; margin-bottom: 12px; }
 #card .go { background: #0b1433; color: #f6faff; }
+
+/* Trick-shot stamps: each in its own ink. */
+#stamp.t-atw { color: #2f9ee8; }
+#stamp.t-bank { color: #e3a21a; }
+#stamp.t-rts { color: var(--stamp); }
+#stamp.t-double { color: #b03ad6; }
+#stamp.trick .stamp-sub { text-shadow: 0 1px 6px #000c; }
+#card .mini-stamp {
+  display: inline-block; vertical-align: -.1em; margin-right: .55em; width: .9em; height: .9em; border: .14em solid currentColor; border-radius: .18em;
+  outline: .06em solid currentColor; outline-offset: .1em; transform: rotate(-8deg); flex: none;
+}
+#card tr.t-atw .mini-stamp { color: #2f9ee8; }
+#card tr.t-bank .mini-stamp { color: #e3a21a; }
+#card tr.t-rts .mini-stamp { color: #d7263d; }
+#card tr.t-double .mini-stamp { color: #b03ad6; }

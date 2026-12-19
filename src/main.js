@@ -137,20 +137,21 @@ function handle(e) {
       renderer.kick(e.ball.vx, e.ball.vy, e.kid.isPlayer ? 0.5 : 0.3);
       renderer.shake = e.kid.isPlayer ? 0.5 : 0.25;
       sound.bonk();
+      // Trick shots get their own stamp and sting (the opening's bonk has its own show).
       if (e.trick && game.state !== 'joke') {
-        ui.stamp(e.trick, game.state === 'roundEnd' ? 'big' : 'small', 2000);
-        sound.stamp(true);
+        ui.trick(e.trick, { laps: e.laps, isPlayer: e.kid.isPlayer });
+        sound.sting(e.trick);
       }
       break;
     case 'returnToSender':
       renderer.showRing(e.path);
-      setTimeout(() => { ui.stamp('RETURN TO SENDER', 'big', 2400); sound.stamp(true); }, 350);
+      setTimeout(() => { ui.stamp('RETURN TO SENDER', 'big', 2400, '', 2); sound.stamp(true); }, 350);
       break;
     case 'roundEnd':
       ui.score(e.score);
       if (e.reason === 'time') ui.stamp('TIME', 'info', 1400);
       else if (!e.reason) {
-        ui.stamp(e.won ? pick(STAMP_LINES.won) : pick(STAMP_LINES.lost), 'big', 1600);
+        ui.stamp(e.won ? pick(STAMP_LINES.won) : pick(STAMP_LINES.lost), 'big', 1600, '', 1);
         sound.stamp(false);
       }
       break;
