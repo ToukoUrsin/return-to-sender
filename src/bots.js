@@ -25,7 +25,12 @@ export class Bot {
 
   reset() {
     this.aimJob = null;
-    this.throwT = 1.2 + Math.random();
+    // A breather at round start: the bot waits ~2 s after "go" before its first throw,
+    // and its opening throws are slow high lobs you can see coming.
+    this.throwT = 2.0 + Math.random() * 0.6;
+    this.throws = 0;
+    this.lobs = Math.max(0, 3 - this.game.round);
+    this.kid.windup = 0;
     this.decided.clear();
     this.duckT = 0;
     this.walkT = 0;
@@ -34,7 +39,7 @@ export class Bot {
   update(dt) {
     const g = this.game, k = this.kid, c = k.ctrl;
     c.move = 0; c.duck = false;
-    if (g.state !== 'play' || k.ko) return;
+    if (g.state !== 'play' || k.ko) { k.windup = 0; return; }
     const diff = g.difficulty;
 
     // --- Dodge.
@@ -53,7 +58,7 @@ export class Bot {
     }
     if (act === 'jump' && k.alt <= 0) c.jump = true;
     if (act === 'duck') c.duck = true;
-    if (act || c.move) return;
+    if (act || c.move) { k.windup = 0; return; }
 
     // --- Wander.
     this.walkT -= dt;
@@ -63,17 +68,21 @@ export class Bot {
     }
     this.throwT -= dt;
     if (this.throwT > 0.5) c.move = this.walkDir;
+    // Visible wind-up during the last half second (read by the renderer).
+    k.windup = this.throwT < 0.5 ? Math.min(1, (0.5 - this.throwT) / 0.4) : 0;
 
     // --- Throw (stand still for a beat first). Aiming runs a few ms per frame.
     if (this.throwT <= 0 && k.alt <= 0 && Math.abs(k.vTheta) < 0.05 && g.canThrow(k)) {
-      if (!this.aimJob) this.aimJob = this.aim(diff);
+      if (!this.aimJob) this.aimJob = this.aim(diff, this.throws < this.lobs);
       const until = performance.now() + 2.5;
       let r;
       do r = this.aimJob.next(); while (!r.done && performance.now() < until);
       if (r.done) {
         this.aimJob = null;
         if (r.value) g.throwBall(k, r.value.dx, r.value.dy, r.value.speed);
-        this.throwT = 2.9 - 1.4 * diff + Math.random() * 0.9;
+        this.throws++;
+        k.windup = 0;
+        this.throwT = 3.0 - 1.5 * diff + Math.random() * 0.9;
       }
     }
   }
@@ -121,7 +130,7 @@ export class Bot {
    * Simulate candidate throws; pick the one that best meets the target's predicted head.
    * A generator: yields after every candidate so the work can be spread over frames.
    */
-  *aim(diff) {
+  *aim(diff, lob = false) {
     const g = this.game, k = this.kid, tgt = this.target;
     if (tgt.ko) return null;
     const rel = g.release(k);
@@ -129,11 +138,11 @@ export class Bot {
     const own = g.headPos(k);
     const L = g.level;
     // Sometimes go for a long flight (Around the World); those can come back on us.
-    const showOff = Math.random() < 0.3;
+    const showOff = !lob && Math.random() < 0.3;
     const maxT = showOff ? 6.5 : AIM_T;
     let best = null;
     for (const side of [-1, 1]) {
-      for (let deg = -4; deg <= 76; deg += showOff ? 3 : 7) {
+      for (let deg = lob ? 45 : -4; deg <= 76; deg += showOff ? 3 : lob ? 4 : 7) {
         if (showOff && deg > 14) break;
         const a = (deg * Math.PI) / 180;
         const dx = f.tx * side * Math.cos(a) + f.ux * Math.sin(a);

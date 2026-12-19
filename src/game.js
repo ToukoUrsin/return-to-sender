@@ -73,7 +73,7 @@ export class Game {
     if (this.skipIntro) this.startRound(); else this.startIntro();
   }
 
-  get difficulty() { return Math.min(1, 0.25 + 0.15 * (this.round - 1)); }
+  get difficulty() { return Math.min(1, 0.1 + 0.18 * (this.round - 1)); }
 
   emit(type, data = {}) { this.events.push({ type, ...data }); }
 
