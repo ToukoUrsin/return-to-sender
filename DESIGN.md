@@ -333,7 +333,7 @@ shot without text. Ghosts are harmless and leave long gold trails.
 ## Run, cards and saving
 
 - Title: the kid idles on Pebble under RETURN TO SENDER set in an arc in the
-  sky, a gold ball circling. One quiet line: "Newton, 1728: …". Tap, click,
+  sky, a gold ball circling. One quiet line: "Newton's cannonball (A Treatise of the System of the World, 1728): …" (the figure was published in 1728; Newton died in 1727). Tap, click,
   Space or Enter starts.
 - A run is the five moons in order, with **three mittens** (lives). After each
   duel a results card shows WON/LOST, the mittens left, hits, the ring and

@@ -76,6 +76,7 @@ export class UI {
     this.cardEl = $('card');
     this.hudEl = $('hud');
     this.stampTimer = 0;
+    this.hintW = 0;
     this.stampPri = 0; this.stampUntil = 0; this.stampQueued = 0;
     this.cardTimer = 0;
     this.cardOpen = false;
@@ -93,11 +94,12 @@ export class UI {
     setTimeout(() => this.splash.remove(), 900);
   }
 
+  /** The hint line; hintW is its width in px while it shows (0 when hidden), for the name tags. */
   hint(text) {
-    if (!text) { this.hintEl.classList.remove('show'); return; }
+    if (!text) { this.hintEl.classList.remove('show'); this.hintW = 0; return; }
     this.hintEl.textContent = text;
     this.hintEl.classList.remove('show');
-    void this.hintEl.offsetWidth;
+    this.hintW = this.hintEl.offsetWidth;
     this.hintEl.classList.add('show');
   }
 

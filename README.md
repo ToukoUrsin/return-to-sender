@@ -94,6 +94,7 @@ node tools/perf-check.mjs    # frame budget: CPU, draw calls, allocations, every
 node tools/static-check.mjs  # imports, three.js names, builds the models
 node tools/camera-check.mjs  # camera never NaN, every kid in view, all moons, both orientations
 node tools/film-check.mjs    # film mode: frame counts, marks within 2 frames, framing, WAV lengths
+node tools/ui-check.mjs      # title UI gone within 0.3 s of start, outlined round banners, Newton line
 ```
 
 ## Layout

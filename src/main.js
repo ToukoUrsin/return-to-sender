@@ -112,6 +112,7 @@ function startFromTitle() {
   if (run.state !== 'title') return;
   sound.start();
   sound.stamp(false);
+  ui.title(false);            // the title UI goes now, not on the next frame
   run.start();
 }
 ui.onStart = startFromTitle;
@@ -370,6 +371,7 @@ function frame(now) {
     }
   }
 
+  renderer.hintW = ui.hintW;      // name tags keep off the hint line
   renderer.frame(game, dt, clock);
   banter.update(dt);
   if (ui.bubbleOn && bubbleKid && game.kids.includes(bubbleKid)) {

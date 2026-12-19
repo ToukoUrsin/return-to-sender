@@ -19,6 +19,7 @@ export const KID = {
   duckY: 0.75, duckR: 0.8,      // single circle while ducking: clears head-height orbits
   walk: 6.5,                    // surface speed (units/s)
   fallMul: 1.7,                 // extra gravity on the way down: snappy, not floaty
+  hop: 0.5,                     // a nervous hop (ctrl.hop) takes off at this share of a jump: ~1/4 the height
   throwCd: 0.35,
 };
 
@@ -72,7 +73,7 @@ function makeKid(opts) {
     cooldown: 0,
     throwAnim: 0,
     windup: 0,
-    ctrl: { move: 0, jump: false, duck: false },
+    ctrl: { move: 0, jump: false, hop: false, duck: false },   // hop: with jump, a short low one
     locked: false,              // scripted: ignore controls
     ghost: false,               // scripted: balls pass through
   };
@@ -246,7 +247,7 @@ export class Game {
   resetKids(jitter = 0) {
     for (const k of this.kids) {
       k.alt = 0; k.vAlt = 0; k.vTheta = 0; k.duck = false; k.ko = false; k.koT = 0; k.windup = 0;
-      k.cooldown = 0; k.locked = false; k.ghost = false; k.ctrl.move = 0; k.ctrl.jump = false;
+      k.cooldown = 0; k.locked = false; k.ghost = false; k.ctrl.move = 0; k.ctrl.jump = false; k.ctrl.hop = false;
       const a = typeof k.spawn.a === 'function' ? k.spawn.a(this.up) : k.spawn.a;
       const j = k.isPlayer ? 0 : (Math.random() * 2 - 1) * jitter;
       k.theta = a + j - this.bodyOf(k).rot;
@@ -578,10 +579,13 @@ export class Game {
       k.vTheta += Math.max(-accel * dt, Math.min(accel * dt, target - k.vTheta));
       if (c.move) k.facing = c.move > 0 ? 1 : -1;
       if (c.jump && grounded && !k.duck) {
-        k.vAlt = this.level.jumpV;
-        this.emit('jump', { kid: k });
+        // As high on every body (level.jumpV is the first moon's; a lighter second moon
+        // would send a kid floating halfway to the other one).
+        const jumpV = this.level.jumpV * Math.sqrt((b.gm / (b.r * b.r)) / this.level.g);
+        k.vAlt = jumpV * (c.hop ? KID.hop : 1);
+        this.emit('jump', { kid: k, hop: !!c.hop });
       }
-      c.jump = false;
+      c.jump = false; c.hop = false;
     }
     const before = this.groundR(k);
     k.theta += k.vTheta * dt;
