@@ -32,9 +32,7 @@ export const FPS = 30;
 export const BPM = 120;
 export const MUSIC_LEVEL = 0.42;      // the game's music bus is 0.22: the film's is louder
 const UP = Math.PI / 2;
-const TAU = Math.PI * 2;
 const SR_DEFAULT = 48000;
-const FILM_RING = 40;
 
 /** Where render.js puts the sun sprite (from its key light direction), for the dawn shot. */
 export const SUN_AT = (() => {
@@ -126,8 +124,6 @@ function stage(levelId, { keep = null, state = 'film' } = {}) {
     g.bot = g.bots[0] || null;
   }
   for (const k of g.kids) k.locked = true;
-  // Film rings may be thicker than the game's cap of 12 (the duel and the ending).
-  g.capRing = (max) => Game.prototype.capRing.call(g, Math.max(max ?? 0, FILM_RING));
   return g;
 }
 
@@ -192,24 +188,6 @@ function stepsUntil(build, pred, max = 240 * 30) {
   return -1;
 }
 
-/** Balls in the halo all the way up (for a shot that opens on a finished ring). */
-function fillHalo(g, perTier) {
-  const k = g.player;
-  perTier.forEach((n, tier) => {
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * TAU + tier * 0.37;
-      const ball = toss(g, k, { v: 1 });
-      ball.x = Math.cos(a); ball.y = Math.sin(a);
-      g.liftBall(ball, tier, i);
-      ball.halo.a = a; ball.halo.r0 = ball.halo.r; ball.halo.t = 99;
-      ball.halo.dir = tier % 2 ? -1 : 1;          // tiers turn opposite ways
-      g.stepHalo(ball, 0);
-      ball.cleared = true;
-    }
-  });
-  g.haloTier = perTier.length;
-  g.events.length = 0;
-}
 
 /**
  * A real duel on a moon, seeded: a Game with the game's own rules (nothing staged), its
@@ -631,9 +609,10 @@ export const SHOTS = [
         take.card = { result: take.result, last: false, from: take.f, halo: take.game.haloCount() };
       }
     },
-    // Pulled back on the whole halo (the game's camera at the end of a duel), turning slowly.
+    // On the moon and its whole halo, as close as the halo allows (the card, drawn at the
+    // size it has on a phone, covers the middle), turning slowly.
     camera(take, t) {
-      const k = keys([[0, { y: 0, dist: 82, roll: UP - 0.06 }], [4, { y: 0, dist: 78, roll: UP - 0.2 }]], t);
+      const k = keys([[0, { y: 0, dist: 68, roll: UP - 0.06 }], [4, { y: 0, dist: 64, roll: UP - 0.2 }]], t);
       return shotView({ x: 0, ...k, pitch: 0.05, yaw: lerp(0.06, -0.04, t / 4) });
     },
     marks: { card: 24 },
@@ -684,10 +663,25 @@ export const SHOTS = [
   {
     id: 'S10', title: 'End', dur: 5, tune: 'title',
     titleAt: 2.2,
+    settle: 6,           // s after S8's duel ends: its halo has long finished rising
+    // The moon wearing the halo S8's duel really built (the one on S12's card; never more
+    // than the game's ring cap), quiet again: the bots stop, the kids are back on their
+    // spawns, only the halo is left in the sky.
     setup(take) {
-      const g = stage('pebble');
+      const s8 = shotById('S8');
+      const { n } = frameOf(() => s8.duel(), (e) => e.type === 'duelEnd');
+      const g = playFrames(s8.duel(), n + Math.round(this.settle * FPS));
+      delete g.update;                // the game's own update: no bots
+      for (const b of g.balls.slice()) if (!b.halo || b.ghost) g.removeBall(b, 'clear');
+      g.resetKids();
+      for (const k of g.kids) k.locked = true;
       g.player.facing = -1;
-      fillHalo(g, [9, 8, 7, 6]);
+      g.state = 'film';               // not a state the game knows: no timers, no rounds
+      g.stateT = Infinity;
+      g.timeScale = g.targetScale = 1;
+      g.hitStop = 0;
+      g.acc = 0;
+      g.events.length = 0;
       return g;
     },
     cue(take, t) {
@@ -887,6 +881,21 @@ body.film #score, body.film #timer, body.film #meter, body.film #meter-msg, body
 body.film { cursor: none; }
 `;
 
+/** The results card's height as a share of the frame: about what it fills on a phone. */
+export const CARD_SHARE = 0.5;
+const CARD_H = 480;     // px: style.css's card with a duel's rows, if the page can't measure it
+
+/**
+ * Scale for the results card in a film frame. style.css sizes it in CSS px (at most
+ * 380 wide), which on a phone (88vw) fills about half the screen but on a 1080p frame
+ * is a small box nobody can read once the film plays on a phone. The film draws it at
+ * the phone's proportion: CARD_SHARE of the frame height, never wider than the frame.
+ */
+export function cardFit(el, w = window.innerWidth, h = window.innerHeight) {
+  const ch = el.offsetHeight || CARD_H, cw = el.offsetWidth || Math.min(0.88 * w, 380);
+  return Math.max(1, Math.min((CARD_SHARE * h) / ch, (0.9 * w) / cw));
+}
+
 function toBase64(bytes) {
   let s = '';
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
@@ -1006,15 +1015,17 @@ export async function boot(id, opts = {}) {
     renderer.hintW = ui.hintW;
   };
 
+  let fit = 1;
   const overlays = (f) => {
     const c = shot.card ? take.card : null;
     if (c && f >= c.from) {
-      if (!ui.cardOpen) ui.results(c.result, c.last, LEVELS.length);
-      // The card's own entrance (style.css: from translate -46% and scale .96), on the film's clock.
+      if (!ui.cardOpen) { ui.results(c.result, c.last, LEVELS.length); fit = cardFit(cardEl); }
+      // The card's own entrance (style.css: from translate -46% and scale .96), on the film's clock,
+      // at the size it has on a phone (cardFit).
       const u = clamp01((f - c.from) / (0.35 * FPS));
       const back = 1 + 1.4 * (u - 1) ** 3 + 0.4 * (u - 1) ** 2;
       cardEl.style.opacity = String(clamp01(u * 1.5));
-      cardEl.style.transform = `translate(-50%, ${lerp(-46, -50, back).toFixed(3)}%) rotate(-1.5deg) scale(${lerp(0.96, 1, back).toFixed(4)})`;
+      cardEl.style.transform = `translate(-50%, ${lerp(-46, -50, back).toFixed(3)}%) rotate(-1.5deg) scale(${(lerp(0.96, 1, back) * fit).toFixed(4)})`;
     }
     const s = shot.stamps ? take.stamp : null;
     if (s && f >= s.from) {

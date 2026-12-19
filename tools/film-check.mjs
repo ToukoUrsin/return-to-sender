@@ -1,7 +1,8 @@
 // Film mode under node (no browser):  node tools/film-check.mjs
 // 1. The cut: S0 S1 S2 S3 S11 S5 S6 S7 S8 S12 S9 S10, ~69 s. Every shot steps exactly
 //    duration * 30 frames, the same way twice (seeded), with a finite director camera,
-//    and nothing else knocked out than the script says.
+//    and nothing else knocked out than the script says. No shot ever has more balls in
+//    its halo (or its ring) than the game's cap allows (MAX_RING), on any frame.
 // 2. The scripts hit their marks: each beat within ±2 frames of its scripted frame
 //    (S0's ball meets the head on its frame, S11's throw meets Mabel on its frame, S8's
 //    halo rises on the hit, S12's card comes up on its frame, ...).
@@ -15,10 +16,11 @@
 //    length (rendered through audio.js against a stand-in OfflineAudioContext). S11's
 //    HUD is the game's own (ui.js's UI and render.js's preview, target ring, tags and
 //    chevron, nothing drawn by film.js); S12's card is ui.js's results card with the
-//    Ring count of the halo S8's duel built.
+//    Ring count of the halo S8's duel built, drawn at about half the frame height (as
+//    it is on a phone), and S10 ends on that same halo.
 import * as THREE from '../vendor/three/three.module.js';
 import { SHOTS, Take, FPS, BPM, SUN_AT, MUSIC_LEVEL, audioPlan, FILM_SECONDS } from '../src/film.js';
-import { KID } from '../src/game.js';
+import { KID, MAX_RING, Game } from '../src/game.js';
 import { bottomUI } from '../src/render.js';
 
 let bad = 0;
@@ -154,9 +156,12 @@ for (const s of SHOTS) {
   const take = new Take(s.id), twin = new Take(s.id);
   const miss = {};
   let frames = 0, same = true, finite = true;
+  const most = { halo: take.game.haloCount(), ring: take.game.ringCount() };
   while (take.step()) {
     twin.step();
     frames++;
+    most.halo = Math.max(most.halo, take.game.haloCount());
+    most.ring = Math.max(most.ring, take.game.ringCount());
     if (fingerprint(take.game) !== fingerprint(twin.game)) same = false;
     const v = take.view;
     if (![...v.pos, ...v.look, v.roll, v.fov].every(Number.isFinite)) { finite = false; continue; }
@@ -167,6 +172,8 @@ for (const s of SHOTS) {
   takes[s.id] = take;
   ok(frames === s.dur * FPS && take.step() === false, `${s.id} ${s.title}: ${frames} frames = ${s.dur} s x ${FPS}`);
   ok(same && finite, `${s.id}: the same take twice (seeded), camera always finite`);
+  ok(most.halo <= MAX_RING && most.ring <= MAX_RING && take.game.capRing === Game.prototype.capRing,
+    `${s.id}: at most ${most.halo} in the halo, ${most.ring} in the ring on any frame (the game's cap of ${MAX_RING}, not raised)`);
   const marks = Object.entries(s.marks).map(([k, want]) => [k, want, take.marks[k]]);
   ok(marks.every(([, want, got]) => got !== undefined && Math.abs(got - want) <= 2),
     `${s.id}: marks ${marks.map(([k, want, got]) => `${k} ${got ?? 'never'} (scripted ${want})`).join(', ') || 'none'}`);
@@ -254,7 +261,8 @@ for (const s of SHOTS) {
       `S12: the card's Ring is ${r.stats.ring}, the halo the duel ends with (on screen ${t.card?.halo} as the card comes up, ${g.haloCount()} at the cut)`);
   }
   const s10 = takes.S10;
-  ok(s10.game.haloCount() >= 24 && s10.game.state === 'title', `S10: the moon wears a halo of ${s10.game.haloCount()}, the title arc is up`);
+  ok(s10.game.haloCount() === takes.S12.result.stats.ring && s10.game.balls.every((b) => b.halo) && s10.game.state === 'title',
+    `S10: the moon wears the halo S8's duel built (${s10.game.haloCount()}, the Ring on S12's card), nothing else in the sky, the title arc is up`);
 }
 
 // ------------------------------------------------------------------ 4: the soundtrack plan
@@ -334,7 +342,7 @@ globalThis.OfflineAudioContext = class {
 };
 const gl = { setPixelRatio() {}, getPixelRatio: () => 1, setSize() {}, render() { this.renders++; }, renders: 0, info: { render: { calls: 1, triangles: 0 } }, domElement: {} };
 
-const { boot } = await import('../src/film.js');
+const { boot, cardFit, CARD_SHARE } = await import('../src/film.js');
 for (const s of SHOTS) {
   delete window.__film;
   await boot(s.id, { gl });
@@ -374,6 +382,12 @@ for (const s of SHOTS) {
     const row = /Ring<\/td><td>(\d+) snowball/.exec(seen[F.frames - 1].card);
     ok(body.contains('film-card') && F.ui?.constructor.name === 'UI' && !seen[c - 1].cardOn && seen[c].cardOn && row && Number(row[1]) === ring && ring === F.take.game.haloCount(),
       `?film=${s.id}: ui.js's results card comes up on frame ${c} (${/card-stamp[^>]*>([^<]*)</.exec(seen[c].card)?.[1]}), Ring ${row?.[1]} = the halo on screen (${F.take.game.haloCount()})`);
+    // Readable on a phone: the card fills about half the frame height, whatever size the frame is.
+    const scale = Number(/scale\(([\d.]+)\)/.exec($('card').style.transform)?.[1]);
+    const share = (w, h, ch, cw = 380) => (cardFit({ offsetHeight: ch, offsetWidth: cw }, w, h) * ch) / h;
+    const shares = [[1920, 1080, 480], [2560, 1440, 480], [3840, 2160, 420], [1920, 1080, 300]].map(([w, h, ch]) => share(w, h, ch));
+    ok(Math.abs(scale - cardFit($('card'))) < 1e-4 && Math.abs((scale * 480) / 1080 - CARD_SHARE) < 0.01 && shares.every((x) => Math.abs(x - CARD_SHARE) < 0.01),
+      `?film=${s.id}: the card is drawn at x${scale} (${Math.round(CARD_SHARE * 100)}% of the frame height, as on a phone; ${shares.map((x) => `${Math.round(x * 100)}%`).join(' ')} at 1080p, 1440p, 4K, short card)`);
   }
   let back = false;
   try { F.frame(0); } catch { back = true; }
