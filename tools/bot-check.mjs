@@ -1,7 +1,8 @@
 // Headless duels on every moon:
 //   node tools/bot-check.mjs [duels per moon] [modes] [--at <git ref>] [--seed n] [--moon id]
 // Modes (default: all three):
-//   idle    the player stands still (how fast do the bots win? round 1 must give a breather)
+//   idle    the player stands still (how fast do the bots win? round 1 must give a breather;
+//           rounds 2+: how soon a bot's ball first knocks you out, #54's pressure)
 //   bots    the player is driven by a bot too (strong players still get a fight; tricks; aim cost)
 //   novice  the player is a novice human (tools/novice.mjs): large aim errors, late, rarely
 //           dodges. A new player must be able to win: asserted per moon (NOVICE_TARGETS).
@@ -91,7 +92,8 @@ function duel(level, mode) {
   if (mode === 'novice') brains.push(novice = new Novice(g, g.player, () => g.bots.find((b) => !b.ko), { power: POWER }));
   const s = { firstHit: null, firstBotHit: null, tricks: {}, aimMs: 0, t: 0, roundsWon: 0, hits: 0, throws: 0, byBot: 0, byOwn: 0, botOwn: 0, r1: 0, early3: 0 };
   const wind = new Map(), lastJump = new Map();   // kid -> wind-up seconds so far / time of last jump
-  let roundStart = 0;
+  let roundStart = 0, later = null;
+  s.later = [];
   while (g.state !== 'done' && s.t < 400) {
     const t0 = realNow();
     for (const b of brains) b.update(DT);
@@ -129,7 +131,10 @@ function duel(level, mode) {
       if (c && e.type === 'hit' && e.self) c.ownReturns++;
       const hc = e.type === 'hit' && e.kid.isPlayer && e.ball.owner.persona ? crewOf(e.ball.owner) : null;
       if (hc) { hc.hitPlayer++; if (e.laps > 0.8) hc.hitLapped++; }
-      if (e.type === 'round') { for (const b of brains) b.reset(); roundStart = s.t; }
+      if (e.type === 'round') { for (const b of brains) b.reset(); roundStart = s.t; later = null; }
+      // #54, after round 1: when a bot's ball first knocks the player out (null: it never did).
+      if (e.type === 'hit' && g.round >= 2 && e.kid.isPlayer && !e.self && later === null) later = s.t - roundStart - 1.3;
+      if (e.type === 'roundEnd' && g.round >= 2) s.later.push(later);
       if (e.type === 'roundEnd' && e.won === true) s.roundsWon++;
       if (e.type === 'hit' && e.ball.owner.isPlayer && !e.kid.isPlayer) s.hits++;
       if (e.type === 'hit') {
@@ -145,6 +150,12 @@ function duel(level, mode) {
   return { won: g.score.player > g.score.bot, rounds: g.round, done: g.state === 'done', stats: g.stats, score: { ...g.score }, ...s };
 }
 
+/** Rounds 2+: "a bot hit you within PRESS s in a/b rounds (median first hit m s)". */
+const PRESS = 10;
+function pressure(rs) {
+  const all = rs.flatMap((r) => r.later), hit = all.filter((x) => x !== null);
+  return `rounds 2+: a bot hit you within ${PRESS} s in ${hit.filter((x) => x <= PRESS).length}/${all.length} (bot first hits median ${median(hit).toFixed(1)} s)`;
+}
 const median = (a) => { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y); return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
 let bad = 0;
 const must = (cond, msg) => { if (!cond) { console.log(`FAIL ${msg}`); bad++; } };
@@ -177,7 +188,7 @@ for (let li = 0; li < LEVELS.length; li++) {
       const ph = rs.reduce((a, r) => a + r.hits, 0), pt = rs.reduce((a, r) => a + r.throws, 0);
       console.log(`${head} player won ${won}/${n}, hits ${ph}/${pt} throws, duel ${avg((r) => r.t)}s, rounds ${avg((r) => r.rounds)}, ` +
         `round-1 first hit on player ${fh.length ? (fh.reduce((a, b) => a + b, 0) / fh.length).toFixed(1) + 's' : '-'}, ` +
-        `aim max ${Math.max(...rs.map((r) => r.aimMs)).toFixed(1)}ms, tricks ${JSON.stringify(tricks)}` +
+        `${pressure(rs)}, aim max ${Math.max(...rs.map((r) => r.aimMs)).toFixed(1)}ms, tricks ${JSON.stringify(tricks)}` +
         (unfinished ? `  UNFINISHED ${unfinished}` : ''));
       continue;
     }

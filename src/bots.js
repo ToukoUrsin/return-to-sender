@@ -43,6 +43,20 @@ const NOTICE = [0.25, 0.65]; // chance to notice an incoming ball at effort 0 an
 const CROWD = 2.0;          // x the pause between throws
 const CROWD_NOTICE = 0.1;   // less chance to notice an incoming ball
 
+// Pressure (#54): from round 2, bots facing a player who stands and waits stop being
+// scenery. It rises with the time since the player last threw (or GO): from PRESS_FROM s to
+// full at PRESS_FULL s; and, more slowly, with the round's length (LONG_FROM..LONG_FULL s,
+// up to LONG_MAX). Pressure means effort up (the comeback's easing off fades out), shorter
+// gaps, and walking in on a kid across the moon. Wind-ups stay as long as ever, so every
+// throw can still be read. A player who keeps throwing (the novice: every 3.5-6.5 s)
+// mostly meets the old bots.
+const PRESS_FROM = 3.5;
+const PRESS_FULL = 7;
+const LONG_FROM = 15, LONG_FULL = 30, LONG_MAX = 0.6;
+const PRESS_EFFORT = 0.6;   // effort added at full pressure
+const PRESS_PACE = 0.5;     // x the pause between throws at full pressure
+const PRESS_NEAR = 1.3;     // rad: a bot under pressure walks towards a kid further round its moon than this
+
 // Reading the player (see Bot.watch): bots facing a player who keeps moving try harder.
 const READ = 0.8;           // effort added against a player on the move >= 40% of the time
 const MOBILE_T = 6;         // s of play the read averages over
@@ -109,9 +123,18 @@ export class Bot {
   get effort() {
     const g = this.game, d = g.difficulty;
     if (this.kid.isPlayer) return this.skill ?? d;
-    const rf = this.readFrac;
+    const rf = this.readFrac, pr = this.pressure;
     // Below 0 is allowed: aim noise keeps growing, so easing off still works on the easy moons.
-    return Math.max(-0.6, Math.min(1, d + READ * rf - EASE_WON * g.score.bot * (1 - rf) + PUSH_LOST * g.score.player));
+    return Math.max(-0.6, Math.min(1, d + READ * rf - EASE_WON * g.score.bot * (1 - rf) * (1 - pr) + PUSH_LOST * g.score.player + PRESS_EFFORT * pr));
+  }
+
+  /** 0..1 from round 2 on (see PRESS_*; 0 for the player's own bot in the checks). */
+  get pressure() {
+    const g = this.game;
+    if (this.kid.isPlayer || g.round < 2) return 0;
+    const clamp = (x) => Math.max(0, Math.min(1, x));
+    return Math.max(clamp((g.playerQuietT - PRESS_FROM) / (PRESS_FULL - PRESS_FROM)),
+      LONG_MAX * clamp((g.roundElapsed - LONG_FROM) / (LONG_FULL - LONG_FROM)));
   }
 
   /** 0 (stands and throws: a new player) .. 1 (on the move 40%+ of the time). */
@@ -137,7 +160,9 @@ export class Bot {
     const g = this.game;
     if (this.kid.isPlayer) return 1;
     const rf = this.readFrac;
-    return (1 + 0.5 * g.score.bot * (1 - rf)) * (1 - 0.1 * g.score.player) * (1 - 0.3 * rf) * (g.bots.length > 1 ? CROWD : 1);
+    const pr = this.pressure;
+    return (1 + 0.5 * g.score.bot * (1 - rf) * (1 - pr)) * (1 - 0.1 * g.score.player) * (1 - 0.3 * rf) * (g.bots.length > 1 ? CROWD : 1) *
+      (1 - (1 - PRESS_PACE) * pr);
   }
 
   reset() {
@@ -150,8 +175,9 @@ export class Bot {
     this.lobs = this.game.round === 1 ? (this.game.level.lobs ?? 1) : 0;
     // A bot that doesn't lob gives the breather as time instead: ~1.6 s per lob.
     if (!this.play.lobs) { this.aimFrom += 1.6 * this.lobs; this.lobs = 0; }
-    // A bot alone on its moon opens the ring by itself: a longer breather for it.
-    if (this.play.ringOpen && this.game.bots.length === 1) this.aimFrom += LONE_BREATH;
+    // A bot alone on its moon opens the ring by itself: a longer breather for it (round 1:
+    // after it, pressure, #54).
+    if (this.play.ringOpen && this.game.bots.length === 1 && this.game.round === 1) this.aimFrom += LONE_BREATH;
     // Ring throws go over everyone's head: a bot that opens with them starts soon after "go".
     // (Not before its whole wind-up has played.)
     const pre = this.play.windup + this.play.ready;
@@ -235,6 +261,14 @@ export class Bot {
       if (peak && Math.random() < 0.35 + 0.4 * diff) {
         const toPeak = angleDelta(g.kidAngle(k), peak.angle + g.bodyOf(k).rot);
         this.walkDir = Math.abs(toPeak) < 0.06 ? 0 : Math.sign(toPeak);
+      }
+      // Under pressure, close in on a kid across the moon (a lob over half the moon rarely
+      // lands; from nearer it does, and you see them coming).
+      // (No random draw without pressure: round 1 plays exactly as before, seeded runs too.)
+      const tg = this.tgt, pr = this.pressure;
+      if (pr > 0 && tg && !tg.ko && tg.bi === k.bi && Math.random() < pr) {
+        const to = angleDelta(g.kidAngle(k), g.kidAngle(tg));
+        if (Math.abs(to) > PRESS_NEAR) this.walkDir = Math.sign(to);
       }
       this.walkT = 0.4 + Math.random() * 1.2;
     }
@@ -429,6 +463,21 @@ export class Bot {
       }
     }
     if (!best) return null;
+    // Under pressure (#54) the bot takes a second look: a finer search round its best, so a
+    // lob over the moon to a kid standing still finds them (the grid alone can step past it).
+    if (this.pressure > 0 && !lob && !warmup) {
+      const st = showOff ? 3 : 7, sv = vc * (showOff ? 0.03 : 0.08), c = best;
+      for (let deg = c.deg - st; deg <= c.deg + st + 1e-9; deg += st / 4) {
+        const a = (deg * Math.PI) / 180;
+        const dx = f.tx * c.side * Math.cos(a) + f.ux * Math.sin(a);
+        const dy = f.ty * c.side * Math.cos(a) + f.uy * Math.sin(a);
+        for (let v = Math.max(vc * 0.2, c.v - sv); v <= Math.min(vc * vTop, c.v + sv) + 1e-9; v += sv / 4) {
+          const score = this.scoreThrow(rel, dx * v, dy * v, tgt, own, maxT, showOff ? 0.05 : 0.25, 4 * Math.max(0, diff));
+          if (score < best.score) best = { score, deg, side: c.side, v };
+          yield;
+        }
+      }
+    }
     return this.noisy(best, diff, warmup);
   }
 

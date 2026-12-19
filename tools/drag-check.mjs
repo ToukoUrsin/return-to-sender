@@ -6,7 +6,9 @@
 // 3. No silent releases: release sequences (during the cooldown, during the round banner,
 //    while ducking, with a snowball in flight in the opening, and random ones at 9 fps)
 //    go through the same ReleaseQueue main.js uses; each ends in a throw or a reason.
-import { Game } from '../src/game.js';
+//    #54: spam doesn't beat aiming: eight releases in 2 s throw at most MAX_IN_AIR balls,
+//    the rest say why ("Reloading…", "Two in the air: wait").
+import { Game, MAX_IN_AIR } from '../src/game.js';
 import { LEVELS } from '../src/levels.js';
 import { DEAD_ZONE } from '../src/input.js';
 import {
@@ -115,10 +117,34 @@ function toPlay(g, clock) {
   ok(g.state === 'play', 'duel reaches play');
   apply(g, q.release(g, g.player, drag, clock.t), []);
   g.update(STEP); clock.t += STEP;
-  ok(g.player.cooldown > 0 && g.player.cooldown <= BUFFER, `just threw: cooldown ${g.player.cooldown.toFixed(2)} s`);
+  ok(g.player.cooldown > BUFFER, `just threw: cooldown ${g.player.cooldown.toFixed(2)} s`);
+  // Early in the reload it says so (#54: the player's reload is longer than BUFFER)...
+  const early = resolve(g, q, q.release(g, g.player, drag, clock.t), clock);
+  ok(early[0] === 'no:Reloading…', `release early in the reload: ${early}`);
+  // ...in its last BUFFER s it is held and thrown when it ends.
+  while (g.player.cooldown > BUFFER - 0.05) { g.update(STEP); clock.t += STEP; }
+  g.events.length = 0;
   const t0 = clock.t;
   const log = resolve(g, q, q.release(g, g.player, drag, clock.t), clock);
   ok(log[0] === 'throw', `release in the cooldown is held and thrown ${(clock.t - t0).toFixed(2)} s later (${log})`);
+}
+{
+  // #54: spam doesn't beat aiming. Releases as fast as a hand can drag (one every 0.25 s,
+  // for 2 s, flat throws that stay up): at most MAX_IN_AIR balls go, each refusal says why,
+  // and with two of yours up the next release says "Two in the air".
+  const g = new Game({ level: 0 }), q = new ReleaseQueue(), clock = { t: 0 };
+  toPlay(g, clock);
+  for (const k of g.kids) k.ghost = true;      // nobody gets hit: the balls stay up
+  const log = [];
+  for (let t = 0, next = 0; t < 2; t += 1 / 60) {
+    if (t >= next) { apply(g, q.release(g, g.player, { dx: -150, dy: 0, len: 150 }, clock.t), log); next += 0.25; }
+    apply(g, q.tick(g, g.player, clock.t), log);
+    g.update(1 / 60); clock.t += 1 / 60;
+  }
+  const throws = log.filter((x) => x === 'throw').length;
+  ok(throws <= MAX_IN_AIR && !log.includes('silent') && log.includes('no:Reloading…') && log.at(-1) === 'no:Two in the air: wait',
+    `a burst of 8 releases in 2 s: ${throws} thrown (most ${MAX_IN_AIR}), ${g.inAir(g.player)} in the air; ${[...new Set(log)].join(', ')}`);
+  ok(whyNot(g, g.player)?.text === 'Two in the air: wait', `with two up the meter says why: ${whyNot(g, g.player)?.text}`);
 }
 {
   // During the round banner: too early says so; just before GO it is held for GO.
@@ -144,7 +170,8 @@ function toPlay(g, clock) {
   g.player.ctrl.duck = false;
   g.update(STEP); clock.t += STEP;
   apply(g, q.release(g, g.player, drag, clock.t), []);
-  g.update(STEP); clock.t += STEP;
+  while (g.player.cooldown > BUFFER - 0.05) { g.update(STEP); clock.t += STEP; }
+  g.events.length = 0;
   g.player.ctrl.duck = true;
   const log2 = resolve(g, q, q.release(g, g.player, drag, clock.t), clock);
   ok(log2[0] === 'throw' || log2[0] === 'no:Not while ducking', `held throw, then a duck: ${log2}`);
