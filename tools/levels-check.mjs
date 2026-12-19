@@ -2,8 +2,10 @@
 // - every kid spawns standing on its moon's surface
 // - each moon's demo throw does what it is meant to teach
 // - on the mountain, the summit makes orbits far easier than the lowlands
+// - every moon's look keeps kids, balls and the preview readable (contrast)
 import { Game, KID } from '../src/game.js';
-import { LEVELS } from '../src/levels.js';
+import { LEVELS, READ, contrast, groundColor, skyColors, skyStops } from '../src/levels.js';
+import { CREW } from '../src/crew.js';
 import { simulate, surfaceR } from '../src/physics.js';
 
 let bad = 0;
@@ -70,6 +72,37 @@ for (let li = 0; li < LEVELS.length; li++) {
   const a0 = g.kidAngle(g.player);
   for (let i = 0; i < 120; i++) g.update(1 / 60);
   ok(Math.abs(g.kidAngle(g.player) - a0 - 0.45 * 2) < 0.05, `Spinner: standing kid is carried ${(g.kidAngle(g.player) - a0).toFixed(2)} rad in 2 s`);
+}
+// Looks (#26): every moon has its own palette, and stays readable.
+//   ball and aiming-preview colours vs every colour the sky can show: >= 3:1
+//   parkas vs the sky (kids stand on the rim, so the sky is what's behind them): >= 3:1
+//   parkas vs the ground: >= 3:1, or no worse than on Pebble (today's white snow).
+//     No light snow can give Pip's yellow or Mabel's green 3:1 (Pebble: ~1.7 and ~2.1),
+//     so for those the bar is "keep today's contrast" (5% slack).
+{
+  for (const [k, c] of Object.entries(CREW)) ok(READ.parkas[k] === c.style.parka, `READ.parkas.${k} matches crew.js`);
+  const hx = (h) => `#${h.toString(16).padStart(6, '0')}`;
+  const sig = (L) => JSON.stringify([skyStops(L), groundColor(L, 0), groundColor(L, 1)]);
+  ok(new Set(LEVELS.map(sig)).size === LEVELS.length, 'looks: every moon has its own sky and ground');
+  const P = LEVELS[0];
+  for (const L of LEVELS) {
+    const sky = skyColors(L), bodies = L.bodies.length;
+    let ballMin = Infinity, prevMin = Infinity, parkaSky = Infinity, worst = '';
+    for (const s of sky) {
+      ballMin = Math.min(ballMin, contrast(READ.ball, s));
+      for (const p of Object.values(READ.preview)) prevMin = Math.min(prevMin, contrast(p, s));
+    }
+    for (const s of skyStops(L)) for (const p of Object.values(READ.parkas)) parkaSky = Math.min(parkaSky, contrast(p, s));
+    let groundOk = true;
+    for (let i = 0; i < bodies; i++) for (const [k, p] of Object.entries(READ.parkas)) {
+      const r = contrast(p, groundColor(L, i)), base = contrast(p, groundColor(P, 0));
+      if (r < 3 && r < base * 0.95) { groundOk = false; worst += ` ${k} ${r.toFixed(2)} (Pebble ${base.toFixed(2)})`; }
+    }
+    const ground = [...Array(bodies).keys()].map((i) => hx(groundColor(L, i))).join('/');
+    ok(ballMin >= 3 && prevMin >= 3, `${L.name} look: ball vs sky >= ${ballMin.toFixed(1)}:1, preview >= ${prevMin.toFixed(1)}:1 (sky ${skyStops(L).map(hx).join('>')})`);
+    ok(parkaSky >= 3, `${L.name} look: parkas vs sky >= ${parkaSky.toFixed(1)}:1`);
+    ok(groundOk, `${L.name} look: parkas vs ground ${ground} as readable as Pebble${worst}`);
+  }
 }
 console.log(bad ? `FAIL: ${bad}` : 'level checks ok');
 process.exit(bad ? 1 : 0);
