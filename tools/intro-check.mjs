@@ -1,4 +1,6 @@
 // Plays the scripted opening headlessly:  node tools/intro-check.mjs
+// Every script reaches round 1; the bot's demo comes to an idle player (#58); and (#64) a
+// throw is possible on every frame of the opening, the demo included, and ends the demo.
 import { Game, DEMO_AFTER } from '../src/game.js';
 
 function run(label, throws) {
@@ -69,7 +71,41 @@ function demo(label, before) {
   return good;
 }
 
+/**
+ * #64 (playtest 5: the opening played itself for ~20 s and drags were refused with "Hold
+ * on…"). Idle: a throw is possible on every frame of the first 20 s, the bot's demo
+ * included, the hint offers the skip, and the demo ball never hits you. Then a throw `at`
+ * s into the demo ends it on that frame, and that throw (a flat orbit) still lands the joke.
+ */
+function agency(label, at) {
+  const g = new Game({ intro: true });
+  let t = 0, refused = 0, frames = 0, demoOn = null, demoOff = null, skipHint = null, thrown = null, joke = null, playerHit = false;
+  while (t < 40 && g.round < 1) {
+    if (thrown === null && g.state === 'intro') { frames++; if (!g.canThrow(g.player)) refused++; }
+    if (thrown === null && demoOn !== null && t >= demoOn + at) {
+      const f = g.frame(g.player);
+      g.throwBall(g.player, -f.tx, -f.ty, 19);
+      thrown = t;
+    }
+    g.update(1 / 60); t += 1 / 60;
+    for (const e of g.events) {
+      if (e.type === 'introDemo') { if (e.on) demoOn = t; else demoOff = { t, skipped: e.skipped }; }
+      if (e.type === 'hint' && e.skip) skipHint = e.text;
+      if (e.type === 'hit' && e.kid.isPlayer && !e.self) playerHit = true;
+      if (e.type === 'returnToSender') joke = t;
+    }
+    g.events.length = 0;
+  }
+  const good = refused === 0 && frames > 0 && demoOn !== null && /throw to skip/.test(skipHint || '') && !playerHit &&
+    demoOff?.skipped && Math.abs(demoOff.t - thrown) < 0.05 && joke !== null && g.round === 1;
+  console.log(`--- ${label}: a throw possible on ${frames - refused}/${frames} frames before it, demo at ${demoOn?.toFixed(2)} s ("${skipHint}"), ` +
+    `thrown ${thrown?.toFixed(2)} s, demo ended ${demoOff?.t.toFixed(2)} s (skipped ${demoOff?.skipped}), joke ${joke?.toFixed(2)} s, hit by the demo ${playerHit}, round ${g.round} -> ${good ? 'ok' : 'FAIL'}`);
+  return good;
+}
+
 const ok = [
+  agency('throw 1 s into the bot\'s demo', 1),
+  agency('throw 4 s into the bot\'s demo (its ball near you)', 4),
   run('good first throw', [[0, 19]]),
   run('fast near-escape orbit', [[2, 22.5]]),
   run('short, long, then assisted', [[30, 12], [5, 27], [40, 15]]),

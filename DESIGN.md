@@ -167,9 +167,12 @@ simulated where there is no formula). That is ≥ 74 px on a phone and ≥ 93 px
    - **Escapes:** hint "A bit softer".
    - After two misses, training wheels: the throw is quietly clamped to within
      6° of horizontal and into the middle of the orbit band.
-   - **8 s and still no orbit (#58):** "Watch Mabel": you duck, Mabel throws a
-     flat orbit, it comes round and bonks her (RETURN TO SENDER in slow
+   - **8 s and still no orbit (#58):** "Watch Mabel, or throw to skip": Mabel
+     throws a flat orbit, it comes round and bonks her (RETURN TO SENDER in slow
      motion). Then "Your turn"; one more miss and round 1 starts anyway.
+     **Change after playtest 5 (#64):** you used to duck, locked, through the
+     demo ("Hold on…"); now you can throw on every frame of it, her ball passes
+     through you, and your throw ends the demo at once (`tools/intro-check.mjs`).
    - **Orbits:** the player kid is frozen in place (controls off, so you can't
      accidentally dodge). The bot ducks. Long lazy ellipses are fast-forwarded
      (up to 3×) through the far side so it never takes more than a few seconds.

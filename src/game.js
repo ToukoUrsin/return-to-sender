@@ -720,6 +720,7 @@ export class Game {
 
   onIntroThrow(ball) {
     const I = this.intro;
+    if (I.demo) this.endIntroDemo(true);     // #64: your throw ends the bot's demo
     I.ball = ball;
     I.path = [ball.x, ball.y];
     I.idleT = 0;
@@ -752,24 +753,23 @@ export class Game {
   }
 
   /**
-   * The bot shows the throw (#58): you duck and wait; it winds up and throws a flat orbit
-   * from its head at the circular speed, which comes round over you and bonks it (RETURN TO
-   * SENDER, its own). Emits 'introDemo' { on }.
+   * The bot shows the throw (#58): it winds up and throws a flat orbit from its head at the
+   * circular speed, which comes round and bonks it (RETURN TO SENDER, its own). Emits
+   * 'introDemo' { on }. #64: you are free all the while (the demo ball passes through you),
+   * and a throw of yours ends the demo at once (onIntroThrow); the hint says so.
    */
   startIntroDemo() {
-    const I = this.intro, m = this.bot, p = this.player;
+    const I = this.intro, m = this.bot;
     if (I.nudging) { I.nudging = false; this.emit('nudge', { on: false }); }
     I.demo = { t: 0, ball: null, hitT: null };
-    p.locked = true; p.vTheta = 0; p.duck = true;
     m.ghost = false; m.duck = false;
-    this.emit('hint', { text: `Watch ${m.name}` });
+    this.emit('hint', { text: `Watch ${m.name}, or throw to skip`, skip: true });
     this.emit('introDemo', { on: true });
   }
 
   updateIntroDemo(dt) {
-    const I = this.intro, D = I.demo, m = this.bot, p = this.player;
+    const I = this.intro, D = I.demo, m = this.bot;
     D.t += dt;
-    p.duck = true;
     if (!D.ball && D.hitT === null) {
       m.windup = Math.min(1, D.t / DEMO_WINDUP);
       if (D.t >= DEMO_WINDUP) D.ball = this.demoThrow(m);
@@ -801,18 +801,17 @@ export class Game {
     return ball;
   }
 
-  /** The bot gets up where it stood; your turn. */
-  endIntroDemo() {
-    const I = this.intro, m = this.bot, p = this.player;
+  /** The bot gets up where it stood; your turn. skipped: your throw ended it (#64). */
+  endIntroDemo(skipped = false) {
+    const I = this.intro, m = this.bot;
     if (I.demo?.ball && this.balls.includes(I.demo.ball)) this.removeBall(I.demo.ball, 'demo');
     I.demo = null; I.demoDone = true; I.idleT = 0;
     this.targetScale = 1;
     m.ko = false; m.koT = 0; m.alt = 0; m.vAlt = 0; m.vTheta = 0; m.windup = 0; m.duck = false;
     m.theta = (typeof m.spawn.a === 'function' ? m.spawn.a(this.up) : m.spawn.a) - this.bodyOf(m).rot; m.facing = 1;
     m.ghost = true; m.locked = true;
-    p.locked = false; p.duck = false;
-    this.emit('introDemo', { on: false });
-    this.emit('hint', { text: 'Your turn', showBand: true });
+    this.emit('introDemo', { on: false, skipped });
+    if (!skipped) this.emit('hint', { text: 'Your turn', showBand: true });
   }
 
   updateIntro() {
@@ -1020,6 +1019,7 @@ export class Game {
     for (const k of this.kids) {
       if (k.ko || k.ghost) continue;
       if (k === b.owner && !b.cleared) continue;
+      if (b.demoThrow && k.isPlayer) continue;   // #64: the opening's demo ball passes through you
       if (this.touchesKid(k, b.x, b.y, b.r)) {
         this.onHit(b, k);
         return true;

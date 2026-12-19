@@ -27,12 +27,12 @@ Built by AI agents (Claude) run by Touko Ursin, recorded with pylon: the agent s
 | `static-check` | imports resolve, three.js names exist, the models build |
 | `orbit-check` | lap times, energy conservation, orbit bands, classifier agrees with the simulation |
 | `levels-check` | spawns, each moon's demo throw (spin, figure-eight, summit) really does what it shows; it is gone by GO, and the card can be skipped |
-| `intro-check` | the scripted opening plays through to round 1; with no orbit after 8 s, Mabel shows the throw (and takes it back of the head), then it's your turn, and one more miss moves on |
-| `run-check` | the five-moon run, mittens, cards, saved best |
-| `trick-check` | trick shots are named and counted; a real Around the World |
+| `intro-check` | the scripted opening plays through to round 1; with no orbit after 8 s, Mabel shows the throw (and takes it back of the head), then it's your turn, and one more miss moves on; you can throw on every frame of it, and a throw ends her demo |
+| `run-check` | the five-moon run, mittens, cards, saved best; each results card's points add up to its score |
+| `trick-check` | trick shots are named and counted; each round is put down to a hit, the loser's own snowball or the halo; a real Around the World |
 | `bot-check` | every duel finishes; a novice can win; a strong player gets a fight; the three bots play differently; a player who stands still loses ≥ 95% (first hit ≤ 10 s, bots' own returns in ≤ 1 duel in 10); one who repeats the same throw wins ≤ 20% on Pebble; bots keep apart, and Double Moon's own moon is yours |
 | `aim-check` | keyboard aiming reaches every throw; with the ring, a simulated novice hits in at least 11 of 12 duels per moon |
-| `drag-check` | the drag-to-throw curve gives a usable orbit window on phone and desktop; a burst of releases throws at most two balls |
+| `drag-check` | the drag-to-throw curve gives a usable orbit window on a phone, and every 80–140 px mouse flick orbits on a 1280x720 desktop; a burst of releases throws at most two balls |
 | `ring-check` | the halo builds (median ≥ 3 at round 2, ≥ 5 at round 3), never passes 12 balls; jumping into it gets riskier as it grows, standing never; no hits during a round banner or from a leftover ball in the first 1.5 s |
 | `crew-check`, `music-check`, `motion-check`, `ui-check` | bot looks and lines, music per moon, reduced motion, title gone on the start frame, banners; the opening's nudge, the reload on the meter, the score on the hit's frame; a press or F skips the name card into an aim; pause |
 | `camera-check` | the camera is never NaN and keeps every kid in view, both orientations; the hint line, the corner round banner and the name card never cover a kid or your aim; name tags stay pinned to fast kids; your chevron never sits on the score |
