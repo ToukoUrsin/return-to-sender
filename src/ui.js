@@ -203,8 +203,9 @@ export class UI {
    * frac in 0..1; band = [lo, hi] fractions or null (the "goes all the way round" zone).
    * wait: greyed, the throw can't go yet (it will be held and thrown when it can).
    * A refusal from meterNo() keeps the meter up until it has been read.
+   * ref: the band is the flat throw's (this direction has none), drawn dashed.
    */
-  meter(visible, frac = 0, band = null, outcome = 'land', wait = false) {
+  meter(visible, frac = 0, band = null, outcome = 'land', wait = false, ref = false) {
     const no = performance.now() < (this.meterNoUntil || 0);
     if (!no && this.meterEl.classList.contains('no')) this.meterEl.classList.remove('no');
     this.meterEl.classList.toggle('show', visible || no);
@@ -212,6 +213,7 @@ export class UI {
     this.meterEl.classList.toggle('wait', wait);
     this.meterFill.style.width = `${(frac * 100).toFixed(1)}%`;
     this.meterFill.dataset.outcome = outcome;
+    this.meterBand.classList.toggle('ref', !!ref);
     if (band) {
       this.meterBand.style.display = 'block';
       this.meterBand.style.left = `${(band[0] * 100).toFixed(1)}%`;

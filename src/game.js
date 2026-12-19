@@ -45,6 +45,13 @@ const SHRINK_AFTER_LAPS = 4;
 const SHRINK_RATE = 0.03;       // radius units per second once old
 const MIN_BALL_R = 0.1;
 const CLEAR_DIST = 2.2;         // a ball can't hit its thrower until it has been this far away
+// The aiming preview (#42): the whole path on the plain moons, the first PART_LAP of a lap
+// on the tricky ones (Spinner, Double Moon, the Mountain: still a fight, but you see where
+// it's going).
+export const FULL_PREVIEW = new Set(['pebble', 'bigslow']);
+export const PART_LAP = 0.6;
+const PREVIEW_MAX_T = 14;       // s: a long ellipse on the full moons stops here
+const PREVIEW_DOTS = 380;       // the renderer's dot pool has 400
 const CARD_TIME = 2.8;
 const BANK_MARGIN = 3.5;        // passing this close to another moon counts as a bank
 // Two touching balls only destroy each other when they meet head-on: relative speed above
@@ -223,19 +230,91 @@ export class Game {
     return { dx, dy, speed };
   }
 
-  /** Trajectory preview for a prospective throw (same integrator as the game). */
+  /**
+   * How much of a throw the aiming preview shows: 'full' (until it lands, escapes or
+   * completes a lap) on the plain moons and in the opening; else the first PART_LAP of a lap.
+   */
+  previewWindow() {
+    return this.state === 'intro' || FULL_PREVIEW.has(this.level.id) ? 1 : PART_LAP;
+  }
+
+  /**
+   * Trajectory preview for a prospective throw (same integrator as the game). Returns
+   * { points: [x0, y0, ...], outcome, band, speed, hit, end }. hit: the first kid the ball
+   * would meet inside the window, { kid, self, x, y, t } or null; the points stop there.
+   * Kids are taken where they stand, carried round by the moon's spin (no walking, no
+   * jumps): what a player can see. A prediction only: no rules change here.
+   */
   preview(k, dx, dy, speed) {
     const scripted = this.state === 'intro';
     ({ dx, dy, speed } = this.assist(k, dx, dy, speed));
     const rel = this.release(k, scripted);
     const vx = rel.vx + dx * speed, vy = rel.vy + dy * speed;
-    const full = this.state === 'intro';
-    const sim = simulate(rel.x, rel.y, vx, vy, this.bodies, {
-      maxT: full ? 8 : 0.45, every: full ? 6 : 3, center: this.lapCenter,
-    });
+    const tr = this.trace(k, rel.x, rel.y, vx, vy, this.previewWindow());
     const outcome = this.classify(rel.x, rel.y, vx, vy).outcome;
     const band = this.keplerian ? orbitBand(rel.x, rel.y, dx, dy, this.bodies[0], this.level.vMax) : null;
-    return { points: sim.points, outcome, band, speed };
+    return { points: tr.points, outcome, band, speed, hit: tr.hit, end: tr.end };
+  }
+
+  /**
+   * Flies a throw by kid k from (x, y) for `frac` of a lap (1: until a lap is done), with
+   * every kid as a hitbox. end: 'land' | 'escape' | 'lap' | 'window' | 'hit'.
+   */
+  trace(k, x, y, vx, vy, frac = 1) {
+    const bodies = this.bodies, C = this.lapCenter, L = this.level;
+    // Each kid's hit circles in polar form around its body, so the spin can carry them.
+    const kids = [];
+    for (const o of this.kids) {
+      if (o.ko || o.ghost) continue;
+      const b = this.bodyOf(o);
+      const circles = this.kidCircles(o).map((c) => ({
+        a: Math.atan2(c.y - b.y, c.x - b.x), d: Math.hypot(c.x - b.x, c.y - b.y), rr: (c.r + BALL_R) ** 2,
+      }));
+      kids.push({ kid: o, b, spin: b.spin || 0, circles, self: o === k });
+    }
+    const own = kids.find((o) => o.self);
+    const head = own ? this.headPos(k) : null;
+    const hb = own?.b, ha = head ? Math.atan2(head.y - hb.y, head.x - hb.x) : 0, hd = head ? Math.hypot(head.x - hb.x, head.y - hb.y) : 0;
+    let cleared = !own;
+    const maxT = frac >= 1 ? Math.min(PREVIEW_MAX_T, 3 * L.lap) : frac * L.lap;
+    const maxSwept = frac * TAU;
+    const p = makeParticle(x, y, vx, vy, bodies);
+    const pts = [x, y];
+    let prevAng = Math.atan2(y - C.y, x - C.x), swept = 0, t = 0, hit = null, end = 'window';
+    const n = Math.ceil(maxT / DT);
+    for (let i = 1; i <= n; i++) {
+      verlet(p, bodies, DT);
+      t += DT;
+      const ang = Math.atan2(p.y - C.y, p.x - C.x);
+      swept += angleDelta(prevAng, ang);
+      prevAng = ang;
+      if (i % 3 === 0) pts.push(p.x, p.y);
+      if (touchingBody(bodies, p.x, p.y, BALL_R * 0.6)) { end = 'land'; pts.push(p.x, p.y); break; }
+      if (dist(p.x, p.y, C.x, C.y) > ESCAPE_R) { end = 'escape'; break; }
+      if (!cleared) {
+        const a = ha + hb.spin * t;
+        if (dist(p.x, p.y, hb.x + Math.cos(a) * hd, hb.y + Math.sin(a) * hd) > CLEAR_DIST) cleared = true;
+      }
+      for (const o of kids) {
+        if (o.self && !cleared) continue;
+        for (const c of o.circles) {
+          const a = c.a + o.spin * t, cx = o.b.x + Math.cos(a) * c.d, cy = o.b.y + Math.sin(a) * c.d;
+          if ((p.x - cx) ** 2 + (p.y - cy) ** 2 < c.rr) { hit = { kid: o.kid, self: o.self, x: p.x, y: p.y, t }; break; }
+        }
+        if (hit) break;
+      }
+      if (hit) { end = 'hit'; pts.push(p.x, p.y); break; }
+      if (Math.abs(swept) >= maxSwept) { end = frac >= 1 ? 'lap' : 'window'; pts.push(p.x, p.y); break; }
+    }
+    // At most PREVIEW_DOTS dots, evenly thinned (the renderer's pool), keeping the last.
+    let points = pts;
+    const m = pts.length / 2;
+    if (m > PREVIEW_DOTS) {
+      points = [];
+      const step = (m - 1) / (PREVIEW_DOTS - 1);
+      for (let j = 0; j < PREVIEW_DOTS; j++) { const q = Math.round(j * step); points.push(pts[q * 2], pts[q * 2 + 1]); }
+    }
+    return { points, hit, end, t };
   }
 
   // ---------------------------------------------------------------- flow

@@ -16,6 +16,7 @@ import { classifyKepler } from './physics.js';
 export const REACH = 0.45;              // full-power drag, as a fraction of min(w, h)
 export const BAND_U = [0.32, 0.78];     // where the orbit band sits on the drag (and meter)
 export const BUFFER = 0.4;              // s: how early a release may come and still throw
+const MIN_BAND = 0.02;                  // a thinner band can't be hit or seen: the meter shows the flat one
 
 /** Drag length (px) to drag fraction u in 0..1. */
 export function dragFrac(len, w, h) {
@@ -102,6 +103,21 @@ export function orbitBandFor(game, k, dx, dy, { scripted = false, kepler = false
   }
   if (cache) { if (cache.size > 400) cache.clear(); cache.set(key, out); }
   return out;
+}
+
+/**
+ * The meter's orbit band for throw t (from throwFor) by kid k: { band: [lo, hi] meter
+ * fractions, ref }. Always a band, on every moon (#42): this direction's own when it has
+ * one (simulated on Double Moon and the Mountain, so there only near flat, where the
+ * orbits are), else ref = true and the flat throw's band, which the curve puts at BAND_U.
+ */
+export function meterBandFor(game, k, t, scripted = game.state === 'intro') {
+  const f = game.frame(k);
+  const steep = Math.abs(t.dx * f.ux + t.dy * f.uy) > 0.5;
+  const vb = game.keplerian || !steep ? orbitBandFor(game, k, t.dx, t.dy, { scripted }) : null;
+  const band = vb && vb.map((v) => curveFrac(v, t.curve));
+  if (band && band[1] - band[0] >= MIN_BAND) return { band, ref: false };
+  return { band: [...BAND_U], ref: true };
 }
 
 /**

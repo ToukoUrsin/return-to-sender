@@ -29,6 +29,11 @@ export const NOVICE = {
   NOTICE_OWN: 0.4,       // its own ball coming back: it watched it go, and the opening taught it
   REACT: [0.3, 0.6],     // s
   DUCK: 0.5,             // chance the dodge is a duck (else a jump)
+  // ring: true = aims with the target ring (#42), see wiggle().
+  ring: false,
+  WIGGLE: 24,            // drag positions tried before giving up and throwing anyway
+  WIGGLE_DEG: 30,        // deg, the furthest it moves the angle from its rough aim
+  WIGGLE_U: 0.25,        // drag fraction, the furthest it moves the power
 };
 const DUCK_HOLD = 0.7;   // s a duck is held
 
@@ -55,6 +60,7 @@ export class Novice {
     this.seen = new Map();   // ball id -> s until it may be judged again
     this.acts = [];          // pending dodges { act: 'jump'|'duck', t: s until it starts }
     this.throws = 0;
+    this.ringed = 0;         // throws let go with the target ring on an opponent
   }
 
   /** Drag fraction u -> throw (speed) along world direction (dx, dy). */
@@ -118,11 +124,33 @@ export class Novice {
     const aim = this.intent();
     this.t = between(this.p.GAP);
     if (!aim) return;
-    const deg = aim.deg + gauss() * this.p.ANGLE_SD;
-    const u = aim.u + (gauss() * this.p.DRAG_SD) / this.reach;
+    let deg = aim.deg + gauss() * this.p.ANGLE_SD;
+    let u = aim.u + (gauss() * this.p.DRAG_SD) / this.reach;
+    if (this.p.ring) ({ deg, u } = this.wiggle(deg, u, aim.side));
     const { dx, dy } = this.dir(Math.max(-30, Math.min(89, deg)), aim.side);
     const th = this.throwAt(dx, dy, u);
     if (g.throwBall(k, th.dx, th.dy, th.speed)) this.throws++;
+  }
+
+  /**
+   * With the target ring (#42): from its rough aim the novice moves the drag about, a
+   * little at first and then wider, and lets go as soon as the preview rings an opponent.
+   * WIGGLE tries (about a second or two of dragging), within WIGGLE_DEG and WIGGLE_U of
+   * where it started; if nothing lights up it throws the rough aim. It reads only what the
+   * screen shows: Game.preview's hit.
+   */
+  wiggle(deg, u, side) {
+    const g = this.game, k = this.kid, n = this.p.WIGGLE;
+    for (let i = 0; i < n; i++) {
+      const s = i === 0 ? 0 : 0.3 + (0.7 * i) / n;
+      const d = Math.max(-30, Math.min(89, deg + (Math.random() * 2 - 1) * s * this.p.WIGGLE_DEG));
+      const uu = Math.max(0, Math.min(1, u + (Math.random() * 2 - 1) * s * this.p.WIGGLE_U));
+      const { dx, dy } = this.dir(d, side);
+      const th = this.throwAt(dx, dy, uu);
+      const hit = g.preview(k, th.dx, th.dy, th.speed).hit;
+      if (hit && !hit.self) { this.ringed++; return { deg: d, u: uu }; }
+    }
+    return { deg, u };
   }
 
   /** Rarely notices a ball coming, and jumps or ducks a beat late. */

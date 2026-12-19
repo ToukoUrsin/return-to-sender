@@ -11,6 +11,9 @@ const ICE = new THREE.Color(0x8fd8ff);
 const WHITE = new THREE.Color(0xffffff);
 const RED = new THREE.Color(0xff5a5a);
 const OUTCOME_COLOR = { land: WHITE, orbit: ICE, escape: RED };
+const TARGET_COLOR = 0xe5383b;  // your parka (levels.js READ.parkas.player): "your throw gets them"
+const WARN_COLOR = 0xffc83a;    // amber: your own ball is coming back at you
+const TARGET_PX = 64;           // the target ring is at least this wide on screen
 const TRAIL_COLOR = { player: new THREE.Color(0xff7a6b), bot: new THREE.Color(0x5cc2ff) };
 const TRAIL_N = 30;
 const GHOST_TRAIL_N = 170;       // demo throws leave ~3 s of glowing path: the lesson
@@ -214,6 +217,7 @@ export class Renderer {
     this.buildSky();
     this.buildPools();
     this.buildMarker();
+    this.buildAimMarks();
 
     this.kidMeshes = new Map();
     this.ballMeshes = new Map();
@@ -508,6 +512,86 @@ export class Renderer {
     mk.scale.setScalar(m.size);
     mk.children[1].material.opacity = op;
     mk.children[0].material.opacity = op * 0.55;
+  }
+
+  /**
+   * Aiming marks (#42): a ring in your colour round the kid your aimed throw would hit,
+   * and a small amber warning sign by your own kid when it would come back at you.
+   */
+  buildAimMarks() {
+    const basic = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false });
+    const ring = new THREE.Group();
+    const ringEdge = new THREE.Mesh(new THREE.RingGeometry(0.84, 1.16, 48), basic(0x0a1230, 0.6));
+    const ringFill = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.1, 48), basic(TARGET_COLOR, 1));
+    ringEdge.renderOrder = 22; ringFill.renderOrder = 23;
+    ring.add(ringEdge, ringFill);
+    // Four short ticks pointing in: a target, not a halo.
+    const tickGeo = new THREE.PlaneGeometry(0.3, 0.12).translate(0.76, 0, 0);
+    for (let i = 0; i < 4; i++) {
+      const tk = new THREE.Mesh(tickGeo, ringFill.material);
+      tk.rotation.z = (i * Math.PI) / 2 + Math.PI / 4;
+      tk.renderOrder = 23;
+      ring.add(tk);
+    }
+    ring.visible = false;
+    this.targetRing = ring;
+    this.scene.add(ring);
+
+    const warn = new THREE.Group();
+    const tri = (s) => new THREE.ShapeGeometry(new THREE.Shape([
+      new THREE.Vector2(-0.5 * s, -0.42 * s), new THREE.Vector2(0.5 * s, -0.42 * s), new THREE.Vector2(0, 0.5 * s),
+    ]));
+    const ink = 0x2a1606;
+    const edge = new THREE.Mesh(tri(1.32), basic(ink, 0.85));
+    edge.position.y = -0.02;
+    const fill = new THREE.Mesh(tri(1), basic(WARN_COLOR, 1));
+    const bar = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.3).translate(0, 0.02, 0), basic(ink, 1));
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.06, 10).translate(0, -0.25, 0), basic(ink, 1));
+    edge.renderOrder = 24; fill.renderOrder = 25; bar.renderOrder = 26; dot.renderOrder = 26;
+    warn.add(edge, fill, bar, dot);
+    warn.visible = false;
+    this.warnMark = warn;
+    this.scene.add(warn);
+    this.aimTarget = null;
+  }
+
+  /** The kid the aimed throw would meet (Game.preview's hit: { kid, self }), or null. */
+  setAimTarget(hit) { this.aimTarget = hit ? { kid: hit.kid, self: hit.self } : null; }
+
+  /**
+   * Where the aiming marks go, in world units: the target ring round the kid's middle (at
+   * least TARGET_PX across on screen), the warning sign off your kid's head to the screen's
+   * right. Null for whichever isn't showing.
+   */
+  aimMarks(game, roll = this.roll) {
+    const tg = this.aimTarget;
+    if (!tg || !tg.kid || tg.kid.ko) return { ring: null, warn: null };
+    const u = 1 / this.pxPerUnit();
+    if (!tg.self) {
+      const c = game.kidPoint(tg.kid, this.kidTop(1.6));
+      return { ring: { x: c.x, y: c.y, r: Math.max(1.9 * this.kidScale(), 0.5 * TARGET_PX * u) }, warn: null };
+    }
+    const h = game.kidPoint(tg.kid, this.kidTop(2.6));
+    const size = 24 * u, rx = Math.cos(roll - Math.PI / 2), ry = Math.sin(roll - Math.PI / 2);
+    const off = 0.9 * this.kidScale() + size * 0.7;
+    return { ring: null, warn: { x: h.x + rx * off, y: h.y + ry * off, size, rot: roll - Math.PI / 2 } };
+  }
+
+  syncAimMarks(game, t) {
+    const m = this.aimMarks(game), bob = this.motion.bob;
+    const ring = this.targetRing, warn = this.warnMark;
+    ring.visible = !!m.ring;
+    if (m.ring) {
+      ring.position.set(m.ring.x, m.ring.y, 3);
+      ring.scale.setScalar(m.ring.r * (1 + 0.06 * Math.sin(t * 9) * bob));
+      ring.rotation.z = t * 0.8 * bob;
+    }
+    warn.visible = !!m.warn;
+    if (m.warn) {
+      warn.position.set(m.warn.x, m.warn.y, 3);
+      warn.scale.setScalar(m.warn.size * (1 + 0.08 * Math.sin(t * 12) * bob));
+      warn.rotation.z = m.warn.rot;
+    }
   }
 
   // ------------------------------------------------------------------ name tags
@@ -1203,8 +1287,10 @@ export class Renderer {
       const u = n > 1 ? i / (n - 1) : 0;
       pos.setXYZ(i, points[j * 2], points[j * 2 + 1], 0.8);
       col.setXYZ(i, c.r, c.g, c.b);
-      size.setX(i, 0.62 - 0.36 * u);
-      alpha.setX(i, fadeTail ? 1 - 0.75 * u : 1 - 0.3 * u);
+      // Escaping throws stay bold to the end: the red must read as "this one's gone".
+      const esc = outcome === 'escape';
+      size.setX(i, esc ? 0.7 - 0.2 * u : 0.62 - 0.36 * u);
+      alpha.setX(i, esc ? 1 - 0.35 * u : fadeTail ? 1 - 0.75 * u : 1 - 0.3 * u);
     }
     pos.needsUpdate = col.needsUpdate = size.needsUpdate = alpha.needsUpdate = true;
     g.setDrawRange(0, n);
@@ -1219,7 +1305,7 @@ export class Renderer {
     }
   }
 
-  hidePreview() { this.preview.geometry.setDrawRange(0, 0); this.arrow.visible = false; }
+  hidePreview() { this.preview.geometry.setDrawRange(0, 0); this.arrow.visible = false; this.aimTarget = null; }
 
   // ------------------------------------------------------------------ kids
 
@@ -1864,6 +1950,7 @@ export class Renderer {
     this.placePlanet(game, dt);
     this.syncKids(game, dt, t);
     this.syncMarker(game, t);
+    this.syncAimMarks(game, t);
     this.syncTags(game);
     this.syncBalls(game);
     this.syncEdgeMarkers(game);
