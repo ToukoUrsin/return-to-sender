@@ -329,12 +329,22 @@ shot without text. Ghosts are harmless and leave long gold trails.
 - Title: the kid idles on Pebble under RETURN TO SENDER set in an arc in the
   sky, a gold ball circling. One quiet line: "Newton, 1728: …". Tap, click,
   Space or Enter starts.
-- A run is the five moons in order. After each duel a results card shows
-  hits, Around-the-World hits and own returns taken; Next goes on (Enter
-  too). Win or lose, the run goes on to the next moon; the finish card
-  shows moons won out of five, totals, the best result, and Play again.
-- Best result: `localStorage['rts-best']`, ranked by moons won, then hits,
-  then fewer own returns. `rts-intro-done` makes replays skip the opening.
+- A run is the five moons in order, with **three mittens** (lives). After each
+  duel a results card shows WON/LOST, the mittens left, hits, the ring and
+  the tricks; its button goes on (Enter too).
+  - Won: "Next moon" (or "Finish" after the last).
+  - Lost: costs a mitten and offers "Try again": the same moon again, its
+    name card saying TRY AGAIN, without the demo throw. The opening never
+    replays, even after losing Pebble.
+  - The third loss: "Finish", and the finish card says "Out of mittens on
+    <moon>".
+- The name card shows the mittens left under the crew. The finish card shows
+  moons cleared out of five, mittens lost, totals, the best result, and Play
+  again (three new mittens, from Pebble).
+- Best result: `localStorage['rts-best']`, ranked by moons cleared, then fewer
+  mittens lost, then hits, then fewer own returns (`better()` in run.js).
+  Bests saved before mittens have no `mittensLost` and read as 0 mittens lost
+  (`readBest()`). `rts-intro-done` makes replays skip the opening.
 
 ## Controls
 

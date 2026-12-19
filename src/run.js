@@ -1,4 +1,6 @@
 // A run: title -> five moons (a best-of-3 duel each, results card between) -> finish.
+// Three mittens (lives): losing a moon costs one and that moon is replayed ("Try again");
+// winning moves on. Out of mittens, the run ends on the finish card.
 // Pure logic: no DOM, no three.js. `storage` is localStorage or any { getItem, setItem }.
 import { Game } from './game.js';
 import { crewOfLevel } from './crew.js';
@@ -8,10 +10,24 @@ import { LEVELS } from './levels.js';
 const BEST_KEY = 'rts-best';
 const INTRO_KEY = 'rts-intro-done';
 
-/** Orders two results: more moons won first, then more hits, then fewer own returns. */
+export const MITTENS = 3;
+
+/**
+ * A saved best in today's shape. Bests saved before mittens existed have no
+ * `mittensLost`: they read as "moons won, 0 mittens lost". Anything unreadable is null.
+ */
+export function readBest(v) {
+  if (!v || typeof v !== 'object' || !Number.isFinite(v.moons)) return null;
+  return { ...v, hits: v.hits || 0, ownReturns: v.ownReturns || 0, mittensLost: v.mittensLost || 0 };
+}
+
+/** Orders two results: more moons cleared, then fewer mittens lost, then more hits, then fewer own returns. */
 export function better(a, b) {
+  b = readBest(b);
   if (!b) return true;
+  a = readBest(a);
   if (a.moons !== b.moons) return a.moons > b.moons;
+  if (a.mittensLost !== b.mittensLost) return a.mittensLost < b.mittensLost;
   if (a.hits !== b.hits) return a.hits > b.hits;
   return a.ownReturns < b.ownReturns;
 }
@@ -30,7 +46,8 @@ export class Run {
     this.events = [];
     this.results = [];
     this.moonIndex = 0;
-    this.best = this.load(BEST_KEY);
+    this.mittens = MITTENS;
+    this.best = readBest(this.load(BEST_KEY));
     this.introDone = !!this.load(INTRO_KEY);
     this.showTitle();
   }
@@ -60,6 +77,7 @@ export class Run {
   start() {
     this.results = [];
     this.moonIndex = 0;
+    this.mittens = MITTENS;
     this.startMoon();
   }
 
@@ -71,6 +89,7 @@ export class Run {
   boot({ moon = 0, skip = false } = {}) {
     if (moon >= 1 && moon <= LEVELS.length) {
       this.results = [];
+      this.mittens = MITTENS;
       this.moonIndex = moon - 1;
       this.startMoon();
     } else if (skip) {
@@ -78,18 +97,27 @@ export class Run {
     }
   }
 
-  startMoon() {
+  /** retry: the same moon again after losing it: never the opening, no demo throw. */
+  startMoon(retry = false) {
     const L = LEVELS[this.moonIndex];
-    const intro = this.moonIndex === 0 && (this.forceIntro || (!this.introDone && !this.skipIntro));
+    const intro = !retry && this.moonIndex === 0 && (this.forceIntro || (!this.introDone && !this.skipIntro));
     this.forceIntro = false;
     this.state = 'moon';
-    this.setGame(new Game({ level: this.moonIndex, intro, up: this.upFor(L) }));
+    this.retry = retry;
+    this.setGame(new Game({ level: this.moonIndex, intro, noDemo: retry, up: this.upFor(L) }));
   }
 
-  /** From the results card: on to the next moon, or the finish card after the last. */
+  /**
+   * From the results card: a lost moon is tried again while mittens last, a won one
+   * moves on; the finish card after the last moon or the last mitten.
+   */
   next() {
     if (this.state !== 'results') return;
-    if (this.moonIndex + 1 < LEVELS.length) {
+    const r = this.results.at(-1);
+    if (r && !r.won) {
+      if (this.mittens > 0) this.startMoon(true);
+      else this.finish();
+    } else if (this.moonIndex + 1 < LEVELS.length) {
       this.moonIndex++;
       this.startMoon();
     } else {
@@ -98,9 +126,13 @@ export class Run {
   }
 
   totals() {
-    const t = { moons: 0, hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0, played: this.results.length };
+    const t = {
+      moons: 0, mittensLost: 0, mittens: this.mittens, hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0,
+      played: this.results.length, out: null,
+    };
     for (const r of this.results) {
       if (r.won) t.moons++;
+      else t.mittensLost++;
       t.hits += r.stats.hits;
       t.atw += r.stats.atw;
       t.bank += r.stats.bank;
@@ -108,6 +140,9 @@ export class Run {
       t.doubleReturns += r.stats.doubleReturns || 0;
       t.botReturns += r.stats.botReturns || 0;
     }
+    // Out of mittens: the moon the run ended on.
+    const last = this.results.at(-1);
+    if (this.mittens <= 0 && last && !last.won) t.out = last.name;
     return t;
   }
 
@@ -129,10 +164,16 @@ export class Run {
       if (e.type === 'returnToSender' && e.intro) { this.introDone = true; this.save(INTRO_KEY, true); }
       if (e.type === 'duelEnd' && this.state === 'moon') {
         const L = LEVELS[this.moonIndex];
-        const r = { index: this.moonIndex, name: L.name, won: e.won, score: e.score, stats: e.stats, multiBody: L.bodies.length > 1, crew: crewOfLevel(L) };
+        if (!e.won) this.mittens = Math.max(0, this.mittens - 1);
+        const r = {
+          index: this.moonIndex, name: L.name, won: e.won, score: e.score, stats: e.stats, multiBody: L.bodies.length > 1,
+          crew: crewOfLevel(L), mittens: this.mittens, retry: !!this.retry,
+        };
         this.results.push(r);
         this.state = 'results';
-        this.emit('results', { result: r, last: this.moonIndex === LEVELS.length - 1, totals: this.totals() });
+        // last: the card's button leads to the finish card (the last moon won, or the last mitten gone).
+        const last = e.won ? this.moonIndex === LEVELS.length - 1 : this.mittens === 0;
+        this.emit('results', { result: r, last, totals: this.totals() });
       }
       this.events.push(e);
     }

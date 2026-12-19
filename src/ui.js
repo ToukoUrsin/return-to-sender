@@ -11,6 +11,29 @@ export function vsLine(crew = []) {
   return `vs ${names.length > 1 ? `${names.slice(0, -1).join(', ')} &amp; ${names.at(-1)}` : names[0]}`;
 }
 
+/** The run's lives as a row of mittens: `left` filled, the lost ones as empty outlines. */
+export function mittenRow(left, max = 3) {
+  const m = [];
+  for (let i = 0; i < max; i++) m.push(`<span class="mitten${i < left ? '' : ' gone'}"></span>`);
+  return `<span class="mittens" role="img" aria-label="${left} of ${max} mittens left">${m.join('')}</span>`;
+}
+
+/** Text for a mitten count: "1 mitten", "2 mittens". */
+export const mittensText = (n) => `${n} mitten${n === 1 ? '' : 's'}`;
+
+/** The results card's button: a won moon moves on, a lost one is tried again, the last card finishes. */
+export function resultsButton(r, last) {
+  if (last) return 'Finish';
+  return r.won ? 'Next moon' : 'Try again';
+}
+
+/** The finish card's best line, or '' when this run is the best. */
+export function bestLine(best, isBest, total) {
+  if (isBest) return 'New best!';
+  if (!best) return '';
+  return `Best: ${best.moons} / ${total} moons, ${mittensText(best.mittensLost || 0)} lost, ${best.hits} hits`;
+}
+
 /** Trick shots: stamp colour class and the line under the stamp. */
 export const TRICKS = {
   'AROUND THE WORLD': { cls: 't-atw', sub: (i) => (i.laps >= 1.85 ? `${Math.floor(i.laps + 0.15)} LAPS` : 'ONE FULL LAP') },
@@ -220,12 +243,18 @@ export class UI {
 
   hud(show) { this.hudEl.classList.toggle('hidden', !show); }
 
-  /** A moon's name card: "2 / 5" and the name, slammed in like a stamp, then gone. */
-  nameCard(name, n, total, crew = []) {
+  /**
+   * A moon's name card: "2 / 5" and the name, slammed in like a stamp, then gone.
+   * mittens: the run's lives left (a row under the crew); retry: this moon again after a loss.
+   */
+  nameCard(name, n, total, crew = [], mittens = null, retry = false) {
     const el = this.namecardEl;
-    el.querySelector('.nc-num').textContent = `${n} / ${total}`;
+    el.querySelector('.nc-num').textContent = `${n} / ${total}${retry ? ' · TRY AGAIN' : ''}`;
     el.querySelector('.nc-name').textContent = name;
     el.querySelector('.nc-vs').innerHTML = vsLine(crew);
+    let mEl = el.querySelector('.nc-mittens');
+    if (!mEl) { mEl = document.createElement('div'); mEl.className = 'nc-mittens'; el.appendChild(mEl); }
+    mEl.innerHTML = mittens == null ? '' : mittenRow(mittens);
     el.className = '';
     void el.offsetWidth;
     el.className = 'show';
@@ -265,16 +294,18 @@ export class UI {
       <div class="card-title">${esc(r.name)}</div>
       <div class="card-vs">${vsLine(r.crew)}</div>
       <div class="card-stamp ${r.won ? 'won' : 'lost'}">${r.won ? 'WON' : 'LOST'} ${r.score.player}:${r.score.bot}</div>
+      ${r.mittens == null ? '' : `<div class="card-mittens${r.won ? '' : ' lost'}">${mittenRow(r.mittens)}<span>${r.won ? '' : 'Lost a mitten. '}${mittensText(r.mittens)} left</span></div>`}
       <table class="stats">${rows.map(statRow).join('')}</table>`,
-    last ? 'Finish' : 'Next moon', () => this.onNext?.());
+    resultsButton(r, last), () => this.onNext?.());
   }
 
   finish(t, best, isBest, total) {
+    const out = t.out ? `Out of mittens on ${esc(t.out)}` : 'Run complete';
     this.openCard(`
-      <div class="card-title">Run complete</div>
+      <div class="card-title">${out}</div>
       <div class="card-stamp ${t.moons >= 3 ? 'won' : 'lost'}">${t.moons} / ${total} MOONS</div>
-      <table class="stats">${[['Hits', t.hits], ...trickRows(t, true), ['Own returns taken', t.ownReturns]].map(statRow).join('')}</table>
-      <div class="best">${isBest ? 'New best!' : best ? `Best: ${best.moons} / ${total} moons, ${best.hits} hits` : ''}</div>`,
+      <table class="stats">${[['Mittens lost', t.mittensLost || 0], ['Hits', t.hits], ...trickRows(t, true), ['Own returns taken', t.ownReturns]].map(statRow).join('')}</table>
+      <div class="best">${bestLine(best, isBest, total)}</div>`,
     'Play again', () => this.onAgain?.());
   }
 
