@@ -766,19 +766,30 @@ export class Renderer {
       if (b) add(b.x, b.y);
       rate = 3;
     } else {
+      const portrait = this.camera.aspect < 0.85;
+      // Close on your kid only while nothing else matters (the opening, landscape).
+      const close = !portrait && game.state === 'intro' && !game.intro.ball;
       // Always: the player, with sky above them.
       add(pc * (R - 2.5), ps * (R - 2.5));
       add(pc * (R + 7.5), ps * (R + 7.5));
       add(pc * R - ps * 6, ps * R + pc * 6);
       add(pc * R + ps * 6, ps * R - pc * 6);
-      // The bot when it's on our side of the moon.
-      const ba = game.kidAngle(game.bot);
-      let sep = ba - pa;
-      sep = Math.abs(Math.atan2(Math.sin(sep), Math.cos(sep)));
-      if (sep < 1.9) { const bh = game.headPos(game.bot); add(bh.x, bh.y); }
-      // Wide: anything flying or being aimed.
+      if (!close) {
+        // Every moon in full, with a kid-height margin, so no kid is ever off-screen.
+        for (const body of game.bodies) {
+          const m = body.r + 3.9;
+          for (let i = 0; i < 16; i++) { const q = (i / 16) * Math.PI * 2; add(body.x + Math.cos(q) * m, body.y + Math.sin(q) * m); }
+          if (body.peak) {
+            const pa2 = body.peak.angle + (game.spinAngle || 0), pr = body.r + body.peak.h + 3.9;
+            add(body.x + Math.cos(pa2) * pr, body.y + Math.sin(pa2) * pr);
+          }
+        }
+      }
+      // Wide: anything flying or being aimed (capped on portrait so kids stay readable).
+      const cap = portrait ? R + 4.5 : MAX_WIDE_R;
       let wideR = 0;
       for (const b of game.balls) {
+        if (b.ghost && b.title) continue;
         const r = Math.hypot(b.x, b.y);
         wideR = Math.max(wideR, b.outcome === 'escape' ? r : Math.max(r, b.apo || 0));
       }
@@ -787,12 +798,11 @@ export class Renderer {
         for (let i = 0; i < ap.length; i += 2) wideR = Math.max(wideR, Math.hypot(ap[i], ap[i + 1]));
         wideR = Math.max(wideR, R + 3.5);
       }
-      if (game.state === 'play' || game.state === 'roundStart' || game.state === 'roundEnd') wideR = Math.max(wideR, game.balls.length ? R + 3.5 : 0);
       if (wideR > 0) this.wideHold = 1.4;
       else this.wideHold -= dt;
       if (wideR > 0 || this.wideHold > 0) {
-        if (wideR > 0) this.lastWideR = Math.min(MAX_WIDE_R, Math.max(R + 3.8, wideR + 1.2));
-        const wr = this.lastWideR || R + 3.8;
+        if (wideR > 0) this.lastWideR = Math.min(cap, Math.max(R + 3.8, wideR + 1.2));
+        const wr = Math.min(cap, this.lastWideR || R + 3.8);
         for (let i = 0; i < 12; i++) { const q = (i / 12) * Math.PI * 2; add(Math.cos(q) * wr, Math.sin(q) * wr); }
       }
     }
