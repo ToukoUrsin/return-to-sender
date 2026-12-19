@@ -1,4 +1,4 @@
-// Frame budget under node (no GPU):  node tools/perf-check.mjs [seconds per moon]
+// Frame budget under node (no GPU):  node tools/perf-check.mjs [seconds per moon (default 20)] [--top]
 // Builds the real Renderer (whole scene, every mesh) around a stand-in for WebGL, and
 // plays bot-vs-bot duels on every moon at desktop and phone sizes. Per frame it measures:
 //   cpu    JS time in game + bots + renderer.frame (what a phone's CPU has to do)
@@ -77,6 +77,9 @@ class FakeGL {
 
 
 const SECS = Number(process.argv.slice(2).find((a) => /^[\d.]+$/.test(a)) || 20);
+// Per moon: CPU time over the first SECS / 2 s of a duel, allocations over 1.5 x SECS s after
+// it. (Allocations over 10 s of one duel swung by +-40 KB/frame from run to run.)
+const CPU_FRAMES = Math.round(SECS * 30), ALLOC_FRAMES = Math.round(SECS * 90);
 const TOP = process.argv.includes('--top');     // also list the biggest allocators per moon
 let bad = 0;
 const must = (c, m) => { if (!c) { console.log(`FAIL ${m}`); bad++; } };
@@ -106,20 +109,17 @@ for (const [w, h, label] of [[1280, 720, 'desktop'], [390, 844, 'phone']]) {
   }
   for (let li = 0; li < LEVELS.length; li++) {
     const L = LEVELS[li];
-    const g = new Game({ level: li, up: L.up ? L.up(touch) : Math.PI / 2 });
-    r.setLevel(L, g);
-    const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
-    bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
-    const cpu = [], draws = [];
-    let frames = 0, t = 0, sampling = false;
-    // Frames 0-2 s: warm-up (first meshes, JIT). Then CPU time without the profiler for
-    // the first half, allocations with it for the second (the profiler slows code down).
-    const half = Math.floor((SECS * 60) / 2) + 60;
-    for (let i = 0; i < SECS * 60 + 120 && g.state !== 'done'; i++) {
-      if (i === half) {
-        await post('HeapProfiler.startSampling', { samplingInterval: 256, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
-        sampling = true;
-      }
+    const duel = () => {
+      const g = new Game({ level: li, up: L.up ? L.up(touch) : Math.PI / 2 });
+      r.setLevel(L, g);
+      const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
+      bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
+      return { g, bots };
+    };
+    let d = duel(), t = 0;
+    /** One frame of the duel; returns its CPU time (ms). */
+    const step = () => {
+      const { g, bots } = d;
       const c0 = performance.now();
       for (const b of bots) b.update(1 / 60);
       for (const e of g.events) {
@@ -131,19 +131,27 @@ for (const [w, h, label] of [[1280, 720, 'desktop'], [390, 844, 'phone']]) {
       g.events.length = 0;
       g.update(1 / 60);
       r.frame(g, 1 / 60, t);
-      const c2 = performance.now();
       t += 1 / 60;
-      if (i < 120) continue;
-      draws.push(gl.info.render.calls);
-      if (sampling) frames++;
-      else cpu.push(c2 - c0 - gl.overhead);
-    }
-    // Allocation by call stack: under Renderer.frame = renderer, the rest = game + bots
-    // (the stand-in GL's own work is not counted).
-    let aR = 0, aG = 0;
-    if (sampling) {
+      return performance.now() - c0 - gl.overhead;
+    };
+    const live = () => d.g.state !== 'done';
+    // 2 s of warm-up (first meshes, JIT), then CPU time without the profiler (it slows code
+    // down) for CPU_FRAMES, then allocations with it for ALLOC_FRAMES. Garbage comes in bursts
+    // (a duel's first throws, a round's end), so allocations are averaged over many frames,
+    // in as many duels on this moon as that takes; a new duel's setup and warm-up are not
+    // sampled.
+    const cpu = [], draws = [];
+    for (let i = 0; i < 120 && live(); i++) step();
+    while (cpu.length < CPU_FRAMES && live()) { cpu.push(step()); draws.push(gl.info.render.calls); }
+    let frames = 0, aR = 0, aG = 0;
+    const top = new Map();     // --top: the biggest allocators, by function
+    while (frames < ALLOC_FRAMES) {
+      if (!live()) { d = duel(); for (let i = 0; i < 120 && live(); i++) step(); continue; }
+      await post('HeapProfiler.startSampling', { samplingInterval: 256, includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true });
+      while (frames < ALLOC_FRAMES && live()) { step(); draws.push(gl.info.render.calls); frames++; }
       const { profile } = await post('HeapProfiler.stopSampling');
-      const top = new Map();     // --top: the biggest allocators, by function
+      // Allocation by call stack: under Renderer.frame = renderer, the rest = game + bots
+      // (the stand-in GL's own work is not counted).
       const walk = (n, inRender, inFake) => {
         const fr = n.callFrame, file = path.basename(fr.url);
         const fake = inFake || (fr.functionName === 'render' && fr.url.endsWith('perf-check.mjs'));
@@ -156,17 +164,16 @@ for (const [w, h, label] of [[1280, 720, 'desktop'], [390, 844, 'phone']]) {
         for (const c of n.children) walk(c, rend, fake);
       };
       walk(profile.head, false, false);
-      if (TOP) {
-        for (const [k, v] of [...top].sort((a, b) => b[1] - a[1]).slice(0, 12)) console.log(`    ${(v / frames / 1024).toFixed(1).padStart(6)} KB/frame  ${k}`);
-      }
-      aR /= frames; aG /= frames;
     }
+    if (TOP) {
+      for (const [k, v] of [...top].sort((a, b) => b[1] - a[1]).slice(0, 12)) console.log(`    ${(v / frames / 1024).toFixed(1).padStart(6)} KB/frame  ${k}`);
+    }
+    aR /= frames; aG /= frames;
     cpu.sort((a, b) => a - b);
     const avg = cpu.reduce((a, b) => a + b, 0) / cpu.length, p95 = cpu[Math.floor(cpu.length * 0.95)];
     const dMax = Math.max(...draws), dAvg = draws.reduce((a, b) => a + b, 0) / draws.length;
-    const allocNote = '';
     console.log(`${label.padEnd(7)} ${L.name.padEnd(18)} cpu avg ${avg.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms · draws avg ${dAvg.toFixed(0)}, max ${dMax} · ` +
-      `alloc/frame game ${(aG / 1024).toFixed(1)} KB, render ${(aR / 1024).toFixed(1)} KB${allocNote}`);
+      `alloc/frame game ${(aG / 1024).toFixed(1)} KB, render ${(aR / 1024).toFixed(1)} KB`);
     must(avg <= BUDGET.cpuAvg, `${label} ${L.name}: cpu avg ${avg.toFixed(2)} > ${BUDGET.cpuAvg} ms`);
     must(p95 <= BUDGET.cpuP95, `${label} ${L.name}: cpu p95 ${p95.toFixed(2)} > ${BUDGET.cpuP95} ms`);
     must(dMax <= BUDGET.drawsMax, `${label} ${L.name}: ${dMax} draw calls > ${BUDGET.drawsMax}`);

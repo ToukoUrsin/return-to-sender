@@ -1,5 +1,5 @@
 // Bot brains. Pure logic on top of Game; runs under node.
-import { makeParticle, verlet, touchingBody, angleDelta, surfaceR, BALL_R } from './physics.js';
+import { touchingBody, angleDelta, surfaceR, BALL_R } from './physics.js';
 import { KID } from './game.js';
 import { playOf } from './crew.js';
 
@@ -51,6 +51,27 @@ const readOf = (g) => { let r = reads.get(g); if (!r) reads.set(g, r = { mobile:
 
 function gauss() {
   return (Math.random() + Math.random() + Math.random() - 1.5) * 1.414;
+}
+
+// The bots' look-ahead flies its own scratch particles with its own copy of physics.js's
+// velocity Verlet. physics.js's verlet also steps the game's balls, which take many shapes
+// (halo, ring, lap counts): its stores go generic and box every number, and inlined into the
+// aim search that was ~100 KB of garbage a frame (perf-check). These only ever see a Probe.
+class Probe { constructor() { this.x = 0.5; this.y = 0.5; this.vx = 0.5; this.vy = 0.5; this.ax = 0.5; this.ay = 0.5; } }
+function probeAccel(p, bodies) {
+  let ax = 0, ay = 0;
+  for (let i = 0; i < bodies.length; i++) {
+    const b = bodies[i], dx = p.x - b.x, dy = p.y - b.y, r2 = dx * dx + dy * dy, q = -b.gm / (r2 * Math.sqrt(r2));
+    ax += q * dx; ay += q * dy;
+  }
+  p.ax = ax; p.ay = ay;
+}
+function probeStep(p, bodies, dt) {
+  const h = dt * 0.5;
+  p.vx += p.ax * h; p.vy += p.ay * h;
+  p.x += p.vx * dt; p.y += p.vy * dt;
+  probeAccel(p, bodies);
+  p.vx += p.ax * h; p.vy += p.ay * h;
 }
 
 export class Bot {
@@ -287,14 +308,14 @@ export class Bot {
     const circles = g.kidCircles(k);
     k.duck = duck; k.alt = alt;
     const body = g.bodyOf(k), ground = g.groundR(k);
-    const p = (this.probe ||= { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0 });
+    const p = (this.probe ||= new Probe());
     for (const b of g.balls) {
       if (b.halo || b.ghost || this.decided.has(b.id)) continue;   // the halo hits nobody
       if (b.owner === k && !b.cleared) continue;
       p.x = b.x; p.y = b.y; p.vx = b.vx; p.vy = b.vy; p.ax = b.ax; p.ay = b.ay;
       let hitT = -1, hitH = 0;
       for (let t = 0; t < THREAT_T; t += AIM_DT) {
-        verlet(p, g.bodies, AIM_DT);
+        probeStep(p, g.bodies, AIM_DT);
         if (touchingBody(g.bodies, p.x, p.y, b.r * 0.6)) break;
         for (const c of circles) {
           const rr = c.r + b.r + 0.1;
@@ -350,11 +371,13 @@ export class Bot {
    */
   scoreThrow(rel, dvx, dvy, tgt, own, maxT, timeCost, selfCost) {
     const g = this.game;
-    const p = makeParticle(rel.x, rel.y, rel.vx + dvx, rel.vy + dvy, g.bodies);
+    const p = this.sp || (this.sp = new Probe());     // one scratch particle, reused
+    p.x = rel.x; p.y = rel.y; p.vx = rel.vx + dvx; p.vy = rel.vy + dvy;
+    probeAccel(p, g.bodies);
     const th = this.th || (this.th = { x: 0, y: 0 });
     let minD2 = Infinity, minT = 0, selfRisk = false, cleared = false;
     for (let t = AIM_DT; t < maxT; t += AIM_DT) {
-      verlet(p, g.bodies, AIM_DT);
+      probeStep(p, g.bodies, AIM_DT);
       if (touchingBody(g.bodies, p.x, p.y, BALL_R * 0.6)) break;
       // Target keeps walking as it is now (and rides its moon's spin).
       g.predictHead(tgt, t, 0.7, th);
@@ -477,21 +500,22 @@ export class Bot {
     // Velocity Verlet (physics.js) on locals: this runs for dozens of candidates a frame,
     // and stores to an object's fields would allocate on every step.
     const bodies = g.bodies, nb = bodies.length, dt = AIM_DT, hdt = dt / 2;
+    // (No helper closure for the gravity sum: locals it captured would be boxed on every write.)
     let px = rel.x, py = rel.y, vx = rel.vx + dvx, vy = rel.vy + dvy, ax = 0, ay = 0;
-    const accel = () => {
-      ax = 0; ay = 0;
-      for (let i = 0; i < nb; i++) {
-        const o = bodies[i], dx = px - o.x, dy = py - o.y, r2 = dx * dx + dy * dy, q = -o.gm / (r2 * Math.sqrt(r2));
-        ax += q * dx; ay += q * dy;
-      }
-    };
-    accel();
+    for (let i = 0; i < nb; i++) {
+      const o = bodies[i], dx = px - o.x, dy = py - o.y, r2 = dx * dx + dy * dy, q = -o.gm / (r2 * Math.sqrt(r2));
+      ax += q * dx; ay += q * dy;
+    }
     const reach = KID.headR + BALL_R;
     const h = this.th || (this.th = { x: 0.5, y: 0.5 });
     let clear = Infinity;
     for (let t = AIM_DT; t < maxT; t += AIM_DT) {
       vx += ax * hdt; vy += ay * hdt; px += vx * dt; py += vy * dt;
-      accel();
+      ax = 0; ay = 0;
+      for (let i = 0; i < nb; i++) {
+        const o = bodies[i], dx = px - o.x, dy = py - o.y, r2 = dx * dx + dy * dy, q = -o.gm / (r2 * Math.sqrt(r2));
+        ax += q * dx; ay += q * dy;
+      }
       vx += ax * hdt; vy += ay * hdt;
       if (touchingBody(bodies, px, py, BALL_R * 0.6)) return -1;
       // Our own head early on; after that, our ducked head (we duck when it comes back).

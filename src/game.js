@@ -604,6 +604,9 @@ export class Game {
       id: nextId++, ...p, r: BALL_R, owner: k, age: 0, cleared: false,
       swept: 0, prevAng: Math.atan2(rel.y - this.lapCenter.y, rel.x - this.lapCenter.x),
       outcome, apo, banked: false,
+      // Set later (bots.js, sweepMoons), declared here: every field added to a ball later
+      // is another shape for the code that steps balls to handle (perf-check).
+      ring: false, moonSwept: null, moonAng: null,
     };
     this.balls.push(ball);
     if (outcome === 'orbit') this.capRing();
