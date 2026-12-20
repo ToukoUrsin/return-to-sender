@@ -19,6 +19,9 @@
 // held previews); the round-end and trick stamps land clear of the kids (stampSpot); a bot's
 // speech bubble is clear of every kid (bubbleSpot); the name card is off the middle half of
 // your moon (cardSpot, smaller if need be: CARD_SCALES).
+// #74: the opening's first aim is framed wide: the bot, the moon and the aim's lap in view;
+// a stamp with no room clear of the kids lands smaller (STAMP_SCALES), and only with no room
+// anywhere over a bot in the air or knocked out.
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
@@ -156,9 +159,10 @@ const overlaps = (a, b) => a.r > b.l && a.l < b.r && a.b > b.t && a.t < b.b;
  * #54: the box (hint or banner) clear of every kid's drawn body and of the aim previews
  * given (world points). Null when fine.
  */
-function uiClear(r, g, box, what, previews = []) {
+function uiClear(r, g, box, what, previews = [], only = null) {
   r.camera.updateMatrixWorld();
   for (const k of g.kids) {
+    if (only && !only(k)) continue;
     const kb = kidBox(r, g, k);
     if (overlaps(box, kb)) return `${what} (${box.l.toFixed(0)}..${box.r.toFixed(0)} x ${box.t.toFixed(0)}..${box.b.toFixed(0)}) overlaps ${k.isPlayer ? 'your kid' : k.name} (${kb.l.toFixed(0)}..${kb.r.toFixed(0)} x ${kb.t.toFixed(0)}..${kb.b.toFixed(0)}), state ${g.state}`;
   }
@@ -169,6 +173,24 @@ function uiClear(r, g, box, what, previews = []) {
     }
   }
   return null;
+}
+
+/**
+ * #74: is there any spot for a box hw x hh px (half sizes) between the HUD pads, on a 4 px
+ * grid, clear of every kid (kidBox, as uiClear tests)? For a stamp the renderer put over a
+ * moving kid (spotLoose): it may only do that when there is none.
+ */
+function anyClear(r, g, hw, hh) {
+  r.camera.updateMatrixWorld();
+  const boxes = g.kids.map((k) => kidBox(r, g, k));
+  const top = r.padTop * r.h + 4 + hh, bottom = r.h - r.padBottom * r.h - 4 - hh;
+  for (let y = top; y <= bottom; y += 4) {
+    for (let x = 8 + hw; x <= r.w - 8 - hw; x += 4) {
+      const box = { l: x - hw, r: x + hw, t: y - hh, b: y + hh };
+      if (!boxes.some((kb) => overlaps(box, kb))) return true;
+    }
+  }
+  return false;
 }
 
 /** Aim previews a player may hold during the banner: flat in the orbit band and 45 deg lobs, both ways. */
@@ -422,6 +444,35 @@ for (const [w, h] of [[1280, 720], [390, 844]]) {
   }
 }
 
+// 4c. #74 (playtest 7: the first aim was a tight close-up, Mabel and most of the moon off
+//     screen): from the start of the opening, held for 3 s, a flat orbit's preview: from 0.5 s
+//     on (the camera eases out of the title shot) Mabel, the whole moon's rim and the preview's
+//     lap are in frame, desktop and phone.
+for (const [w, h] of [[1280, 720], [390, 844]]) {
+  const g = new Game({ intro: true }), r = cameraRig(w, h, g);
+  let t = 0, bad = null, n = 0;
+  while (t < 3 && !bad) {
+    const f = g.frame(g.player);
+    r.aimPoints = g.preview(g.player, -f.tx, -f.ty, 19).points;
+    g.update(1 / 60); r.updateCamera(g, 1 / 60); t += 1 / 60;
+    if (t < 0.5) continue;
+    r.camera.updateMatrixWorld();
+    const b = g.bodies[0], pts = [];
+    for (let i = 0; i < 24; i++) { const q = (i / 24) * Math.PI * 2; pts.push([b.x + Math.cos(q) * b.r, b.y + Math.sin(q) * b.r, 'moon rim']); }
+    for (const hh of [0, r.kidTop()]) { const p = g.kidPoint(g.bot, hh); pts.push([p.x, p.y, g.bot.name]); }
+    const ap = r.aimPoints;
+    for (let i = 0; i < ap.length; i += 8) pts.push([ap[i], ap[i + 1], 'the aim\'s lap']);
+    for (const [x, y, what] of pts) {
+      n++;
+      const { ndc } = toScreen(r, x, y);
+      if (Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) { bad = `${what} out of frame ${t.toFixed(1)} s into the first aim (ndc ${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)}, dist ${r.dist.toFixed(0)})`; break; }
+    }
+  }
+  r.aimPoints = null;
+  if (bad) { console.log(`FAIL opening first aim ${w}x${h}: ${bad}`); fails++; }
+  else console.log(`ok   opening first aim ${w}x${h}: ${g.bot.name}, the moon and the aim's lap in frame (${n} points over 2.5 s, dist ${r.dist.toFixed(0)})`);
+}
+
 /** Every ball in flight is on screen or has an edge marker that sits on screen. Null when fine. */
 function ballsShown(r, g) {
   r.camera.updateMatrixWorld();
@@ -536,7 +587,7 @@ for (let li = 0; li < LEVELS.length; li++) {
     let t = 0, worst = null, offscreen = null, maxDist = 0, lastMiss = null, unshown = null, marked = 0, tagBad = null, bannerBad = null, banners = 0, tucks = 0, held = 0;
     const tagStats = { n: 0, away: 0 }, tagGaps = [];
     let chevN = 0, chevBeside = 0, chevBad = null, cards = 0, cardBad = null;
-    let stampDue = null, stamps = 0, stampBad = null, bubbles = 0, bubbleBad = null;
+    let stampDue = null, stamps = 0, stampBad = null, bubbles = 0, bubbleBad = null, looseStamps = 0, smallStamps = 0;
     const cardScales = [];
     // Spinner: from 2.5 s (settled) the camera holds its position and roll.
     const still = L.spin ? { p: null, roll: 0, dp: 0, dr: 0, from: 2.5, to: 22.5 } : null;
@@ -608,8 +659,17 @@ for (let li = 0; li < LEVELS.length; li++) {
       // where they land.
       if (stampDue && t - stampDue.t >= STAMP_SETTLE / 1000) {
         stamps++;
-        const s = r.stampSpot(g, stampDue.text, stampDue.sub, 'big'), b = stampBox(w, h, stampDue.text, stampDue.sub, 'big');
-        stampBad = stampBad || uiClear(r, g, { l: s.x - b.hw, r: s.x + b.hw, t: s.y - b.hh, b: s.y + b.hh }, `stamp ${stampDue.text}`);
+        const s = r.stampSpot(g, stampDue.text, stampDue.sub, 'big'), b0 = stampBox(w, h, stampDue.text, stampDue.sub, 'big');
+        // #74: a stamp with no room clear of the kids lands smaller (s.scale, as style.css
+        // --stamp-scale draws it); smallest and still no room anywhere (r.spotLoose, checked
+        // here by a search with its box), it may sit over a bot in the air or knocked out,
+        // never on you or a kid on their feet.
+        const b = { hw: b0.hw * s.scale, hh: b0.hh * s.scale };
+        if (s.scale < 1) smallStamps++;
+        const loose = r.spotLoose && !anyClear(r, g, b.hw + 4, b.hh + 4);
+        const onFeet = (k) => k.isPlayer || (!k.ko && k.alt <= 0.5);
+        stampBad = stampBad || uiClear(r, g, { l: s.x - b.hw, r: s.x + b.hw, t: s.y - b.hh, b: s.y + b.hh }, `stamp ${stampDue.text} (x${s.scale})`, [], loose ? onFeet : null);
+        if (loose) looseStamps++;
         stampDue = null;
       } else if (stampDue) r.stampSpot(g, stampDue.text, stampDue.sub, 'big');
       // #64: a bot's speech bubble (the longest line) over its head, clear of every kid
@@ -669,7 +729,7 @@ for (let li = 0; li < LEVELS.length; li++) {
     if (chevBad) { console.log(`FAIL ${L.name} ${w}x${h}: ${chevBad}`); fails++; }
     if (stampBad || stamps < 1) { console.log(`FAIL ${L.name} ${w}x${h}: ${stampBad || `stamps checked only ${stamps} times`}`); fails++; }
     if (bubbleBad || bubbles < 20) { console.log(`FAIL ${L.name} ${w}x${h}: ${bubbleBad || `bubbles checked only ${bubbles} times`}`); fails++; }
-    extra += `, ${stamps} stamps and ${bubbles} bubbles clear of the kids`;
+    extra += `, ${stamps} stamps${smallStamps ? ` (${smallStamps} smaller for room)` : ''}${looseStamps ? ` (${looseStamps} with no room clear of everyone: over a kid in the air or down)` : ''} and ${bubbles} bubbles clear of the kids`;
     if (cardBad || cards < 5) { console.log(`FAIL ${L.name} ${w}x${h}: ${cardBad || `the name card checked only ${cards} times`}`); fails++; }
     extra += `, name card clear of the kids and the moon's middle ${cards} times (at x${Math.min(...cardScales)}..${Math.max(...cardScales)})`;
     extra += `, chevron clear of the score ${chevN} frames (${chevBeside} beside the kid)`;

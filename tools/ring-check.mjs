@@ -5,10 +5,12 @@
 //
 // 1. The halo, forced on every moon: every ball in orbit at round end rises; after the banner
 //    every halo ball is above every kid; nobody walking or hopping under it is hit; a live
-//    ball touching one knocks it down; the duel starts clean; the ring stays <= MAX_RING.
+//    ball knocking one bursts it (#74: it used to fall); the duel starts clean; the ring
+//    stays <= MAX_RING.
 //    #54: a jump can reach it (haloDanger): the share of jumps that bring a halo ball down
 //    rises with the halo, >= DANGER for a halo of HALO_FULL on the single moons (and from
-//    the Mountain's summit); hops never do.
+//    the Mountain's summit); hops never do. #74: in seeded duels, a kid who never leaves the
+//    ground is never hit by a ball from the halo (grounded).
 // 2. Ordinary duels, seeded: no film mode, normal caps, a novice player (tools/novice.mjs,
 //    as in bot-check) against the moon's normal bots. Asserted per moon (TARGETS): the halo
 //    after two rounds (at round 3's start, or when a 2:0 duel ends, which is the same moment)
@@ -164,10 +166,10 @@ function haloTest(li) {
   const h = g.balls.find((b) => b.halo);
   const p = makeParticle(h.x, h.y, (h.x - C.x) * 0.5, (h.y - C.y) * 0.5, g.bodies);
   g.balls.push({ id: 2e6, ...p, r: BALL_R, owner: g.bots[0], age: 1, cleared: true, swept: 0, prevAng: 0, outcome: 'escape', apo: 99, banked: false });
-  const knocked = run(g, 2 / 60).some((e) => e.type === 'knockDown') && !h.halo;
+  const knocked = run(g, 2 / 60).some((e) => e.type === 'knockDown' && e.burst) && !h.halo && !g.balls.includes(h);
   ok(clean && lifted === before && before >= 1 && allUp && minHalo > kidTop && hits === 0 && kept && knocked,
     `${L.name}: clean start ${clean}, ${lifted}/${before} rose, halo from r ${minHalo.toFixed(1)} over kids' tops at ${kidTop.toFixed(1)}, ` +
-    `hits under it (walking, hopping) ${hits}, halo kept ${kept}, knocked down ${knocked}`);
+    `hits under it (walking, hopping) ${hits}, halo kept ${kept}, a knock bursts it ${knocked}`);
 }
 
 /**
@@ -250,6 +252,46 @@ function oneMoonLap() {
   ok(false, 'Double Moon: no throw from any kid\'s spot rose into the halo');
 }
 
+/**
+ * #74 (playtest 7: "The halo fell on you" on a player who stood and walked, never jumping):
+ * GROUNDED seeded duels per moon of a novice who walks about and ducks but never leaves the
+ * ground. No ball that has been in the halo ever hits it, and no round is lost to the halo.
+ * (A ball a lob knocked out of the halo used to fall and hit like any other.)
+ */
+export const GROUNDED = 12;
+function grounded() {
+  seed(7400);
+  useClock(true);
+  for (let li = 0; li < LEVELS.length; li++) {
+    const L = LEVELS[li];
+    let rounds = 0, lost = 0, haloHits = 0, air = 0, haloSeen = 0;
+    for (let d = 0; d < GROUNDED; d++) {
+      const g = new Game({ level: li, up: L.up ? L.up(false) : Math.PI / 2 });
+      const brains = g.bots.map((k, i) => new Bot(g, k, g.player, i));
+      brains.push(new Novice(g, g.player, () => g.bots.find((b) => !b.ko), { DUCK: 1 }));
+      let t = 0, wt = 0, mv = 0;
+      while (g.state !== 'done' && t < 400) {
+        for (const b of brains) b.update(DT);
+        if ((wt -= DT) <= 0) { wt = 0.5 + Math.random() * 2; mv = [-1, 0, 0, 1][Math.floor(Math.random() * 4)]; }
+        g.player.ctrl.move = mv; g.player.ctrl.jump = false;
+        if (g.state === 'play' && !g.player.ko && g.player.alt > 0) air++;
+        g.update(DT); t += DT;
+        if (g.state === 'play') haloSeen = Math.max(haloSeen, g.haloCount());
+        for (const e of g.events) {
+          if (e.type === 'round') for (const b of brains) b.reset();
+          if (e.type === 'roundEnd' && e.won !== null) { rounds++; if (e.won === false && e.cause === 'halo') lost++; }
+          if (e.type === 'hit' && e.kid.isPlayer && (e.ball.carried || e.ball.dropped)) haloHits++;
+        }
+        g.events.length = 0;
+      }
+    }
+    ok(air === 0 && haloHits === 0 && lost === 0,
+      `${L.name.padEnd(18)} a kid who never leaves the ground (${GROUNDED} duels, ${rounds} rounds decided, halo up to ${haloSeen}): ` +
+      `hit by a ball from the halo ${haloHits} times, rounds lost to the halo ${lost}, frames off the ground ${air}`);
+  }
+  useClock(false);
+}
+
 /** Share of jumps a halo of HALO_FULL balls must bring down on the jumper (single moons). */
 export const HALO_FULL = 8, DANGER = 0.3;
 /** #68: share of novice duels reaching round 3 with at least one halo drop (none seen in ~14 live sessions). */
@@ -275,6 +317,7 @@ function danger() {
 function main() {
   for (let li = 0; li < LEVELS.length; li++) haloTest(li);
   danger();
+  grounded();
   oneMoonLap();
   let earlyHits = 0, dirty = 0, over = 0, haloLost = 0, knocks = 0, mid = 0, quiet = 0, cardBad = 0, drops = 0, peaks = 0;
   const played = [], drop3 = { n: 0, with: 0, per: [] };

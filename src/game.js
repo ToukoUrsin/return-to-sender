@@ -35,13 +35,21 @@ export const REPEAT = { deg: 6, speed: 0.06, at: 0.15 };
 // The opening (#54): no throw yet, or a miss, and NUDGE_AFTER s with nothing new: the meter
 // shows the orbit band again and a hand does the drag (a 'nudge' event), until a throw.
 export const NUDGE_AFTER = 4;
-// #58: DEMO_AFTER s into the opening with no orbit yet (and nothing in flight), the bot shows
-// it: a flat orbit from its head that comes round and bonks it. Then "Your turn"; one more
-// miss after that and the duel starts anyway.
-export const DEMO_AFTER = 8;
+// #58: DEMO_AFTER s into the opening with no throw yet, the bot shows it: a flat orbit from
+// its head that comes round and bonks it. #74 (playtest 7: ~45 s from Click to start to the
+// first round): only if you haven't thrown at all, and after it the duel starts (no "Your
+// turn" and one more miss). After a miss your next throw is helped into the orbit band, and
+// OPENING_MAX s in with nothing of yours flying the duel starts anyway. intro-check times
+// scripted first runs from the start to the first GO (at most FIRST_GO_MAX s).
+export const DEMO_AFTER = 5;
+export const OPENING_MAX = 12;
+export const FIRST_GO_MAX = 20;
 const DEMO_WINDUP = 0.9;        // s the bot winds up before its demo throw
-const DEMO_REST = 1.8;          // s after the bonk before it gets up and it's your turn
+const DEMO_REST = 1.2;          // s after the bonk before the duel's banner
 const DEMO_MAX = 9;             // s: the demo ends by then whatever happened
+const JOKE_TIME = 2.8;         // s: the bonk's slow motion and stamp, after your own return
+// #74: the name card after the opening is a short banner (no demo throw: you just saw one).
+const CARD_BRIEF = 1.2;
 
 export const ROUND_TIME = 60;
 export const WINS_NEEDED = 2;   // best of 3
@@ -88,9 +96,11 @@ const BANK_MARGIN = 3.5;        // passing this close to another moon counts as 
 // this fraction of their mean speed (for equal speeds, paths more than ~60 deg apart).
 // Slower meetings (balls in the same lane) bump and fly on, so a ring can form.
 const HEAD_ON = 1.0;
-// A live ball touching a halo ball knocks it down only above this relative speed (fraction of
+// A live ball touching a halo ball bursts it only above this relative speed (fraction of
 // their mean speed): one going round the same way, a little slower or faster, slips past.
-const KNOCK = 0.6;
+// (#74: 0.6 when a knock brought the ball down; a burst ball doesn't rise again, and at 0.6
+// Double Moon's halo at round 2's start fell under ring-check's median of 3.)
+const KNOCK = 1.0;
 
 let nextId = 1;
 
@@ -272,9 +282,9 @@ export class Game {
     return { outcome: sim.outcome, apo: sim.maxR };
   }
 
-  /** Applies intro training wheels: keeps a throw in the orbit band. */
+  /** Applies intro training wheels after a miss (#74: was two): keeps a throw in the orbit band. */
   assist(k, dx, dy, speed) {
-    if (this.state !== 'intro' || this.intro.misses < 2) return { dx, dy, speed };
+    if (this.state !== 'intro' || this.intro.misses < 1) return { dx, dy, speed };
     const f = this.frame(k);
     let up = dx * f.ux + dy * f.uy, side = dx * f.tx + dy * f.ty;
     const sgn = side >= 0 ? 1 : -1;
@@ -428,9 +438,10 @@ export class Game {
     this.resetKids();
     for (const k of this.kids) k.locked = true;
     this.timeScale = this.targetScale = 1;
-    this.setState('card', CARD_TIME);
-    const demos = this.level.demo && !this.noDemo ? [].concat(this.level.demo) : [];
-    this.emit('card', { level: this.level, index: this.levelIndex, demo: demos.length > 0 });
+    const brief = this.intro.t > 0;     // straight after the opening (#74)
+    this.setState('card', brief ? CARD_BRIEF : CARD_TIME);
+    const demos = this.level.demo && !this.noDemo && !brief ? [].concat(this.level.demo) : [];
+    this.emit('card', { level: this.level, index: this.levelIndex, demo: demos.length > 0, time: this.stateT, brief });
     demos.forEach((d, i) => this.spawnDemo(d, i));
   }
 
@@ -589,6 +600,13 @@ export class Game {
     this.emit('knockDown', { ball: b, x: b.x, y: b.y });
   }
 
+  /** A live ball knocked halo ball b (#74): it bursts where it was, it doesn't fall on anyone. */
+  burstHalo(b) {
+    b.halo = null;
+    this.emit('knockDown', { ball: b, x: b.x, y: b.y, burst: true });
+    this.removeBall(b, 'knock');
+  }
+
   /** The kid in the air whose hitbox touches halo ball b, or null. */
   haloTouch(b) {
     for (const k of this.kids) {
@@ -742,16 +760,20 @@ export class Game {
     I.ball = null;
     I.misses++;
     I.idleT = 0;
-    // After the bot's demo, one more miss and the duel starts anyway (#58).
-    if (I.demoDone) {
-      this.emit('hint', { text: '' });
-      this.emit('introDone', { skipped: true });
-      this.startCard();
-      return;
-    }
+    // Out of time (#74): the duel starts.
+    if (I.t >= OPENING_MAX) { this.endIntro(true); return; }
     const text = ball.outcome === 'land' ? 'A bit harder, and flatter'
       : ball.outcome === 'escape' ? 'A bit softer' : 'Try again';
     this.emit('hint', { text, showBand: true });
+  }
+
+  /** The opening is over: on to the duel's (brief) card. skipped: the joke never landed. */
+  endIntro(skipped) {
+    const I = this.intro;
+    if (I.nudging) { I.nudging = false; this.emit('nudge', { on: false }); }
+    this.emit('hint', { text: '' });
+    this.emit('introDone', { skipped });
+    this.startCard();
   }
 
   /**
@@ -803,7 +825,10 @@ export class Game {
     return ball;
   }
 
-  /** The bot gets up where it stood; your turn. skipped: your throw ended it (#64). */
+  /**
+   * The bot gets up where it stood. skipped: your throw ended it (#64), and the opening goes
+   * on with your throw; else (#74) the joke has landed (on the bot) and the duel starts.
+   */
   endIntroDemo(skipped = false) {
     const I = this.intro, m = this.bot;
     if (I.demo?.ball && this.balls.includes(I.demo.ball)) this.removeBall(I.demo.ball, 'demo');
@@ -813,7 +838,7 @@ export class Game {
     m.theta = (typeof m.spawn.a === 'function' ? m.spawn.a(this.up) : m.spawn.a) - this.bodyOf(m).rot; m.facing = 1;
     m.ghost = true; m.locked = true;
     this.emit('introDemo', { on: false, skipped });
-    if (!skipped) this.emit('hint', { text: 'Your turn', showBand: true });
+    if (!skipped) this.endIntro(false);
   }
 
   updateIntro() {
@@ -830,9 +855,10 @@ export class Game {
       const frac = Math.abs(ball.swept) / TAU;
       this.targetScale = I.period > 5.5 && frac > 0.1 && frac < 0.7 ? Math.min(3, I.period / 4.5) : 1;
     }
-    if (!I.slowmo && Math.abs(ball.swept) > TAU * 0.86) {
+    // The last stretch in slow motion, close on the back of your head (#74: shorter, ~1.3 s).
+    if (!I.slowmo && Math.abs(ball.swept) > TAU * 0.9) {
       I.slowmo = true;
-      this.targetScale = 0.2;
+      this.targetScale = 0.3;
       this.emit('slowmo', { ball });
     }
   }
@@ -843,7 +869,7 @@ export class Game {
     this.bot.duck = false;
     this.timeScale = 0.05;
     this.targetScale = 0.05;
-    this.setState('joke', 3.4);
+    this.setState('joke', JOKE_TIME);
     this.emit('returnToSender', { ball, path: I.path.slice(), intro: true });
   }
 
@@ -973,12 +999,13 @@ export class Game {
         const mean = (Math.sqrt(a.vx * a.vx + a.vy * a.vy) + Math.sqrt(c.vx * c.vx + c.vy * c.vy)) / 2;
         if (a.halo || c.halo) {
           // A ball going round the same way slips past; a knock (a lob from below, a ball
-          // the other way round) brings the halo ball down: no puff, it falls.
+          // the other way round) bursts the halo ball, and the knocking ball flies on.
+          // #74: it used to fall and hit like any other, so a kid who never left the ground
+          // was put out by "the halo"; now only a jump brings the halo down on anyone.
           // Once the duel is over the halo is what the results card counts: it stays up.
           if (rel < KNOCK * mean || this.state === 'done') continue;
-          if (a.halo) this.knockDown(a);
-          if (c.halo) this.knockDown(c);
-          this.bump(a, c, dx, dy, d2);
+          if (a.halo) { this.burstHalo(a); i--; break; }
+          this.burstHalo(c); j--;
           continue;
         }
         if (rel > HEAD_ON * mean) {
@@ -1101,13 +1128,16 @@ export class Game {
           I.idleT += realDt;
           if (!I.nudging && I.idleT >= NUDGE_AFTER) { I.nudging = true; this.emit('nudge', { on: true }); }
         }
-        // DEMO_AFTER s and no orbit yet: the bot shows it (once; never mid-throw or mid-jump).
-        if (!I.demo && !I.demoDone && !I.ball && I.t >= DEMO_AFTER && this.player.alt <= 0 && !this.player.locked) this.startIntroDemo();
+        // DEMO_AFTER s and no throw yet: the bot shows it (once; never mid-jump). #74: not
+        // after a throw of yours: then your next one is helped into the band instead.
+        if (!I.demo && !I.demoDone && !I.ball && !I.misses && I.t >= DEMO_AFTER && this.player.alt <= 0 && !this.player.locked) this.startIntroDemo();
         if (I.demo) this.updateIntroDemo(realDt);
+        // #74: OPENING_MAX s in and nothing of yours flying (nor the bot's demo): the duel starts.
+        else if (this.state === 'intro' && !I.ball && I.t >= OPENING_MAX && !this.player.locked) this.endIntro(true);
         break;
       }
       case 'joke':
-        if (this.stateT < 2.6) this.targetScale = 1;
+        if (this.stateT < JOKE_TIME - 0.8) this.targetScale = 1;
         if (this.stateT <= 0) this.startCard();
         break;
       case 'card':

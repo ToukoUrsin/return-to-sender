@@ -127,7 +127,10 @@ export const LEVELS = [
     camera: 'fixed', up: () => UP,
     spawns: [{ role: 'player', body: 0, a: UP }, { role: 'bot', body: 0, a: UP + Math.PI }],
     props: 'spinner',
-    diff: 0.15, lobs: 4,
+    // #74: 0.15 -> 0.5. Halo balls knocked down by a lob used to fall on the novice, who
+    // stands still: those knockouts held Spinner at ~45% of duels. Gone, it won 62% (no moon
+    // may be a walkover: bot-check); at 0.5 it is ~48%.
+    diff: 0.5, lobs: 4,
     // Ice: bold radial stripes across the face so the turning reads without props.
     look: {
       snow: [0xe6f4ff], rim: 0x7fd0ff, glow: 0x3f9ae0,

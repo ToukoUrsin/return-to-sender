@@ -23,6 +23,8 @@
 // 9. #68: a duck button on touch screens, held to duck, clear of the other buttons.
 // 10. #68: the results card says how each point was scored in plain rows that add up to
 //    the score (20 seeded novice duels).
+// 11. #74: one hint at a time (the ring's first-time line never beside the hint line), and
+//    (in 5) the drag whose press skipped the name card is thrown at GO.
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -144,9 +146,9 @@ function transitionEnds(t = '') {
     let missAt = null;
     for (let i = 0; i < 600 && missAt === null; i++) { step(1 / 60); if (g.intro.misses) missAt = g.time; }
     const hint = ev.filter((e) => e.type === 'hint').at(-1);
-    // After the miss, the next prompt: the nudge again NUDGE_AFTER s on, or the bot's demo
-    // (#58) at DEMO_AFTER s into the opening, whichever is due first. Nothing goes still.
-    const due = Math.min(missAt + NUDGE_AFTER, DEMO_AFTER);
+    // After the miss, the next prompt: the nudge again NUDGE_AFTER s on (#74: no bot's demo
+    // once you have thrown). Nothing goes still.
+    const due = missAt + NUDGE_AFTER;
     const next = () => ev.find((e) => e.at > missAt && ((e.type === 'nudge' && e.on) || (e.type === 'introDemo' && e.on)));
     step(due - g.time - 0.2);
     const quiet = next();
@@ -239,6 +241,32 @@ function transitionEnds(t = '') {
   while (!r1 && n++ < 60) { g.update(1 / 60); r1 = q.tick(g, g.player, n / 60); }
   ok(skipped && banner && r0.type === 'held' && r1?.type === 'throw' && r1.drag.key === t,
     `skip, then a key release just before GO: card skipped ${skipped}, banner with your kid free ${banner}, ${r0.type} then ${r1?.type} at GO`);
+  // #74 (playtest 7: a drag made while the card was up only dismissed it): the drag whose
+  // press skipped the card, let go early in the banner (0.3 s after the press, a second
+  // before GO), is held and thrown at GO; another early release still says "Wait for GO".
+  // main.js marks the drag (aimFromSkip) and hands it to the release queue; a key aim that
+  // follows a key's skip is held the same way.
+  {
+    const g2 = new Game({ level: 0 });
+    while (g2.state !== 'card') g2.update(1 / 60);
+    g2.skipCard();
+    let n2 = 0;
+    for (; n2 < 18; n2++) g2.update(1 / 60);      // 0.3 s: the press, a short drag
+    const wait = g2.stateT;
+    const q2 = new ReleaseQueue(), drag = { dx: -120, dy: 10, len: 120 };
+    const plain = new ReleaseQueue().release(g2, g2.player, drag, n2 / 60);
+    const h0 = q2.release(g2, g2.player, drag, n2 / 60, true);
+    let h1 = null, goAt = null;
+    while (!h1 && n2++ < 200) {
+      g2.update(1 / 60);
+      if (goAt === null && g2.state === 'play') goAt = n2;
+      h1 = q2.tick(g2, g2.player, n2 / 60);
+    }
+    const wired = /aimFromSkip = pressSkipped/.test(main) && /releases\.release\(game, game\.player, \{ dx, dy, len \}, clock, fromSkip\)/.test(main) &&
+      /releases\.release\(game, p, \{ key: t \}, clock, keyFromSkip\)/.test(main);
+    ok(plain.type === 'no' && h0.type === 'held' && h1?.type === 'throw' && h1.drag === drag && goAt !== null && n2 - goAt <= 1 && wired,
+      `the drag that skipped the card, let go ${wait.toFixed(2)} s before GO: ${h0.type}, then ${h1?.type} ${goAt !== null ? `${n2 - goAt} frames after GO` : ''} (any other release then: ${plain.type} "${plain.text}"); wired in main.js ${wired}`);
+  }
   ok(/k === 'p'\) this\.pauseQueued/.test(input) && /input\.takePause\(\) \|\| \(!keyAim\.active && input\.takeEscape\(\)\)/.test(main) && /if \(paused\) \{[^}]*return;/.test(main),
     'P, or Esc when not key-aiming, pauses; a paused frame updates nothing');
   const pb = Object.assign({}, ...rules('body.touch #pause'));
@@ -390,6 +418,44 @@ function transitionEnds(t = '') {
   const card = read('src/ui.js').match(/ {2}results\(r, last, total\) \{([\s\S]*?)\n {2}\}/)?.[1] || '';
   ok(!bad && plain && !/Own returns taken|theirLine|pointRows/.test(card) && /scoreRows\(r\.score, s\)/.test(card),
     `results card: each side's points in plain rows that add up to the score, over ${duels} seeded duels (rows seen: ${[...seen].join('; ')})${bad ? `; ${bad}` : ''}`);
+}
+
+// 11. #74 (playtest 7: "snowballs still in orbit: the halo" and "Watch Mabel, or throw to
+//     skip" both up during the bot's demo): one hint at a time. Through a whole opening (the
+//     bot's demo, then a player who throws a flat orbit into it), the ring count main.js shows
+//     (ringOf) stays 0, so its first-time line can't come up; in a duel, that line waits while
+//     the hint line is up and comes when it goes, and a new hint line ends it.
+{
+  const { Game } = await import(pathToFileURL(path.join(root, 'src/game.js')));
+  const { UI, ringOf } = await import(pathToFileURL(path.join(root, 'src/ui.js')));
+  const mem = new Map();
+  globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const els = globalThis.document.getElementById;
+  const g = new Game({ intro: true });
+  let worst = 0, inOrbit = 0, demo = false;
+  for (let i = 0; i < 60 * 30 && g.state !== 'play'; i++) {
+    if (g.intro.demo && !demo) demo = true;
+    if (demo && g.intro.demo?.ball && g.canThrow(g.player) && g.intro.demo.t > 2) { const f = g.frame(g.player); g.throwBall(g.player, -f.tx, -f.ty, 19); }
+    g.update(1 / 60); g.events.length = 0;
+    worst = Math.max(worst, ringOf(g));
+    if (g.state === 'intro' || g.state === 'joke') inOrbit = Math.max(inOrbit, g.ringCount());
+  }
+  const ui = new UI();
+  ui.score({ player: 0, bot: 0 });
+  ui.hint('Watch Mabel, or throw to skip');
+  ui.ring(1);
+  const both = els('ring-hint').classList.contains('show');
+  ui.hint('');
+  ui.ring(1);
+  const after = els('ring-hint').classList.contains('show') && ui.ringHintOn;
+  ui.hint('A bit softer');
+  const ended = !els('ring-hint').classList.contains('show') && !ui.ringHintOn;
+  clearTimeout(ui.ringHintTimer);
+  const wired = /ui\.ring\(ringOf\(game\)\)/.test(read('src/main.js'));
+  ok(demo && worst === 0 && inOrbit > 0 && !both && after && ended && wired,
+    `one hint at a time: through the opening (bot's demo ${demo}, up to ${inOrbit} in orbit) the ring shown is at most ${worst}; ` +
+    `its line with a hint up: ${both ? 'shown' : 'waits'}, once the hint goes: ${after ? 'shown' : 'not shown'}, a new hint ends it: ${ended}; main.js shows ringOf ${wired}`);
+  delete globalThis.localStorage;
 }
 
 console.log(fails ? `FAIL: ${fails}` : 'ui checks ok');

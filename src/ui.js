@@ -7,6 +7,12 @@ const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 /** The orbit band as the nudge shows it: where the throw curve puts a flat throw's band. */
 const BAND_DEMO = BAND_U;
 export const RING_HINT_MS = 4500;
+/**
+ * #74: the ring counter (and its first-time line) is the duel's: in the opening, the bot's
+ * demo ball or your own lap would bring "snowballs still in orbit: the halo" up beside "Watch
+ * Mabel, or throw to skip". main.js shows this count.
+ */
+export const ringOf = (g) => (g.state === 'intro' || g.state === 'joke' ? 0 : g.ringCount());
 /** #64: ms a stamp's spot follows the kids (it lands in 280); then it holds still. */
 export const STAMP_SETTLE = 350;
 
@@ -153,7 +159,16 @@ export class UI {
 
   /** The hint line; hintW is its width in px while it shows (0 when hidden), for the name tags. */
   hint(text) {
+    this.hintOn = !!text;
     if (!text) { this.hintEl.classList.remove('show'); this.hintW = 0; return; }
+    // #74: one hint at a time: a new hint line ends the ring's first-time line.
+    if (this.ringHintOn) {
+      clearTimeout(this.ringHintTimer);
+      this.scoreEl.querySelector('.ring')?.classList.remove('hint');
+      this.ringHintEl?.classList.remove('show');
+      this.ringHintOn = false;
+      this.ringHintUntil = 1;     // (it has had its turn)
+    }
     this.hintEl.textContent = text;
     this.hintEl.classList.remove('show');
     this.hintW = this.hintEl.offsetWidth;
@@ -189,6 +204,7 @@ export class UI {
       el.appendChild(s);
     }
     el.style.setProperty('--tilt', `${(Math.random() * 8 - 10).toFixed(1)}deg`);
+    el.style.setProperty('--stamp-scale', '1');      // (stampSpot may shrink it, #74)
     void el.offsetWidth;
     el.className = `show ${kind}`;
     clearTimeout(this.stampTimer);
@@ -204,9 +220,10 @@ export class UI {
   }
 
   /** #64: the stamp's spot in px (style.css #stamp: left/top var(--stamp-x/y)). */
-  setStampSpot(x, y) {
+  setStampSpot(x, y, scale = 1) {
     this.stampEl.style.setProperty('--stamp-x', `${x.toFixed(1)}px`);
     this.stampEl.style.setProperty('--stamp-y', `${y.toFixed(1)}px`);
+    this.stampEl.style.setProperty('--stamp-scale', String(scale));   // #74: smaller with no room
   }
 
   /** ROUND N (over RING OF N) and GO! (#58): the small banner in the top-left corner, for ms. */
@@ -293,14 +310,17 @@ export class UI {
    * says what it is for RING_HINT_MS.
    */
   ring(n) {
-    if (n === this.ringN) return;
+    // #74: one hint at a time: the ring's first-time line waits while the hint line is up.
+    const waiting = n > 0 && !this.ringHintUntil && !!this.hintOn;
+    if (n === this.ringN && !(this.ringWaited && !waiting)) return;
     this.ringN = n;
+    this.ringWaited = waiting;
     const el = this.scoreEl.querySelector('.ring');
     if (!el) return;
     el.querySelector('.ring-n').textContent = n;
     el.classList.toggle('on', n > 0);
     const now = performance.now();
-    if (n > 0 && !this.ringHintUntil && !seen('rts-ring-hint')) this.ringHintUntil = now + RING_HINT_MS;
+    if (n > 0 && !waiting && !this.ringHintUntil && !seen('rts-ring-hint')) this.ringHintUntil = now + RING_HINT_MS;
     const hint = now < (this.ringHintUntil || 0);
     el.classList.toggle('hint', hint);
     // #68: the line is its own element under the timer (#ring-hint), not beside the ring.
@@ -452,8 +472,9 @@ export class UI {
   /**
    * A moon's name card: "2 / 5" and the name, slammed in like a stamp, then gone.
    * mittens: the run's lives left (a row under the crew); retry: this moon again after a loss.
+   * ms: how long it is up (#74: a short banner straight after the opening).
    */
-  nameCard(name, n, total, crew = [], mittens = null, retry = false, demo = false) {
+  nameCard(name, n, total, crew = [], mittens = null, retry = false, demo = false, ms = 2800) {
     const el = this.namecardEl;
     const skip = el.querySelector('.nc-skip');
     // The card's lines (#58): Renderer.cardSpot sizes the card from them (cardBox).
@@ -470,7 +491,7 @@ export class UI {
     void el.offsetWidth;
     el.className = 'show';
     clearTimeout(this.ncTimer);
-    this.ncTimer = setTimeout(() => el.classList.add('out'), 2300);
+    this.ncTimer = setTimeout(() => el.classList.add('out'), Math.max(200, ms - 500));   // (its fade is 0.5 s)
   }
 
   /** Where the name card sits (#58): a screen point from Renderer.cardSpot. Touches the DOM on change. */

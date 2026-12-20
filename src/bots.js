@@ -74,6 +74,13 @@ const KEEP_APART = 2.5;     // surface units: a bot never walks nearer another k
 // #64: ...nor nearer the player than this (a tester saw Mabel walk up to point blank on
 // Newton's Mountain): a duel is thrown across the moon, not handed over.
 const KEEP_FAR = 6;
+// #74 (playtest 7, Double Moon): Pip and Dex stood on one spot, their tags merged, and on a
+// phone Pip stood in the neck right by you. Two bots keep KEEP_BOTS apart (was KEEP_APART),
+// and on a moon with a neighbour no bot walks into the NECK (rad either side of the point
+// facing the other moon): they keep to the far moon's far side.
+export const KEEP_BOTS = 4;
+export const NECK = 1.0;
+const BOTS_AHEAD = 0.15;    // s
 // #64: a bot whose knockout would end the round (the last one standing) always watches its
 // own and its teammates' balls come back, and plans the dodge (Bot.ownDodge): unearned rounds
 // (a tester won Pebble 2:0 with no hits, Mabel twice by her own) stay rare; a first bot
@@ -108,6 +115,20 @@ const reads = new WeakMap(); // game -> { mobile, time }
 const readOf = (g) => { let r = reads.get(g); if (!r) reads.set(g, r = { mobile: 0, time: g.time }); return r; };
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
+/**
+ * #74: how far round its moon (rad, signed the way theta goes) kid k is from the neck, the
+ * point of its moon facing the nearest other moon. bot-check holds the bots out of NECK.
+ */
+export function neckOff(g, k) {
+  const b = g.bodyOf(k);
+  let o = null, od = Infinity;
+  for (const q of g.bodies) {
+    if (q === b) continue;
+    const d = (q.x - b.x) * (q.x - b.x) + (q.y - b.y) * (q.y - b.y);
+    if (d < od) { od = d; o = q; }
+  }
+  return angleDelta(g.kidAngle(k), Math.atan2(o.y - b.y, o.x - b.x));
+}
 
 /**
  * A dodge decision as Bot.decided keeps it: every one in the same shape (#72: a dozen shapes
@@ -493,9 +514,20 @@ export class Bot {
     const g = this.game, k = this.kid, a = g.kidAngle(k), r = g.groundR(k);
     for (const o of g.kids) {
       if (o === k || o.ko || o.bi !== k.bi) continue;
-      const d = angleDelta(a, g.kidAngle(o)) * r;
-      const near = o.isPlayer && !k.isPlayer ? KEEP_FAR : KEEP_APART;
-      if (Math.sign(d) === Math.sign(dir) && Math.abs(d) < near) return true;
+      const bots = !k.isPlayer && !o.isPlayer;
+      // #74: two bots measure at the lower ground of the two (one on a summit counted its
+      // own long way round), and look BOTS_AHEAD s on at how fast they close (both walking
+      // in stopped short by a step, then slid on to ~3.4).
+      const rr = bots ? Math.min(r, g.groundR(o)) : r;
+      const d = angleDelta(a, g.kidAngle(o)) * rr;
+      const closing = bots ? Math.max(0, (k.vTheta - o.vTheta) * Math.sign(d)) * rr * BOTS_AHEAD : 0;
+      const near = k.isPlayer ? KEEP_APART : o.isPlayer ? KEEP_FAR : KEEP_BOTS;
+      if (Math.sign(d) === Math.sign(dir) && Math.abs(d) - closing < near) return true;
+    }
+    // #74: nor into the neck between two moons (walking out of it is fine).
+    if (!k.isPlayer && g.bodies.length > 1) {
+      const off = neckOff(g, k);
+      if (Math.abs(off) < NECK && Math.sign(off) === Math.sign(dir)) return true;
     }
     return false;
   }

@@ -1,118 +1,135 @@
 // Plays the scripted opening headlessly:  node tools/intro-check.mjs
 // Every script reaches round 1; the bot's demo comes to an idle player (#58); and (#64) a
 // throw is possible on every frame of the opening, the demo included, and ends the demo.
-import { Game, DEMO_AFTER } from '../src/game.js';
+// #74 (playtest 7: ~45 s from Click to start to the first scored round): every scripted first
+// run, a good throw, misses, an idle player, a throw into the bot's demo, reaches its first GO
+// within FIRST_GO_MAX s of the start; the demo comes only to a player who hasn't thrown; the
+// moon's card after the opening is a short banner with no demo throw.
+import { Game, DEMO_AFTER, OPENING_MAX, FIRST_GO_MAX } from '../src/game.js';
 
-function run(label, throws) {
-  const g = new Game({ intro: true });
-  const log = [];
-  let t = 0, ti = 0, wait = 0.5;
-  while (t < 40 && g.round < 1) {
-    const dt = 1 / 60;
-    if (ti < throws.length && g.canThrow(g.player) && (wait -= dt) <= 0) {
-      const [deg, speed] = throws[ti++];
-      const f = g.frame(g.player), a = deg * Math.PI / 180;
-      // deg measured from horizontal towards the right of the screen (-tangent), up positive
-      const dx = -f.tx * Math.cos(a) + f.ux * Math.sin(a), dy = -f.ty * Math.cos(a) + f.uy * Math.sin(a);
-      const pv = g.preview(g.player, dx, dy, speed);
-      const b = g.throwBall(g.player, dx, dy, speed);
-      log.push(`${t.toFixed(2)}s throw ${deg}deg v=${speed} -> ${b.outcome} (preview ${pv.outcome}, band ${pv.band?.map(v => v.toFixed(1)).join('..')}, assisted v=${pv.speed.toFixed(2)})`);
-      wait = 0.3;
-    }
-    g.update(dt); t += dt;
+let fails = 0;
+const goes = [];
+/** Steps g to its first GO (state 'play'); returns s from the start, and collects events. */
+function toGo(g, each, log) {
+  let t = 0;
+  const seen = { card: null, events: [] };
+  while (t < 60 && g.state !== 'play') {
+    each?.(t);
+    g.update(1 / 60); t += 1 / 60;
     for (const e of g.events) {
-      if (['hint', 'returnToSender', 'slowmo', 'hit', 'round', 'splat'].includes(e.type))
-        log.push(`${t.toFixed(2)}s ${e.type}${e.text !== undefined ? ` "${e.text}"` : ''}${e.self !== undefined ? ` self=${e.self} laps=${e.laps.toFixed(2)} trick=${e.trick}` : ''}${e.path ? ` ring points=${e.path.length / 2}` : ''}`);
+      seen.events.push({ ...e, at: t });
+      if (e.type === 'card') seen.card = e;
+      if (log && ['hint', 'returnToSender', 'slowmo', 'hit', 'round', 'splat', 'introDemo', 'introDone', 'card', 'trick'].includes(e.type)) {
+        log.push(`${t.toFixed(2)}s ${e.type}${e.text !== undefined ? ` "${e.text}"` : ''}${e.on !== undefined ? ` on=${e.on}` : ''}` +
+          `${e.name ? ` ${e.name}` : ''}${e.self !== undefined ? ` self=${e.self} laps=${e.laps.toFixed(2)}` : ''}${e.type === 'card' ? ` ${e.time.toFixed(1)} s, demo ${e.demo}` : ''}`);
+      }
     }
     g.events.length = 0;
   }
-  console.log(`--- ${label}: round=${g.round} state=${g.state} t=${t.toFixed(1)}s`);
-  console.log(log.map((l) => '  ' + l).join('\n'));
-  return g.round === 1;
+  return { t, ...seen };
+}
+/** A throw by the player, deg from horizontal towards the screen's right (-tangent), up positive. */
+function throwAt(g, deg, speed) {
+  const f = g.frame(g.player), a = deg * Math.PI / 180;
+  return g.throwBall(g.player, -f.tx * Math.cos(a) + f.ux * Math.sin(a), -f.ty * Math.cos(a) + f.uy * Math.sin(a), speed);
+}
+/** The card that follows the opening: brief, no demo throw, at most 1.5 s. */
+const briefCard = (c) => !!c && c.brief && !c.demo && c.time <= 1.5;
+function report(label, good, go, detail, log) {
+  goes.push(go.t);
+  const fast = go.t <= FIRST_GO_MAX;
+  const all = good && fast && briefCard(go.card);
+  console.log(`${all ? 'ok  ' : 'FAIL'} ${label}: first GO ${go.t.toFixed(1)} s from the start (most ${FIRST_GO_MAX}), card ${go.card ? `${go.card.time.toFixed(1)} s, demo ${go.card.demo}` : 'none'}${detail ? `; ${detail}` : ''}`);
+  if (!all && log) console.log(log.map((l) => '  ' + l).join('\n'));
+  if (!all) fails++;
+}
+
+/** Throws at the given times ([s, deg, speed]); the joke must land (RETURN TO SENDER, your own). */
+function run(label, throws) {
+  const g = new Game({ intro: true }), log = [];
+  let ti = 0;
+  const go = toGo(g, (t) => {
+    if (ti < throws.length && g.state === 'intro' && g.canThrow(g.player) && t >= throws[ti][0]) {
+      const [, deg, speed] = throws[ti++];
+      const pv = g.preview(g.player, ...(() => { const f = g.frame(g.player), a = deg * Math.PI / 180; return [-f.tx * Math.cos(a) + f.ux * Math.sin(a), -f.ty * Math.cos(a) + f.uy * Math.sin(a)]; })(), speed);
+      const b = throwAt(g, deg, speed);
+      log.push(`${t.toFixed(2)}s throw ${deg}deg v=${speed} -> ${b?.outcome} (preview ${pv.outcome}, assisted v=${pv.speed.toFixed(2)})`);
+    }
+  }, log);
+  const joke = go.events.find((e) => e.type === 'returnToSender');
+  const demo = go.events.some((e) => e.type === 'introDemo' && e.on);
+  report(label, !!joke && !demo && g.round === 1, go, `the joke at ${joke ? joke.at.toFixed(1) + ' s' : 'never'}, bot's demo ${demo}`, log);
 }
 
 /**
- * #58: a player who never gets an orbit. `before`: throws before the demo ([deg, speed], a
- * lob or one off the screen), then nothing until DEMO_AFTER s in: the bot shows it (you
- * duck, it throws a flat orbit that comes round and bonks it: RETURN TO SENDER, its own;
- * you are never hit); then "Your turn", the bot back on its feet; one more miss and the
- * duel's card comes anyway, the opening marked done ('introDone').
+ * #58 / #74: a player who never throws. DEMO_AFTER s in the bot shows it (a flat orbit that
+ * comes round and bonks it: RETURN TO SENDER, its own; you are never hit), and then the duel
+ * starts (the opening marked done).
  */
-function demo(label, before) {
-  const g = new Game({ intro: true });
-  const log = [], seen = {};
-  let t = 0, ti = 0, after = false, up = false, demoOn = null, bonk = null, turn = null, card = null, playerHit = false;
-  const throwIt = ([deg, speed]) => {
-    const f = g.frame(g.player), a = deg * Math.PI / 180;
-    const dx = -f.tx * Math.cos(a) + f.ux * Math.sin(a), dy = -f.ty * Math.cos(a) + f.uy * Math.sin(a);
-    const b = g.throwBall(g.player, dx, dy, speed);
-    log.push(`${t.toFixed(2)}s throw ${deg}deg v=${speed} -> ${b?.outcome}`);
-  };
-  while (t < 40 && g.state === 'intro') {
-    if (ti < before.length && t > 0.5 + ti * 2.5 && g.canThrow(g.player)) throwIt(before[ti++]);
-    // After "Your turn": one more miss (a lob).
-    if (turn !== null && !after && t > turn + 0.5 && g.canThrow(g.player)) { throwIt([45, 10]); after = true; }
-    g.update(1 / 60); t += 1 / 60;
-    for (const e of g.events) {
-      seen[e.type] = true;
-      if (e.type === 'introDemo' && e.on) demoOn = t;
-      if (e.type === 'hit' && e.kid.isPlayer) playerHit = true;
-      if (e.type === 'trick' && e.name === 'RETURN TO SENDER' && e.kid === g.bot && e.thrower === g.bot) bonk = t;
-      if (e.type === 'hint' && e.text === 'Your turn') { turn = t; up = !g.bot.ko && !g.player.locked && g.canThrow(g.player); }
-      if (e.type === 'card') card = t;
-      if (['hint', 'introDemo', 'trick', 'hit', 'card', 'introDone', 'throw'].includes(e.type))
-        log.push(`${t.toFixed(2)}s ${e.type}${e.text !== undefined ? ` "${e.text}"` : ''}${e.on !== undefined ? ` on=${e.on}` : ''}${e.name ? ` ${e.name}` : ''}${e.kid ? ` ${e.kid.name}` : ''}`);
-    }
-    g.events.length = 0;
-  }
-  const good = demoOn !== null && Math.abs(demoOn - DEMO_AFTER) < 0.1 && bonk !== null && !playerHit && turn !== null && up && card !== null && seen.introDone && g.state === 'card';
-  console.log(`--- ${label}: demo at ${demoOn?.toFixed(2)} s, bonk ${bonk?.toFixed(2)} s, your turn ${turn?.toFixed(2)} s, card ${card?.toFixed(2)} s, player hit ${playerHit} -> ${good ? 'ok' : 'FAIL'}`);
-  console.log(log.map((l) => '  ' + l).join('\n'));
-  return good;
+function idle() {
+  const g = new Game({ intro: true }), log = [];
+  const go = toGo(g, null, log);
+  const on = go.events.find((e) => e.type === 'introDemo' && e.on);
+  const bonk = go.events.find((e) => e.type === 'trick' && e.name === 'RETURN TO SENDER' && e.kid === g.bot && e.thrower === g.bot);
+  const hit = go.events.some((e) => e.type === 'hit' && e.kid.isPlayer);
+  const done = go.events.some((e) => e.type === 'introDone');
+  const turn = go.events.some((e) => e.type === 'hint' && /Your turn/.test(e.text || ''));
+  report('no throw at all: the bot shows it, then the duel', !!on && Math.abs(on.at - DEMO_AFTER) < 0.1 && !!bonk && !hit && done && !turn, go,
+    `demo at ${on?.at.toFixed(2)} s, bonk ${bonk?.at.toFixed(2)} s, player hit ${hit}`, log);
+}
+
+/**
+ * #74: the bot's demo only for a player who hasn't thrown: after a miss there is none; the
+ * next throw is helped into the orbit band, and OPENING_MAX s in with nothing flying the duel
+ * starts anyway.
+ */
+function missThenIdle(label, first) {
+  const g = new Game({ intro: true }), log = [];
+  let thrown = false;
+  const go = toGo(g, (t) => { if (!thrown && t >= 2 && g.canThrow(g.player)) { throwAt(g, ...first); thrown = true; } }, log);
+  const demo = go.events.some((e) => e.type === 'introDemo' && e.on);
+  const done = go.events.find((e) => e.type === 'introDone');
+  report(label, !demo && !!done && Math.abs(done.at - OPENING_MAX) < 0.1, go, `no demo ${!demo}, the duel at ${done?.at.toFixed(1)} s (OPENING_MAX ${OPENING_MAX})`, log);
 }
 
 /**
  * #64 (playtest 5: the opening played itself for ~20 s and drags were refused with "Hold
- * on…"). Idle: a throw is possible on every frame of the first 20 s, the bot's demo
- * included, the hint offers the skip, and the demo ball never hits you. Then a throw `at`
- * s into the demo ends it on that frame, and that throw (a flat orbit) still lands the joke.
+ * on…"). Idle: a throw is possible on every frame of the opening, the bot's demo included,
+ * the hint offers the skip, and the demo ball never hits you. Then a throw `at` s into the
+ * demo ends it on that frame, and that throw (a flat orbit) still lands the joke.
  */
 function agency(label, at) {
   const g = new Game({ intro: true });
-  let t = 0, refused = 0, frames = 0, demoOn = null, demoOff = null, skipHint = null, thrown = null, joke = null, playerHit = false;
-  while (t < 40 && g.round < 1) {
+  let refused = 0, frames = 0, demoOn = null, thrown = null;
+  const go = toGo(g, (t) => {
     if (thrown === null && g.state === 'intro') { frames++; if (!g.canThrow(g.player)) refused++; }
+    if (demoOn === null && g.intro.demo) demoOn = t;
     if (thrown === null && demoOn !== null && t >= demoOn + at) {
       const f = g.frame(g.player);
       g.throwBall(g.player, -f.tx, -f.ty, 19);
       thrown = t;
     }
-    g.update(1 / 60); t += 1 / 60;
-    for (const e of g.events) {
-      if (e.type === 'introDemo') { if (e.on) demoOn = t; else demoOff = { t, skipped: e.skipped }; }
-      if (e.type === 'hint' && e.skip) skipHint = e.text;
-      if (e.type === 'hit' && e.kid.isPlayer && !e.self) playerHit = true;
-      if (e.type === 'returnToSender') joke = t;
-    }
-    g.events.length = 0;
-  }
-  const good = refused === 0 && frames > 0 && demoOn !== null && /throw to skip/.test(skipHint || '') && !playerHit &&
-    demoOff?.skipped && Math.abs(demoOff.t - thrown) < 0.05 && joke !== null && g.round === 1;
-  console.log(`--- ${label}: a throw possible on ${frames - refused}/${frames} frames before it, demo at ${demoOn?.toFixed(2)} s ("${skipHint}"), ` +
-    `thrown ${thrown?.toFixed(2)} s, demo ended ${demoOff?.t.toFixed(2)} s (skipped ${demoOff?.skipped}), joke ${joke?.toFixed(2)} s, hit by the demo ${playerHit}, round ${g.round} -> ${good ? 'ok' : 'FAIL'}`);
-  return good;
+  });
+  const off = go.events.find((e) => e.type === 'introDemo' && !e.on);
+  const skipHint = go.events.find((e) => e.type === 'hint' && e.skip)?.text;
+  const hit = go.events.some((e) => e.type === 'hit' && e.kid.isPlayer && !e.self);
+  const joke = go.events.find((e) => e.type === 'returnToSender');
+  const good = refused === 0 && frames > 0 && demoOn !== null && /throw to skip/.test(skipHint || '') && !hit &&
+    off?.skipped && Math.abs(off.at - thrown) < 0.05 && !!joke && g.round === 1;
+  report(label, good, go, `a throw possible on ${frames - refused}/${frames} frames before it, demo at ${demoOn?.toFixed(2)} s ("${skipHint}"), ` +
+    `thrown ${thrown?.toFixed(2)} s, demo ended ${off?.at.toFixed(2)} s (skipped ${off?.skipped}), joke ${joke?.at.toFixed(2)} s, hit by the demo ${hit}`);
 }
 
-const ok = [
-  agency('throw 1 s into the bot\'s demo', 1),
-  agency('throw 4 s into the bot\'s demo (its ball near you)', 4),
-  run('good first throw', [[0, 19]]),
-  run('fast near-escape orbit', [[2, 22.5]]),
-  run('short, long, then assisted', [[30, 12], [5, 27], [40, 15]]),
-  run('upwards throw left side', [[175, 19]]),
-  demo('no throw at all: the bot shows it', []),
-  demo('a lob, then nothing', [[50, 12]]),
-  demo('off the screen, then nothing', [[5, 30]]),
-].every(Boolean);
-console.log(ok ? 'PASS: every script reached round 1' : 'FAIL');
-process.exit(ok ? 0 : 1);
+agency('throw 1 s into the bot\'s demo', 1);
+agency('throw 4 s into the bot\'s demo (its ball near you)', 4);
+run('good first throw', [[3, 0, 19]]);
+run('fast near-escape orbit', [[3, 2, 22.5]]);
+run('a lob, then a helped flat throw', [[2, 30, 12], [6, 5, 27]]);
+run('off the screen, then a lob: helped into orbit', [[2, 5, 30], [6, 40, 15]]);
+run('upwards throw left side', [[3, 175, 19]]);
+idle();
+missThenIdle('a lob, then nothing: no demo, the duel anyway', [50, 12]);
+missThenIdle('off the screen, then nothing', [5, 30]);
+console.log(`first GO: ${Math.min(...goes).toFixed(1)}-${Math.max(...goes).toFixed(1)} s from the start over ${goes.length} scripted first runs (most ${FIRST_GO_MAX})`);
+console.log(fails ? `FAIL: ${fails} opening scripts` : 'PASS: every script reached round 1');
+process.exit(fails ? 1 : 0);

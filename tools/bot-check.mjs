@@ -15,6 +15,8 @@
 // `node tools/bot-check.mjs 30 novice --at 1ac6acd` must reproduce the first playtest
 // (about 1 hit per 10 throws, 0:2 on most moons); it asserts nothing.
 // --seed n picks another fixed seed; --moon id runs one moon.
+// #74: in every mode, two bots on one moon stay KEEP_BOTS apart, and on Double Moon no bot
+// stands in the neck between the moons (within NECK of the point facing the other moon).
 import { Novice } from './novice.mjs';
 import { seed, useClock, realNow } from './seeded.mjs';
 import { execFileSync } from 'child_process';
@@ -68,7 +70,7 @@ const angleDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 // The novice's power: the throw curve (#20) if the build has one, else 1ac6acd's linear drag.
 let POWER = 'curve';
 if (AT) { try { execFileSync('git', ['-C', ROOT, 'cat-file', '-e', `${AT}:src/throwcurve.js`], { stdio: 'ignore' }); } catch { POWER = 'linear'; } }
-const { Game } = mods.game, { Bot } = mods.bots, { LEVELS } = mods.levels;
+const { Game } = mods.game, { Bot, KEEP_BOTS, NECK, neckOff } = mods.bots, { LEVELS } = mods.levels;
 
 // The strong player of "bots" mode: a bot at a fixed effort, whatever the moon (its aim noise,
 // ~6 deg and ~7%, is what the player's bot had before #23 retuned the bots' error scale).
@@ -120,6 +122,9 @@ const APART = 1.5;
  * on Newton's Mountain). With the strong player's bot, which walks, APART holds.
  */
 const APART_STILL = 5;
+/** #74: two bots stay KEEP_BOTS apart and NECK off the neck (bots.js), give or take a stop's slide. */
+const BOTS_SLACK = 0.3, NECK_SLACK = 0.1;
+const keep = [];   // novice duels: the nearest two bots came, per moon
 
 // Personalities are measured where the player plays (bots and novice modes): against an idle
 // player or a spammer the bots play it straight (#58), out of style on purpose.
@@ -142,6 +147,8 @@ function duel(level, mode, count = true) {
   s.later = [];
   s.hitAt = [];      // per round: s from GO to a bot's first hit on the player (Infinity: none)
   s.minSep = Infinity;
+  s.minBots = Infinity;   // #74: surface units between two bots on one moon
+  s.minNeck = Infinity;   // #74: rad from the neck (moons with a neighbour)
   s.sharedMoon = g.bots.some((k) => k.bi === g.player.bi);
   while (g.state !== 'done' && s.t < 400) {
     const t0 = realNow();
@@ -154,6 +161,15 @@ function duel(level, mode, count = true) {
         if (k.ko || k.bi !== g.player.bi) continue;
         const d = Math.abs(angleDiff(g.kidAngle(k), g.kidAngle(g.player))) * g.groundR(g.player);
         if (d < s.minSep) s.minSep = d;
+      }
+      // #74: two bots on one moon keep apart; on Double Moon they keep out of the neck.
+      for (const k of g.bots) {
+        if (k.ko) continue;
+        if (g.bodies.length > 1 && neckOff) s.minNeck = Math.min(s.minNeck, Math.abs(neckOff(g, k)));
+        for (const o of g.bots) {
+          if (o === k || o.ko || o.bi !== k.bi) continue;
+          s.minBots = Math.min(s.minBots, Math.abs(angleDiff(g.kidAngle(k), g.kidAngle(o))) * Math.min(g.groundR(k), g.groundR(o)));
+        }
       }
     }
     for (const k of g.bots) {
@@ -251,6 +267,11 @@ for (let li = 0; li < LEVELS.length; li++) {
       const near = Math.min(...rs.map((r) => r.minSep)), need = mode === 'bots' ? APART : APART_STILL;
       must(near >= need, `${L.name} ${mode}: a bot came within ${near.toFixed(2)} units of the player on its moon (need >= ${need})`);
       if (L.id === 'double') must(!rs.some((r) => r.sharedMoon), `Double Moon: a bot shares the player's moon`);
+      // #74 (playtest 7: Pip and Dex on one spot, tags merged; on a phone Pip in the neck by you).
+      const nb = Math.min(...rs.map((r) => r.minBots)), nn = Math.min(...rs.map((r) => r.minNeck));
+      if (Number.isFinite(nb)) must(nb >= KEEP_BOTS - BOTS_SLACK, `${L.name} ${mode}: two bots came within ${nb.toFixed(2)} units of each other (need >= ${KEEP_BOTS - BOTS_SLACK})`);
+      if (Number.isFinite(nn)) must(nn >= NECK - NECK_SLACK, `${L.name} ${mode}: a bot stood ${nn.toFixed(2)} rad from the neck between the moons (need >= ${NECK - NECK_SLACK})`);
+      if (mode === 'novice') keep.push(`${L.name} ${Number.isFinite(nb) ? nb.toFixed(1) : '-'}${Number.isFinite(nn) ? `, neck ${nn.toFixed(2)} rad` : ''}`);
     }
     if (mode === 'idle') {
       // #58: standing still loses.
@@ -349,6 +370,7 @@ if (all.duels) {
     must(mean <= OWN_ROUNDS * all.duels, `novice: ${mean.toFixed(1)} rounds won by the bots' own snowballs in ${all.duels} duels, mean over ${OWN_SEEDS} seeds (most 1 in ${1 / OWN_ROUNDS})`);
   }
 }
+if (keep.length) console.log(`novice: nearest two bots on one moon came (units), per moon: ${keep.join('; ')} (need >= ${KEEP_BOTS - BOTS_SLACK}; neck >= ${NECK - NECK_SLACK} rad)`);
 
 const row = {};
 for (const [p, c] of Object.entries(crew)) {
