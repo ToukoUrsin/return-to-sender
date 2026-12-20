@@ -359,7 +359,7 @@ every run. `--seed n` checks another sample, `--moon id` one moon.
   itself (on Spinner a throw back to where it stood missed it, one to where
   the spin would carry it counted for nothing), and the last bot never picks
   one that does (round 1's warm-ups aside). bot-check, mean over three
-  seeds: 4.3 of 300 novice duels, was 24.
+  seeds: 6.0 of 300 novice duels, was 24.
 - **Keeping their distance (#64: Mabel walked up to point blank on Newton's
   Mountain).** A bot never walks nearer the player than 6 units round the
   moon (other kids: 2.5); bot-check asserts ≥ 5 apart in its duels where the
