@@ -49,6 +49,11 @@ Two consequences shape the play:
   button"); ui-check runs the Renderer at 1280x720 and 390x844 and holds the
   kid's middle inside the cue, whole on screen, ≥ 1 s ahead (`duckCueBox`
   mirrors style.css).
+  **#102 (playtest 11): centred on the kid, the plate hid the kid
+  completely.** It now sits just past the kid's hat along the kid's own up,
+  6 px clear (`DUCK_GAP`), or past the feet where that isn't whole on screen
+  below the score; ui-check holds every point of the kid's outline outside
+  the plate and the plate within 24 px of the kid.
 
 ## View
 
@@ -369,8 +374,11 @@ snowball returning", against "Mabel goes easy on you here". Now on Pebble an
 own return still knocks you down (RETURN TO SENDER, the joke stays) but gives
 the bots no point ("free on Pebble" under the stamp): you get up after 1.4 s
 where you fell and the round goes on. On the other moons the first own return
-in each duel is free ("first one's free"). Not in Snowball Storm or Duel a
-friend. The results card counts them ("Own returns, no point to them";
+in each duel is free ("first one's free"). Since #102 (playtest 11: a
+beginner's first two storm mittens went to their own returns at 0 points)
+the first of a Snowball Storm is free too; never in Duel a friend. While
+you are down the line over the meter says why ("Free on Pebble: get up!",
+"First one's free: get up!"), not "Knocked out!". The results card counts them ("Own returns, no point to them";
 `Game.freeReturn`, `stats.freeReturns`). While you are down the bots still
 aim at where you get up, and a gentle bot's throw still misses that spot
 (else a knockdown was cover: a spammer won 23%). Pebble's `diff` went from
@@ -615,6 +623,7 @@ it the halo is the thing you watch grow.
   is cleared when all its bots are down; the next comes in.
 - **Three mittens:** a snowball on you costs one, and the wave starts again
   without the bots you already knocked out. The last one ends the storm.
+  The first of your own returns is free, as on the moons (#102).
 - **The halo never clears.** What is in orbit when a wave or a life starts
   rises into it (as between a duel's rounds), and so does every ball that laps
   without hitting anyone. Its cap is 40, not a duel's 12. Halo drops work as in
@@ -624,7 +633,10 @@ it the halo is the thing you watch grow.
 - **Score:** every bot knocked out is worth the combo, 1 to start. Your Around
   the World raises it by one before it scores (and a Moon Bank would on a moon
   with a second body, which the storm's isn't). A lost mitten puts it back to 1.
-  The best is `localStorage['rts-storm-best']`, shown on the title.
+  The best is `localStorage['rts-storm-best']`, shown on the title; a storm
+  that scored 0 is never a best (#102). The end card's "Halo at its biggest"
+  is the biggest the HUD showed: unlike a duel's end, the storm's doesn't lift
+  what is still in orbit into the halo (it read 8 over a HUD of 11).
 - **The music builds with the halo:** four stages in A (`STORM_TUNES`, from 0,
   4, 9 and 15 balls), each faster or busier: the sparse figure, the full
   figure, sleigh bells, then a faster tempo. It changes on a bar line.

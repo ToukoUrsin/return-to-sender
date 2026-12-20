@@ -8,7 +8,7 @@ Newton's cannonball (A Treatise of the System of the World, published 1728): fir
 - **Drag back and let go** to throw (keyboard: hold F, aim with the arrow keys, let go). A soft lob lands. A fast, flat throw goes into orbit.
 - The dots show where your throw goes: **white** lands, **blue** orbits, **red** flies off into space. A ring lights up on whoever it will hit, and a warning shows if it is coming back for you.
 - Walk with A/D or the arrows, jump with W or Space, duck with S. On a phone: drag anywhere to throw, buttons to walk, jump and duck.
-- A flat orbit comes back round at head height. Duck, jump, or don't be there. When your own is coming for you, DUCK! flashes over your kid. The first of your own that gets you on each moon knocks you down but gives the bots nothing ("first one's free"); on Pebble none of them ever does.
+- A flat orbit comes back round at head height. Duck, jump, or don't be there. When your own is coming for you, DUCK! flashes just above your kid. The first of your own that gets you on each moon knocks you down but gives the bots nothing ("first one's free"); on Pebble none of them ever does.
 - Two of your snowballs in the air at most, and a short reload: one aimed throw beats a spray.
 
 ## Five moons, three mittens
@@ -21,7 +21,7 @@ Newton's cannonball (A Treatise of the System of the World, published 1728): fir
 On each moon you face its one or two bots (two on Big Slow, Double Moon and Newton's Mountain), best of 3 rounds: knock them all out to take a round. Lose the moon and you lose a mitten; three and the run is over. Opponents: **Mabel** lobs, **Dex** throws flat and fast, **Pip** panics and hops. Trick shots: **Around the World**, **Moon Bank**, **Double Return**.
 
 ## Snowball Storm
-The endless mode, one click from the title: Pebble at night, and bots that keep joining (Mabel, Dex, Pip, and round again in new hats). You have three mittens. The halo never clears: it grows wave after wave, past a duel's 12 (up to 40 snowballs), and the music builds with it. Every bot you knock out scores, an Around the World raises your combo, and your best score waits on the title.
+The endless mode, one click from the title: Pebble at night, and bots that keep joining (Mabel, Dex, Pip, and round again in new hats). You have three mittens, and the first of your own snowballs that gets you is free. The halo never clears: it grows wave after wave, past a duel's 12 (up to 40 snowballs), and the music builds with it. Every bot you knock out scores, an Around the World raises your combo, and your best score waits on the title.
 
 ## Duel a friend
 Two players, one keyboard, best of 3 on any moon (on the title screen; not on phones). P1: A/D walk, W jump, S duck, hold Space to aim, or drag with the mouse. P2: the arrow keys, hold Enter to aim. Miss, and your snowball comes round for you, or for your friend.
