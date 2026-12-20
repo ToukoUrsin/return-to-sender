@@ -28,6 +28,9 @@
 // 12. #79: Snowball Storm: its title button and best, one click to a storm, and its HUD fitting.
 // 13. #80: the title's "Duel a friend" button (hidden on touch-only screens), and the controls
 //    card before a duel fits 1280x720, clear of the icons, naming every moon and key.
+// 14. #78: DUCK! for your own return, early enough to duck.
+// 15. #90: no ring readout (nor its halo line) in round 1 of a run's moon.
+// 16. #90: DUCK! big and centred on your kid on Pebble at 1280x720 and 390x844, through the Renderer.
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -692,6 +695,96 @@ function transitionEnds(t = '') {
   ok(!bad && !introCue && shown && gone && touch && wired && where,
     `DUCK! cue for your own return (${CUE_LOOK} s look-ahead, need >= ${CUE_MIN} s): ${rows.join('; ')}; none in the opening (${!introCue}); ` +
     `shows "${DUCK_CUE.word}" with "${DUCK_CUE.keys}" (touch "${DUCK_CUE.touch}"): ${shown && touch}, hides ${gone}; wired in main.js ${wired}, on a run's moons and in the storm only ${where}`);
+}
+
+// 15. #90 (playtest 9): round 1 showed "ring N" and "snowballs still in orbit: the halo", but
+//     round 1's balls puff away (game.js HALO_FROM). On a run's moon the ring shown (ringOf) is
+//     0 all through round 1 with a flat orbit up, so neither line can come; from round 2 it
+//     counts; a storm and a duel count from round 1 (their halo collects from the start).
+{
+  const { Game } = await import(pathToFileURL(path.join(root, 'src/game.js')));
+  const { Storm } = await import(pathToFileURL(path.join(root, 'src/storm.js')));
+  const { Run } = await import(pathToFileURL(path.join(root, 'src/run.js')));
+  const { ringOf } = await import(pathToFileURL(path.join(root, 'src/ui.js')));
+  const orbit = (g) => {
+    while (g.state !== 'play') { g.update(1 / 60); g.events.length = 0; }
+    for (const k of g.bots) k.ghost = true;
+    const p = g.player, f = g.frame(p), b = g.bodyOf(p), rel = g.release(p);
+    g.throwBall(p, f.tx, f.ty, Math.sqrt(b.gm / Math.hypot(rel.x - b.x, rel.y - b.y)));
+    let up = 0, shown = 0;
+    for (let i = 0; i < 60 * 3; i++) { g.update(1 / 60); g.events.length = 0; up = Math.max(up, g.ringCount()); shown = Math.max(shown, ringOf(g)); }
+    return { up, shown, round: g.round };
+  };
+  const r1 = orbit(new Game({ level: 0 }));
+  const g2 = new Game({ level: 0 });
+  const r2 = (() => { const o = orbit(g2); g2.round = 2; return { ...o, shown: ringOf(g2), up: g2.ringCount() }; })();
+  const st = orbit(new Storm());
+  const run = new Run();
+  run.startVersus(0);
+  const vs = orbit(run.game);
+  const main = read('src/main.js');
+  ok(r1.round === 1 && r1.up > 0 && r1.shown === 0 && (r2.up === 0 || r2.shown === r2.up) && st.shown > 0 && vs.shown > 0 && /ui\.ring\(ringOf\(game\)\)/.test(main),
+    `the ring readout and its halo line wait for round 2: round 1 with ${r1.up} in orbit shows ${r1.shown}; round 2 shows ${r2.shown} of ${r2.up}; ` +
+    `Snowball Storm ${st.shown}, Duel a friend ${vs.shown} from round 1`);
+}
+
+// 16. #90 (playtest 9: neither playtester ever saw DUCK!): through the real Renderer (stand-in
+//     GL) at 1280x720 and 390x844, a flat orbit thrown on Pebble by a player standing still: the
+//     cue comes up at least CUE_MIN s before the hit, centred on the kid (the kid's middle inside
+//     the cue's box), whole on screen and below the score; the box (render.js duckCueBox) is
+//     sized from style.css and holds the key line.
+{
+  const { Game, CUE_MIN } = await import(pathToFileURL(path.join(root, 'src/game.js')));
+  const { DUCK_CUE } = await import(pathToFileURL(path.join(root, 'src/ui.js')));
+  const { Renderer, duckCueBox, DUCK_CSS, scoreBox } = await import(pathToFileURL(path.join(root, 'src/render.js')));
+  const clampOf = (v) => (v.match(/clamp\((\d+)px,\s*([\d.]+)vmin,\s*(\d+)px\)/) || []).slice(1).map(Number);
+  const word = clampOf(Object.assign({}, ...rules('#duck-cue .dc-word'))['font-size']), key = clampOf(Object.assign({}, ...rules('#duck-cue .dc-key'))['font-size']);
+  const base = Object.assign({}, ...rules('#duck-cue'));
+  const pad = base.padding.split(/\s+/).map(parseFloat);
+  const cssOk = String(word) === String(DUCK_CSS.word) && String(key) === String(DUCK_CSS.key) && pad[1] === DUCK_CSS.padX && pad[0] + pad[2] === DUCK_CSS.padY &&
+    /translate\(-50%, -50%\)/.test(base.transform) && parseFloat(base.border) === DUCK_CSS.border;
+  const ctx2d = new Proxy({}, {
+    get: (_, k) => (String(k).startsWith('create') ? () => ({ addColorStop() {} }) : k === 'measureText' ? (t) => ({ width: 10 * String(t).length }) : k === 'getImageData' ? () => ({ data: new Uint8ClampedArray(4) }) : () => {}),
+    set: () => true,
+  });
+  const savedDoc = globalThis.document, savedWin = globalThis.window;
+  const rows = [];
+  let bad = 0;
+  for (const [W, H] of [[1280, 720], [390, 844]]) {
+    globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d, style: {} }), body: { classList: { contains: (c) => c === 'touch' && W < H } } };
+    globalThis.window = { innerWidth: W, innerHeight: H, devicePixelRatio: 1 };
+    const gl = { info: { render: { calls: 0, triangles: 0 } }, domElement: {}, setPixelRatio() {}, getPixelRatio: () => 1, setSize() {}, render() {} };
+    const r = new Renderer({}, { gl });
+    const g = new Game({ level: 0 });
+    r.setLevel(g.level, g);
+    let t = 0;
+    while (g.state !== 'play') { g.update(1 / 60); g.events.length = 0; r.frame(g, 1 / 60, (t += 1 / 60)); }
+    for (const k of g.bots) k.ghost = true;
+    const p = g.player, f = g.frame(p), b = g.bodyOf(p), rel = g.release(p);
+    g.throwBall(p, f.tx, f.ty, Math.sqrt(b.gm / Math.hypot(rel.x - b.x, rel.y - b.y)));
+    const box = duckCueBox(W, H, Math.max(DUCK_CUE.keys.length, DUCK_CUE.touch.length)), sb = scoreBox(W, H);
+    let cueAt = null, hitAt = null, off = 0, frames = 0, worst = 0;
+    for (let s = 0; s < 20 && hitAt === null; s += 1 / 60) {
+      g.update(1 / 60);
+      r.frame(g, 1 / 60, (t += 1 / 60));
+      if (g.events.some((e) => e.type === 'hit' && e.kid === p && e.self)) hitAt = s;
+      g.events.length = 0;
+      if (!g.ownReturn(p)) continue;
+      if (cueAt === null) cueAt = s;
+      frames++;
+      const at = r.duckCueSpot(g), mid = g.kidPoint(p, r.kidTop() / 2), ms = r.toScreen(mid.x, mid.y);
+      const dx = Math.abs(ms.x - at.x), dy = Math.abs(ms.y - at.y);
+      worst = Math.max(worst, dx, dy);
+      const inside = dx <= box.w / 2 && dy <= box.h / 2;
+      const whole = at.x - box.w / 2 >= 0 && at.x + box.w / 2 <= W && at.y + box.h / 2 <= H && at.y - box.h / 2 >= 2 * sb.hh;
+      if (!inside || !whole) off++;
+    }
+    const lead = cueAt !== null && hitAt !== null ? hitAt - cueAt : -1;
+    if (lead < CUE_MIN || off || !frames) bad++;
+    rows.push(`${W}x${H}: ${lead.toFixed(2)} s ahead, ${Math.round(box.w)}x${Math.round(box.h)} px, its centre at most ${worst.toFixed(0)} px from the kid's middle, off the kid or the screen on ${off} of ${frames} frames`);
+  }
+  globalThis.document = savedDoc; globalThis.window = savedWin;
+  ok(cssOk && !bad, `DUCK! on Pebble, big and centred on your kid: ${rows.join('; ')}; style.css matches duckCueBox (${cssOk})`);
 }
 
 console.log(fails ? `FAIL: ${fails}` : 'ui checks ok');

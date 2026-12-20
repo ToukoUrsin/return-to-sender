@@ -238,6 +238,21 @@ export function scoreBox(w, h) {
 }
 
 /**
+ * #90: the DUCK! cue's size in px (style.css #duck-cue: the word at clamp(30px, 6.5vmin, 52px),
+ * the key line at clamp(13px, 2.4vmin, 18px), padding 6/16/7, a 3 px border, line-height
+ * 1.05). keyChars: the key line's length (ui.js DUCK_CUE, its longer line). Measured generously.
+ */
+export const DUCK_CSS = { word: [30, 6.5, 52], key: [13, 2.4, 18], padX: 16, padY: 13, border: 3 };
+export function duckCueBox(w, h, keyChars = 14) {
+  const vmin = Math.min(w, h) / 100, c = ([lo, v, hi]) => Math.min(hi, Math.max(lo, v * vmin));
+  const word = c(DUCK_CSS.word), key = c(DUCK_CSS.key), edge = 2 * DUCK_CSS.border;
+  return {
+    w: Math.max(5 * 0.8 * word, keyChars * 0.62 * key) + 2 * DUCK_CSS.padX + edge,
+    h: 1.05 * (word + key) + DUCK_CSS.padY + edge, word, key,
+  };
+}
+
+/**
  * #68: the score row at its widest, in em of its font: "● 2:2 ●● ◯ ring 12" (dots .6 em,
  * gaps .35 em, digits ~.65 em with .06 em spacing; the ring part at .62 em: circle .85, "ring",
  * the count, .5 em margin). Measured generously.
@@ -793,16 +808,21 @@ export class Renderer {
   }
 
   /**
-   * #78: where the DUCK! cue sits (ui.duckCue: its bottom centre, px): over your kid, on top
-   * of the chevron, kept on screen and below the score.
+   * #78, #90: where the DUCK! cue sits (ui.duckCue: its centre, px): centred on your kid, the
+   * middle of feet and head (#78 had it above the chevron, which on Pebble's follow camera put
+   * it up under the score and timer, 60+ px off the kid: no playtester saw it). Kept whole on
+   * screen and below the score (duckCueBox: its size).
    */
   duckCueSpot(game) {
-    const m = this.markerPos(game, this.roll);
-    const ux = Math.cos(this.roll), uy = Math.sin(this.roll);
+    const p = game.player, f = game.feetPos(p), top = this.kidTop(KID_TOP);
     this.camera.updateMatrixWorld();
-    const s = this.toScreen(m.bx + ux * m.top, m.by + uy * m.top);
-    const sb = scoreBox(this.w, this.h);
-    return { x: Math.max(90, Math.min(this.w - 90, s.x)), y: Math.max(sb.y + sb.hh + 72, Math.min(this.h - 8, s.y - 4)) };
+    const a = this.toScreen(f.x, f.y), b = this.toScreen(f.x + Math.cos(f.a) * top, f.y + Math.sin(f.a) * top);
+    const box = duckCueBox(this.w, this.h), sb = scoreBox(this.w, this.h);
+    const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+    return {
+      x: Math.max(box.w / 2 + 8, Math.min(this.w - box.w / 2 - 8, x)),
+      y: Math.max(2 * sb.hh + box.h / 2 + 6, Math.min(this.h - box.h / 2 - 8, y)),
+    };
   }
 
   /** Places the chevron over the player's kid; fades with the camera's wideness. */

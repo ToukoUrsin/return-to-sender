@@ -28,7 +28,7 @@ import { surfaceR } from './physics.js';
 import { Bot } from './bots.js';
 import { throwFor, meterBandFor, curveFrac, whyNot } from './throwcurve.js';
 import { moonResult, MITTENS } from './run.js';
-import { TRICKS, duelTrickSub } from './ui.js';
+import { TRICKS, duelTrickSub, ringOf } from './ui.js';
 import { Storm } from './storm.js';
 import { versusSpawns, VS_PLAYERS } from './versus.js';
 
@@ -1395,7 +1395,7 @@ export async function boot(id, opts = {}) {
       renderer.aimPoints = null;
     }
     ui.timer(game.roundT, game.state === 'play' || game.state === 'roundEnd');
-    ui.ring(game.ringCount());
+    ui.ring(ringOf(game));          // #90: as main.js shows it (none in the opening or round 1)
     renderer.hintW = ui.hintW;
   };
 
@@ -1423,7 +1423,7 @@ export async function boot(id, opts = {}) {
     renderer.aimPoints = pts;
     ui.meter(false);
     ui.timer(game.roundT, game.state === 'play' || game.state === 'roundEnd');
-    ui.ring(game.ringCount());
+    ui.ring(ringOf(game));          // #90: as main.js shows it (none in the opening or round 1)
     renderer.hintW = ui.hintW;
   };
 

@@ -378,18 +378,19 @@ body.on-title #touch { display: none !important; }
 #bubble.show { animation: bubbleIn .22s cubic-bezier(.3, 1.7, .5, 1) forwards; }
 @keyframes bubbleIn { to { opacity: 1; transform: translate(-50%, calc(-100% - 12px)) scale(1); } }
 
-/* #78: your own ball coming back for you: DUCK! over your kid, amber on a dark plate, with
-   the key (or the button) under it. Its bottom centre sits at left/top (main.js). */
+/* #78: your own ball coming back for you: DUCK! amber on a dark plate, with the key (or the
+   button) under it. #90: big and centred on your kid (its centre sits at left/top, main.js;
+   render.js duckCueBox mirrors these sizes), the plate see-through so the kid still shows. */
 #duck-cue {
-  position: absolute; left: -999px; top: -999px; transform: translate(-50%, -100%); z-index: 6;
-  padding: 4px 12px 5px; border-radius: 10px; background: #2a1606; border: 3px solid #ffc83a;
+  position: absolute; left: -999px; top: -999px; transform: translate(-50%, -50%); z-index: 6;
+  padding: 6px 16px 7px; border-radius: 12px; background: #2a1606a8; border: 3px solid #ffc83a;
   color: #ffc83a; text-align: center; pointer-events: none; opacity: 0; white-space: nowrap;
   box-shadow: 0 4px 14px #0008; line-height: 1.05;
 }
-#duck-cue .dc-word { font-weight: 900; font-size: clamp(22px, 4.2vmin, 34px); letter-spacing: .04em; }
-#duck-cue .dc-key { font-weight: 800; font-size: clamp(12px, 2.1vmin, 16px); color: #fff; }
+#duck-cue .dc-word { font-weight: 900; font-size: clamp(30px, 6.5vmin, 52px); letter-spacing: .04em; text-shadow: 0 2px 0 #2a1606; }
+#duck-cue .dc-key { font-weight: 800; font-size: clamp(13px, 2.4vmin, 18px); color: #fff; text-shadow: 0 1px 0 #2a1606; }
 #duck-cue.show { opacity: 1; animation: duckPulse .5s ease-in-out infinite alternate; }
-@keyframes duckPulse { to { transform: translate(-50%, -100%) scale(1.08); } }
+@keyframes duckPulse { to { transform: translate(-50%, -50%) scale(1.08); } }
 body.reduced-motion #duck-cue.show { animation: none; }
 
 /* Reduced motion toggle, left of mute. Wave = full motion; flat line = reduced. */
