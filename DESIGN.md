@@ -33,6 +33,10 @@ Two consequences shape the play:
   counter to orbit traffic and jumping is the counter to low direct throws.
   I added a duck (S / ↓); it costs one key and makes the ring readable as a
   hazard you can actually play against.
+  **#78:** when one of your own balls would hit you standing (and a duck
+  clears it), DUCK! and its key (S or ↓; on phones "hold ▼") pulse over your
+  kid, at least 1 s before it arrives (`Game.ownReturn`, simulated 1.6 s
+  ahead; ui-check, on Pebble and Big Slow).
 
 ## View
 
@@ -94,6 +98,11 @@ whose middle 32–78% is always the band of a flat throw from where the kid
 stands (towards the side you aim; spin, summits and Double Moon included,
 simulated where there is no formula). That is ≥ 74 px on a phone and ≥ 93 px
 (64–156 px) on a 1280x720 desktop, on every moon. The keyboard power uses the same curve.
+**Change in #78:** ↑/↓ used to run the power at a fixed rate, so the band went
+by in a blink. Now a tap is one step and a hold past 0.25 s runs it, both much
+finer inside the orbit band and just around it (`src/aim.js` POWER, BAND_NEAR).
+drag-check: held, the power stays in the band ≥ 1.2 s; tapped, it takes ≥ 20
+steps to cross it.
 
 ## Physics
 
@@ -247,7 +256,8 @@ show it a second time after the surprise is spent. The glowing ring gives the
     gave away; barring it whenever one flew at all left too few dares, since
     some orbit almost always), while it aims, or
     with a stall's throw due. ring-check: in the novice duels that reach
-    round 3, a halo drop in at least 40% of them. (Hanging the halo lower
+    round 3, a halo drop in at least 30% of them (40% before #78, whose
+    round 1 builds no halo; Pebble, with no dares, is left out). (Hanging the halo lower
     was tried too: it raised the drops less than the dares and the rounds
     the bots' own snowballs gave away more, so the lanes are as they were.)
     **#72:** Pip dares far less (0.05 a second, was 0.15). Alone on Spinner
@@ -268,7 +278,13 @@ show it a second time after the surprise is spent. The glowing ring gives the
   - Mid-round: a ball that gets 1.15 laps round the system without hitting
     anyone rises into the halo right away, into that round's own lane, so the
     ring grows during play. The first lap still comes back at head height (past
-    1 lap so the thrower's own return comes first).
+    1 lap so the thrower's own return comes first). **#78:** only from round
+    2 (game.js `HALO_FROM`); in round 1 such a ball puffs away, so a
+    newcomer's first round has an empty sky. The balls still up when round 1
+    ends rise as before, so the halo first shows in round 2's banner
+    (ring-check: the halo is empty all through round 1, on every moon; the
+    medians after two rounds are now ≥ 1 on Pebble, ≥ 5 on Big Slow, ≥ 3
+    elsewhere).
   - Grace: for 1.5 s after GO, carried-over balls can't hit anyone.
   - Why a scripted climb, not physics: with every orbit lethal at head height,
     headless duels (playtest 1, ring-check) never kept more than ~1 ball alive
@@ -279,7 +295,7 @@ show it a second time after the surprise is spent. The glowing ring gives the
   (relative speed above their mean speed). Grazing balls in the same lane bump
   (an elastic swap along the line between them) and fly on.
 - Bot difficulty starts at the moon's `diff` (−0.25 Newton's Mountain, −0.15
-  Big Slow … 0.4 Pebble, 0.5 Spinner; below 0 is looser than the old easiest) and rises
+  Big Slow … 0.5 Spinner, and −0.45 Pebble since #78; below 0 is looser than the old easiest) and rises
   0.06 per round. (#64: the Mountain's was −0.1; with the bots dodging their
   own returns, a novice there wins its rounds by hitting, so its two bots aim
   looser.) The
@@ -287,6 +303,15 @@ show it a second time after the surprise is spent. The glowing ring gives the
 - A breather at the start of each round: bots never throw in the first 3 s
   after "go", and their first throws in round 1 are slow high lobs (the moon's
   `lobs`, 2–4). Extra bots start 1.5 s later each.
+- **Pebble teaches (#78).** Pebble is where a newcomer learns the game, so it
+  is meant to be won: a novice wins ≥ 65% of duels there (bot-check; ≤ 90%).
+  Mabel aims loosely there (`diff` −0.45, was 0.4) and is gentle for the first
+  15 s of every round (`gentle: 15`): only telegraphed throws she has flown
+  and seen miss every kid (standing or jumping) until that window is over, no
+  throws for the halo or the ring, no dares. bot-check: no ball of a bot's
+  knocks the player out in those 15 s (a ball the player knocked on aside).
+  One who repeats one drag over and over still meets a difficulty of at least
+  0.4 (from 4 repeats, full at 6), so the repeated drag wins ≤ 20% there.
 
 ### Balance against a new player (`node tools/bot-check.mjs`, novice mode)
 
@@ -298,13 +323,15 @@ throws and lost every moon 0:2. bot-check models that player
   curve;
 - throws 2.5–4.5 s after GO, then every 3.5–6.5 s;
 - notices a quarter of incoming balls (its own coming back: 40%) and jumps or
-  ducks 0.3–0.6 s late.
+  ducks 0.3–0.6 s late; since #78 it also sees the DUCK! cue 70% of the time
+  and ducks on it, as late, until the ball has gone by.
 
 Calibrated on 1ac6acd (`node tools/bot-check.mjs 30 novice --at 1ac6acd`
 loads that build from git), it gets 0.9 hits per 10 throws and loses 0:2 in
 ~80% of duels. Today, per moon, bot-check asserts:
 - it wins a round in ≥ 50% of duels;
-- it wins the duel in ≥ 30% on Pebble and Big Slow;
+- it wins the duel in ≥ 65% on Pebble (#78, the teaching moon) and ≥ 30% on Big Slow;
+- it wins at most 55% of duels on each moon but Pebble (at most 90% there);
 - median duel ≥ 45 s;
 - a bot hits it in round 1's first 12 s in at most half the duels.
 
@@ -493,6 +520,11 @@ just seen the throw (intro-check).
    throw from the summit going all the way round, the 1728 diagram. Bots
    wander uphill. Flat throws from the summit orbit ~3–4× as often as from the
    lowlands (`node tools/levels-check.mjs`), so the hill is worth holding.
+   **#78:** you start on the summit's side, a short climb from the top, and
+   the camera rolls with you as on the other moons (it was fixed with the
+   summit up, which on a 390x844 phone left you at the side of the screen);
+   its framing counts the peak, so the whole moon stays in view as it turns
+   (camera-check: upright within 12° from GO, 390x844 and 1280x720).
 
 ## Run, cards and saving
 
