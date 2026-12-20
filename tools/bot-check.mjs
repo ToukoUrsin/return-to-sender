@@ -217,9 +217,11 @@ function duel(level, mode, count = true) {
       const byPlayer = e.ball?.knock?.player && g.time - e.ball.knock.t < (mods.game.KNOCK_CREDIT ?? 1);
       if (e.type === 'hit' && e.kid.isPlayer && !e.self && !e.ball.dropped && !byPlayer && hitAt === null) {
         hitAt = s.t - roundStart - 1.3;
-        // #78: what it was (for a gentle moon's FAIL line).
+        // #78: what it was (for a gentle moon's FAIL line). A ball the player's own ever
+        // knocked off its path isn't where the bot threw it: not the gentle rule's business
+        // (a spammer's ball bumped Mabel's lob into the spammer's jump 2.3 s later).
         const b = e.ball;
-        if (!s.gentleHit || hitAt < s.gentleHit.t) {
+        if (!b.knock?.player && (!s.gentleHit || hitAt < s.gentleHit.t)) {
           s.gentleHit = { t: hitAt, round: g.round, what: `${b.ring ? 'ring' : 'aimed'}${b.carried ? ', carried' : ''}${b.knock ? ', bumped' : ''}, ${b.age.toFixed(1)} s old, player ${g.player.alt > 0 ? 'in the air' : g.player.duck ? 'ducked' : 'standing'}` };
         }
       }
@@ -291,7 +293,9 @@ for (let li = 0; li < LEVELS.length; li++) {
       if (mode === 'novice') keep.push(`${L.name} ${Number.isFinite(nb) ? nb.toFixed(1) : '-'}${Number.isFinite(nn) ? `, neck ${nn.toFixed(2)} rad` : ''}`);
     }
     if (!AT && L.gentle) {
-      const first = Math.min(...rs.flatMap((r) => r.hitAt));
+      // (A hit on the player ends the round: each is its round's first. s.gentleHit is the
+      // earliest of a duel's, those off a ball the player's own knocked left out.)
+      const first = Math.min(...rs.map((r) => r.gentleHit?.t ?? Infinity));
       const why = rs.map((r) => r.gentleHit).filter((h) => h && h.t === first)[0];
       // (The strong player's bot walks and jumps about: one walking into a lob is reported.)
       if (mode !== 'bots') must(first >= L.gentle, `${L.name} ${mode}: a bot's ball knocked the player out ${first.toFixed(1)} s after GO in round ${why?.round} (${why?.what}; a gentle moon: none before ${L.gentle} s)`);
