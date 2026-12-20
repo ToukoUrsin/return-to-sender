@@ -113,6 +113,9 @@ export function makeKid(opts) {
     id: nextId++,
     name: opts.name,
     isPlayer: !!opts.isPlayer,
+    // A person at the keys (#80: P2 in a duel is one too): the player's reload and air cap.
+    human: !!opts.isPlayer || !!opts.human,
+    tag: opts.tag ?? null,      // #80: a duel's name tag ({ name, trail, glyph }), render.js nameTags
     bi: opts.body ?? 0,         // index of the body (moon) the kid stands on
     theta: 0,                   // angle in that body's own (possibly rotating) frame
     alt: 0, vAlt: 0,            // height above the surface and radial velocity
@@ -135,6 +138,8 @@ export class Game {
    * opts.title: the title-screen scene. opts.up: the camera's "up" angle (fixed-camera moons).
    * opts.noDemo: no demo throw on the name card (a moon tried again after losing it).
    * opts.def: a level object instead of LEVELS[level] (#79: Snowball Storm's night Pebble).
+   * opts.versus (#80): two players, no bots: opts.spawns (versus.js versusSpawns) places
+   * them, P1 as the player and P2 in the one bot's place (role 'p2', human).
    */
   constructor(opts = {}) {
     this.levelIndex = opts.level ?? 0;
@@ -174,14 +179,17 @@ export class Game {
     this.lastPlayerThrow = null;
     this.stateT = 0;
     this.title = !!opts.title;
-    this.noDemo = !!opts.noDemo;
+    this.versus = !!opts.versus;
+    this.noDemo = !!opts.noDemo || this.versus;
 
     this.kids = [];
     let nb = 0;
-    for (const s of L.spawns) {
+    for (const s of (this.versus && opts.spawns) || L.spawns) {
       if (this.title && s.role !== 'player') continue;
       const persona = s.role === 'bot' ? L.crew?.[nb++] ?? null : null;
-      const k = makeKid({ name: persona ? CREW[persona].name : s.role, isPlayer: s.role === 'player', body: s.body });
+      const k = makeKid({
+        name: persona ? CREW[persona].name : s.name || s.role, isPlayer: s.role === 'player', human: s.role === 'p2', body: s.body, tag: s.tag,
+      });
       k.persona = persona;
       k.spawn = s;
       this.kids.push(k);
@@ -403,9 +411,9 @@ export class Game {
       k.alt = 0; k.vAlt = 0; k.vTheta = 0; k.duck = false; k.ko = false; k.koT = 0; k.windup = 0;
       k.cooldown = 0; k.locked = false; k.ghost = false; k.ctrl.move = 0; k.ctrl.jump = false; k.ctrl.hop = false;
       const a = typeof k.spawn.a === 'function' ? k.spawn.a(this.up) : k.spawn.a;
-      const j = k.isPlayer ? 0 : (Math.random() * 2 - 1) * jitter;
+      const j = k.human ? 0 : (Math.random() * 2 - 1) * jitter;
       k.theta = a + j - this.bodyOf(k).rot;
-      k.facing = k.isPlayer ? -1 : 1;
+      k.facing = k.spawn.face ?? (k.isPlayer ? -1 : 1);
     }
   }
 
@@ -679,7 +687,7 @@ export class Game {
   canThrow(k) {
     if (k.ko || k.locked || k.cooldown > 0 || k.duck) return false;
     if (this.state === 'intro') return k.isPlayer && !this.intro.ball;
-    if (k.isPlayer && this.inAir(k) >= MAX_IN_AIR) return false;
+    if (k.human && this.inAir(k) >= MAX_IN_AIR) return false;
     return this.state === 'play';
   }
 
@@ -690,8 +698,8 @@ export class Game {
     return n;
   }
 
-  /** The reload after kid k's throw (s): the player's is longer (KID.playerCd). */
-  throwCd(k) { return k.isPlayer && this.state !== 'intro' ? KID.playerCd : KID.throwCd; }
+  /** The reload after kid k's throw (s): a human's is longer (KID.playerCd). */
+  throwCd(k) { return k.human && this.state !== 'intro' ? KID.playerCd : KID.throwCd; }
 
   throwBall(k, dx, dy, speed) {
     if (!this.canThrow(k)) return null;
