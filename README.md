@@ -62,10 +62,8 @@ To run it locally: `python3 -m http.server 8000` in this folder and open http://
 itself: the real scene through a director camera, with a clean feed (no HUD,
 buttons, hints, tags or chevron; stamps and speech bubbles only in the shots
 that use them). The exceptions show the game's own UI: S11 is a real duel with
-the HUD (score, timer, power meter, aim preview and target ring, name tags), S14
-a real Snowball Storm with its HUD and corner banner, S15 a real Duel a friend
-with both players' previews and P1/P2 tags, and S12 shows the game's own results
-card. S2, S13 and S9 speed up their clock and
+the HUD (score, timer, power meter, aim preview and target ring, name tags), and
+S12 shows the game's own results card. S2, S13 and S9 speed up their clock and
 S13 alone slows it down; every frame that does carries a small label in the top-right
 corner ("4x", "0.3x"). Nothing of it loads without `?film`. The
 page doesn't run on its own clock; the host steps it:
@@ -101,8 +99,8 @@ their lengths and start times.
 | S13 | 6 | Around the World, the film's peak: a real seeded duel; the camera rides with the player's flat throw round the moon (4x, the ball in the middle of the frame, the moon turning under it), then at 0.3x it comes over the horizon behind Mabel and hits her from behind; a burst of snow, AROUND THE WORLD, and wide on the lap drawn round the moon in Mabel's green |
 | S12 | 4 | Results: the real results card of S13's duel, a win (2:1, its Around the World and Ring counts), over the moon wearing that halo |
 | S9 | 4 | Newton's Mountain: from the summit by the cannon, round past Pip (4x) and back |
-| S14 | 6 | Snowball Storm: a real seeded storm 2 minutes in, Pebble at night wearing the 25-ball halo it built (the cap is 40); a bot goes down on the downbeat, +2 at combo ×2, with the storm's score row, mittens and halo count |
-| S15 | 4 | Duel a friend on Spinner: a real seeded duel, both kids played by bots; each player's aim shows as their own preview in red and blue, P1 and P2 tags; both let go at once and P1's lands first, 1:0 |
+| S14 | 6 | Snowball Storm: a real seeded storm 2 minutes in, seen from low on the night snow beside Mabel, looking up through the 25-ball halo it built (the cap is 40) as it streams past the lens; she goes down flat in the picture on the downbeat, at combo ×2 |
+| S15 | 4 | Duel a friend on Spinner: a real seeded duel, both kids played by bots, the camera close and low between them as they trade throws, each throw's trail in its player's red or blue; both let go at once and P1's lands first |
 | S10 | 5 | End: pull back from the haloed moon, the title arc appears |
 
 ## Credits
