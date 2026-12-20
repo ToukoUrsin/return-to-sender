@@ -101,6 +101,12 @@ export const SPAM_WIN = { pebble: 0.2 };
  */
 export const OWN_ROUNDS = 1 / 20;
 /**
+ * #68: ...as a mean over this many seeds (SEED, SEED+1, ...). At about 1 in 20, one seed's 300
+ * duels count 15 give or take 4: main's own code counted 15, 24 and 20 on seeds 1-3, so a
+ * single seed passed or failed by its luck, and any change to what the bots draw moved it.
+ */
+export const OWN_SEEDS = 3;
+/**
  * #58: a bot (not knocked out) never comes nearer the player than this (surface units): two
  * kids' bodies are 1.4 wide, so nobody stands on anybody's spot (bots stop 2.5 short).
  */
@@ -119,8 +125,8 @@ const blank = () => ({ throws: 0, rings: 0, deg: 0, speed: 0, jumps: 0, preJumps
 let tally = true;
 const crewOf = (k) => (tally ? (crew[k.persona] ||= blank()) : blank());
 
-function duel(level, mode) {
-  tally = mode === 'bots' || mode === 'novice';
+function duel(level, mode, count = true) {
+  tally = count && (mode === 'bots' || mode === 'novice');
   const L = LEVELS[level];
   const g = new Game({ level, up: L.up ? L.up(false) : Math.PI / 2 });
   const brains = g.bots.map((k, i) => new Bot(g, k, g.player, i));
@@ -318,8 +324,24 @@ if (!AT) must(early3 === 0, `bots never throw at anyone in a round's first 3 s: 
 if (all.duels) {
   console.log(`novice overall: ${all.hits}/${all.throws} hits (${(all.hits / Math.max(1, all.throws) * 10).toFixed(1)} per 10 throws), lost 0:2 in ${all.lost02}/${all.duels}, ` +
     `rounds won by the bots' own snowballs ${all.ownRounds}/${all.duels} duels`);
-  // #64: unearned wins stay rare: the last bot standing dodges its own side's balls.
-  if (!AT && !ONLY) must(all.ownRounds <= OWN_ROUNDS * all.duels, `novice: ${all.ownRounds} rounds won by the bots' own snowballs in ${all.duels} duels (most 1 in ${1 / OWN_ROUNDS})`);
+  // #64: unearned wins stay rare: the last bot standing dodges its own side's balls. #68: the
+  // mean over OWN_SEEDS seeds' novice duels (the others' duels count nothing else).
+  if (!AT && !ONLY) {
+    const per = [all.ownRounds];
+    for (let k = 1; k < OWN_SEEDS; k++) {
+      let own = 0;
+      for (let li = 0; li < LEVELS.length; li++) {
+        seed((SEED + k) * 1000 + li * 10 + MODE_NAMES.indexOf('novice'));
+        useClock(true);
+        for (let i = 0; i < NN; i++) own += duel(li, 'novice', false).ownRounds;
+        useClock(false);
+      }
+      per.push(own);
+    }
+    const mean = per.reduce((a, b) => a + b, 0) / per.length;
+    console.log(`novice: rounds won by the bots' own snowballs per ${all.duels} duels on seeds ${per.map((_, k) => SEED + k).join(', ')}: ${per.join(', ')} (mean ${mean.toFixed(1)})`);
+    must(mean <= OWN_ROUNDS * all.duels, `novice: ${mean.toFixed(1)} rounds won by the bots' own snowballs in ${all.duels} duels, mean over ${OWN_SEEDS} seeds (most 1 in ${1 / OWN_ROUNDS})`);
+  }
 }
 
 const row = {};
