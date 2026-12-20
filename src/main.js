@@ -271,7 +271,7 @@ function handle(e) {
   }
   switch (e.type) {
     case 'game':
-      onGame(e.game);
+      if (e.game !== game) onGame(e.game);      // (takeGame may have taken it already)
       break;
     case 'card':
       if (game.versus) ui.nameCard(e.level.name, 0, 0, [], null, false, false, e.time * 1000, true);   // #80: "● P1 vs ● P2"
@@ -407,6 +407,31 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) setPa
 
 let last = null;
 let clock = 0;
+
+/**
+ * #90: a button (Start duel, Snowball Storm, Rematch) swaps the run's game between frames; its
+ * 'game' event is only handled after this frame's controls. Take the new game first, or the
+ * controls read the old one: a duel's P2 is game.bots[0], and the title's game has no bots
+ * ("Cannot read properties of undefined (reading 'theta')" on Start duel, in the browser only).
+ */
+function takeGame() {
+  if (run.game !== game) onGame(run.game);
+}
+
+// #90: errors for window.__rts.smoke() (tools/browser-smoke.md): a throw in a frame is kept and
+// logged, and the next frame still comes (it used to stop the loop and leave a dead screen).
+const errors = [];
+function noteError(err) {
+  const msg = String(err?.stack || err?.message || err);
+  if (errors.length < 20 && !errors.includes(msg)) errors.push(msg);
+  console.error('[rts] error', err);
+}
+window.addEventListener('error', (e) => noteError(e.error || e.message));
+window.addEventListener('unhandledrejection', (e) => noteError(e.reason));
+function tick(now) {
+  try { frame(now); } catch (err) { noteError(err); }
+  requestAnimationFrame(tick);
+}
 let prevWhistleDist = null;
 
 // Frame meter: ?perf logs it every 5 s; always used to step quality down once if
@@ -429,10 +454,10 @@ function frame(now) {
     // Nothing moves and nothing pressed meanwhile fires on the way back; the scene still draws.
     input.flush();
     renderer.frame(game, 0, clock);
-    requestAnimationFrame(frame);
     return;
   }
   clock += dt;
+  takeGame();
 
   // #80: a duel's two keyboards (duelControls), or the one player's controls.
   if (vsOn() || run.state === 'vsResults') duelControls(dt);
@@ -600,7 +625,7 @@ function frameRest(now, js0, dt, p) {
   renderer.hintW = ui.hintW;      // name tags keep off the hint line
   renderer.ringHint = ui.ringHintOn;   // ...and the ring's first-time line (#68)
   renderer.frame(game, dt, clock);
-  // #78: your own ball coming back for you: DUCK! (with the key) over your kid, CUE_LOOK s ahead.
+  // #78: your own ball coming back for you: DUCK! (with the key), CUE_LOOK s ahead; #90: on your kid.
   // #86: in Snowball Storm too (storm.js), the same as in the run.
   ui.duckCue(duckCueOn(run.state) && game.ownReturn(game.player) ? renderer.duckCueSpot(game) : null);
   // #68: the hint in a band clear of the kids and the aim you hold (or tucked away).
@@ -638,13 +663,20 @@ function frameRest(now, js0, dt, p) {
     }
     if (perfLog) console.info(perfLine(rep, { pr: renderer.renderer.getPixelRatio(), quality: renderer.quality, moon: game.level.name, state: game.state, balls: game.balls.length }));
   }
-  requestAnimationFrame(frame);
 }
 
 renderer.frame(game, 0, 0);
 ui.ready();
 console.info(`[rts] ready: ${readyLine()}`);
-window.__rts = { get game() { return game; }, run, renderer, sound, ui, selftest: null };
+window.__rts = {
+  get game() { return game; }, run, renderer, sound, ui, selftest: null,
+  /** #90: for tools/browser-smoke.md: where the game is, and every error so far (none: a pass). */
+  smoke: () => ({
+    state: run.state, game: game.state, moon: game.level.name, round: game.round,
+    title: ui.titleEl.classList.contains('show'), card: ui.cardOpen ? ui.cardKind || 'card' : null,
+    errors: errors.slice(),
+  }),
+};
 
 // ?selftest: after 2 s, check the camera is finite and the moons are in view.
 if (params.has('selftest')) {
@@ -656,4 +688,4 @@ if (params.has('selftest')) {
     else console.info(`[rts] selftest ok (${run.state}, ${game.level.name})`);
   }, 2000);
 }
-requestAnimationFrame(frame);
+requestAnimationFrame(tick);

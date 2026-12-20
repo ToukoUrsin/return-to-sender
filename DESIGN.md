@@ -39,6 +39,16 @@ Two consequences shape the play:
   ahead; ui-check, on Pebble and Big Slow). **#86:** in Snowball Storm too,
   the same cue (`duckCueOn`, storm.js; ui-check's storm row); not in Duel a
   friend, where one cue over one kid would be one player's.
+  **#90 (playtest 9: neither playtester saw it, though both were hit by their
+  own orbits on Pebble):** the game raised it in time (1.6 s ahead, the
+  #78 row of ui-check), but it sat above the
+  chevron, which on Pebble's follow camera clamped it up under the score and
+  timer, 60+ px off the kid, at 34 px: it read as HUD. Now it is centred on
+  the kid (the middle of feet and head), the word at up to 52 px on a
+  see-through plate, the key line saying how ("press S or ↓", "hold ▼
+  button"); ui-check runs the Renderer at 1280x720 and 390x844 and holds the
+  kid's middle inside the cue, whole on screen, ≥ 1 s ahead (`duckCueBox`
+  mirrors style.css).
 
 ## View
 
@@ -274,8 +284,11 @@ show it a second time after the surprise is spent. The glowing ring gives the
     Spinner went back to 62%: Pip aims tighter there now (Spinner's `diff` 0.5,
     was 0.15), ~48%.
   - The "ROUND 2" banner says "RING OF n"; a faint ring count sits next to the
-    score; at the end of the duel the last survivors rise too, the camera
-    pulls back to show the whole halo for a beat, and the results card says
+    score (**#90:** not in round 1 of a run's moon, whose balls puff away: it
+    and its line "snowballs still in orbit: the halo" promised a halo that
+    never came; `ringOf`, ui-check; a storm and a duel count from round 1);
+    at the end of the duel the last survivors rise too, the camera pulls
+    back to show the whole halo for a beat, and the results card says
     "Ring: n snowballs".
   - Mid-round: a ball that gets 1.15 laps round the system without hitting
     anyone rises into the halo right away, into that round's own lane, so the
@@ -646,6 +659,18 @@ no bots, outside the run (no mittens, no best saved).
   moon (15 seeded duels); and through the Renderer (stand-in GL, 1280x720):
   a still camera with both kids on screen, both previews in the players'
   colours, the tags, no chevron.
+- **#90 (playtest 9: Start duel crashed in a real browser, 7 of 7 tries):**
+  a button swaps the run's game between frames, and main.js took the new one
+  only after that frame's controls, so the first duel frame read P2 from the
+  title's game, which has no bots ("reading 'theta'"), and the loop died on a
+  bare title. main.js now takes `run.game` before the controls every frame
+  (`takeGame`), a throw in a frame is kept and the loop goes on, and
+  `window.__rts.smoke()` returns `{ state, errors }` for
+  `tools/browser-smoke.md`, the clicks run in a real browser after each merge
+  (node can't run main.js). Space or Enter on the controls card presses its
+  button once (Space used to only focus Start: input.js kept every Space from
+  the page as a jump key). versus-check models main's frame order from the
+  title on every moon, and the card's keys through the real Input.
 - The first keyboard aim (flat, 60%) sails over the other kid on Pebble and
   comes round to its thrower: in a duel too, a careless first throw is the
   joke. versus-check's players take power off until the preview says hit.
@@ -787,7 +812,7 @@ no bots, outside the run (no mittens, no best saved).
   Newton line and keyboard line are white on dark plates.
   **One hint at a time (#74, playtest 7: during Mabel's demo her orbiting
   ball brought the ring's line up beside "Watch Mabel, or throw to skip"):**
-  the ring count is the duel's, 0 through the opening; the ring's line waits
+  the ring count is the duel's, 0 through the opening (#90: and round 1); the ring's line waits
   while the hint line is up, and a new hint line ends it (ui-check).
 
 ## Sound (all WebAudio, no files)

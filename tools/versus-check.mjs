@@ -11,6 +11,8 @@
 // 7. main.js wires it: a Pad per player, the title's Duel button, the controls card first.
 // 8. The real Renderer (a stand-in GL, 1280x720): a still camera with both kids on screen,
 //    both previews at once in the players' colours, P1 and P2 name tags, no chevron.
+// 9. #90: Start duel from the title in main.js's frame order (the browser crash), Space and
+//    Enter on the controls card, frame errors kept for smoke(), tools/browser-smoke.md's selectors.
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -308,6 +310,80 @@ for (let i = 0; i < LEVELS.length; i++) {
     ok(both >= 50 && edges, `${LEVELS[i].name}: both previews drawn at once (${both} frames), outlined in each player's parka (${edges})`);
     ok(!chevron && tags.has('P1') && tags.has('P2'), `${LEVELS[i].name}: no "you" chevron (${chevron ? 'shown' : 'hidden'}); name tags ${[...tags].join(', ') || 'none'}`);
   }
+}
+
+// 9. #90 (playtest 9, headless Chromium, 7 of 7: Start duel threw "Cannot read properties of
+//    undefined (reading 'theta')" and left a dead title). The button swaps the run's game between
+//    frames, and main.js read the old one (the title's, no bots) for a frame: P2 is game.bots[0].
+//    The title's game has no bots (so the old order throws that very error); main.js takes
+//    run.game before any controls each frame; main's frame order, modelled from the title on
+//    every moon, gets through a second of the duel; a throw in a frame is kept for smoke() and
+//    the loop goes on. Space and Enter on the controls card press its button once (held: once),
+//    never in a duel. tools/browser-smoke.md names only selectors that exist.
+{
+  const main = fs.readFileSync(path.join(root, 'src/main.js'), 'utf8');
+  const title = new Run();
+  let err = '';
+  try { title.game.frame(title.game.bots[0]); } catch (e) { err = e.message; }
+  ok(title.game.bots.length === 0 && /reading 'theta'/.test(err), `the title's game has no bots; reading P2 from it throws the playtest's error ("${err}")`);
+  const frameFn = main.match(/function frame\(now\) \{([\s\S]*?)\n\}/)?.[1] || '';
+  const takeFn = main.match(/function takeGame\(\) \{([\s\S]*?)\n\}/)?.[1] || '';
+  const order = frameFn.indexOf('takeGame()') > 0 && frameFn.indexOf('takeGame()') < frameFn.indexOf('duelControls(dt)');
+  ok(order && /run\.game !== game\) onGame\(run\.game\)/.test(takeFn) && /if \(e\.game !== game\) onGame\(e\.game\)/.test(main),
+    `main.js takes the run's new game before the controls each frame (${order}), once`);
+  const startFn = main.match(/function startDuel\(i\) \{([\s\S]*?)\n\}/)?.[1] || '';
+  // main's order: the button (startDuel: run.startVersus), then each frame takeGame, the controls, the update.
+  let bad = [];
+  for (let i = 0; i < LEVELS.length; i++) {
+    const run = new Run();
+    let game = run.game;
+    run.startVersus(i);
+    const pads = [new Pad(0), new Pad(1)], keys = new Keys();
+    try {
+      for (let n = 0; n < 60; n++) {
+        if (run.game !== game) game = run.game;                       // takeGame()
+        for (let p = 0; p < 2; p++) { const k = [game.player, game.bots[0]][p]; pads[p].step(game, k, keys, 1 / 60, rightIsPlus(game, k)); }
+        run.update(1 / 60); run.events.length = 0;
+      }
+    } catch (e) { bad.push(`${LEVELS[i].name}: ${e.message}`); }
+  }
+  ok(/run\.startVersus\(i\)/.test(startFn) && !bad.length, `from the title, Start duel then main's frame order runs a second on every moon${bad.length ? `: ${bad.join('; ')}` : ''}`);
+  const tickFn = main.match(/function tick\(now\) \{([\s\S]*?)\n\}/)?.[1] || '';
+  const loop = /try \{ frame\(now\); \} catch \(err\) \{ noteError\(err\); \}/.test(tickFn) && /requestAnimationFrame\(tick\)/.test(tickFn) &&
+    !/requestAnimationFrame\(frame\)/.test(main) && /smoke: \(\) => \(\{[\s\S]*?errors: errors\.slice\(\)/.test(main);
+  ok(loop, `a throw in a frame is kept (window.__rts.smoke().errors) and the next frame still comes (${loop})`);
+
+  // The keys on the card, through the real Input with a stand-in window.
+  const handlers = {};
+  const savedWin = globalThis.window;
+  globalThis.window = { addEventListener: (t, f) => { handlers[t] = f; } };
+  const { Input } = await import('../src/input.js');
+  let pressed = 0;
+  const ui = { cardKind: 'controls', pressCard: () => { pressed++; return true; } };
+  const input = new Input({ addEventListener() {} }, ui);
+  const key = (k, repeat = false) => { let prevented = false; handlers.keydown({ key: k, repeat, preventDefault: () => { prevented = true; } }); return prevented; };
+  const space = key(' '), held = key(' ', true), one = pressed;
+  const enter = key('Enter'), two = pressed;
+  input.versus = true; key(' '); key('Enter');
+  const inDuel = pressed === 2;
+  input.versus = false; ui.cardKind = null; key(' ');
+  const offCard = pressed === 2 && input.jumpQueued;
+  globalThis.window = savedWin;
+  ok(space && held && one === 1 && enter && two === 2 && inDuel && offCard,
+    `on the controls card Space presses its button once (held: still once, ${one}), Enter too (${two}), the page never gets either; not in a duel (${inDuel}), off the card Space is a jump (${offCard})`);
+  const uiSrc = fs.readFileSync(path.join(root, 'src/ui.js'), 'utf8');
+  ok(/pressCard\(\) \{[\s\S]*?querySelector\('button\.go'\)[\s\S]*?\.click\(\)/.test(uiSrc), 'UI.pressCard clicks the focused card button, or else Start');
+
+  // tools/browser-smoke.md: every selector it clicks exists in index.html or the cards ui.js builds.
+  const smoke = fs.readFileSync(path.join(root, 'tools/browser-smoke.md'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const sels = [...smoke.matchAll(/`(#[\w-]+(?:[ .][\w.#-]+)*)`/g)].map((m) => m[1]);
+  const missing = sels.filter((s) => s.split(/\s+/).some((part) => {
+    const id = part.match(/^#([\w-]+)/)?.[1], classes = [...part.matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
+    return (id && !html.includes(`id="${id}"`)) || classes.some((c) => !new RegExp(`class(Name)? ?= ?["'][^"']*\\b${c}\\b`).test(html + uiSrc));
+  }));
+  const flows = ['Duel a friend', 'Snowball Storm', 'Play'].every((w) => smoke.includes(w)) && /__rts\.smoke\(\)/.test(smoke);
+  ok(sels.length >= 4 && !missing.length && flows, `tools/browser-smoke.md: the three runs, ${sels.length} selectors, all in the page${missing.length ? `; missing: ${missing.join(', ')}` : ''}`);
 }
 
 console.log(fails ? `FAIL: ${fails} versus check(s) failed` : 'versus-check: all ok');

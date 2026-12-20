@@ -1,5 +1,6 @@
 // DOM overlay: hint line, postal stamps, score, timer, power meter, buttons.
 import { BAND_U } from './throwcurve.js';
+import { HALO_FROM } from './game.js';
 import { VS_PLAYERS, controlRows, versusRows } from './versus.js';
 
 const $ = (id) => document.getElementById(id);
@@ -13,11 +14,18 @@ export const RING_HINT_MS = 4500;
  * demo ball or your own lap would bring "snowballs still in orbit: the halo" up beside "Watch
  * Mabel, or throw to skip". main.js shows this count.
  */
-export const ringOf = (g) => (g.state === 'intro' || g.state === 'joke' ? 0 : g.ringCount());
+export const ringOf = (g) => (g.state === 'intro' || g.state === 'joke' || haloLater(g) ? 0 : g.ringCount());
+/**
+ * #90: round 1 of a run's moon builds no halo (game.js HALO_FROM: a ball that gets round puffs
+ * away), so "ring N" and "snowballs still in orbit: the halo" would promise one that never
+ * comes. A storm and a duel have theirs from round 1.
+ */
+export const haloLater = (g) => !g.storm && !g.versus && g.round < HALO_FROM;
 /** #64: ms a stamp's spot follows the kids (it lands in 280); then it holds still. */
 export const STAMP_SETTLE = 350;
 /** #78: the cue over your kid when your own ball is coming back for you, and how to duck. */
-export const DUCK_CUE = { word: 'DUCK!', keys: 'S or ↓', touch: 'hold ▼' };
+/** #90: the key line says how: "press S or ↓", "hold ▼ button" (render.js duckCueBox sizes it). */
+export const DUCK_CUE = { word: 'DUCK!', keys: 'press S or ↓', touch: 'hold ▼ button' };
 
 /** True if this browser has seen `key` before; marks it seen (no storage: never seen). */
 function seen(key) {
@@ -668,6 +676,20 @@ export class UI {
     this.cardOpen = true;
     this.cardKind = opts.kind || null;
     setTimeout(() => btn.focus({ preventScroll: true }), 50);
+  }
+
+  /**
+   * #90: Space or Enter on the controls card: one click, on the focused button in the card (a
+   * moon, Back) or else on Start. input.js calls it and keeps the key from the page, so the
+   * focused button can't take it as a second click (Space was only focusing Start, never
+   * pressing it: input.js stopped every Space as a jump key).
+   */
+  pressCard() {
+    if (!this.cardOpen) return false;
+    const a = document.activeElement;
+    const b = a?.tagName === 'BUTTON' && this.cardEl.contains(a) ? a : this.cardEl.querySelector('button.go');
+    b?.click();
+    return !!b;
   }
 
   hideCards() {
