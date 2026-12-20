@@ -212,6 +212,23 @@ show it a second time after the surprise is spent. The glowing ring gives the
     out of reach where the kids stand). Rounds with a halo of 8+ still end in
     a median ~20 s, nearly never on time. Once the duel is over nothing
     knocks the halo down: it is what the results card counts.
+  - **A halo you see decide things (#68, playtest 6: in ~14 live sessions
+    every card said "The halo 0").** The last bot standing now and then
+    *dares* a jump up into a thick halo (4+ balls) as a ball comes over (Dex
+    more than Mabel and Pip; from round 2, so round 1's halo builds as
+    before, and 3x as often from round 3; never when it is behind: it shows
+    off when it can afford to, so a drop levels the duel instead of handing
+    a leading player the win, which made Spinner a walkover), and a little
+    under half
+    the time it reaches one: THE HALO!, a point for you. Never with a ball
+    of its side's coming by while it would be in the air (a bot in the air
+    can't dodge, and those dares doubled the rounds the bots' own snowballs
+    gave away; barring it whenever one flew at all left too few dares, since
+    some orbit almost always), while it aims, or
+    with a stall's throw due. ring-check: in the novice duels that reach
+    round 3, a halo drop in at least 40% of them. (Hanging the halo lower
+    was tried too: it raised the drops less than the dares and the rounds
+    the bots' own snowballs gave away more, so the lanes are as they were.)
   - The "ROUND 2" banner says "RING OF n"; a faint ring count sits next to the
     score; at the end of the duel the last survivors rise too, the camera
     pulls back to show the whole halo for a beat, and the results card says
@@ -426,8 +443,13 @@ so none is on screen at GO (tools/levels-check.mjs).
   sky, a gold ball circling. One quiet line: "Newton's cannonball (A Treatise of the System of the World, 1728): …" (the figure was published in 1728; Newton died in 1727). Tap, click,
   Space or Enter starts.
 - A run is the five moons in order, with **three mittens** (lives). After each
-  duel a results card shows WON/LOST, the mittens left, hits, the ring and
-  the tricks; its button goes on (Enter too).
+  duel a results card shows WON/LOST, the mittens left, how each side scored,
+  the ring and the tricks; its button goes on (Enter too). How each side
+  scored (#68, a playtester read "Their 2: 0 hits, 2 your own snowballs, 0
+  halo" as garbled) is two short blocks of plain rows, only the ways that
+  happened: "You scored 2: You hit them 1, Their own snowball got them 1",
+  "They scored 1: Your own snowball got you 1" (ui-check holds them to the
+  score over seeded duels).
   - Won: "Next moon" (or "Finish" after the last).
   - Lost: costs a mitten and offers "Try again": the same moon again, its
     name card saying TRY AGAIN, without the demo throw. The opening never
@@ -452,16 +474,25 @@ so none is on screen at GO (tools/levels-check.mjs).
   Esc cancels. The aim is remembered between throws, so a good one can be
   repeated and nudged. The first aim is flat at 60% power: on Pebble that
   orbits, so "hold F, let go" lands the opening's joke. The title lists the
-  keys (not on touch screens), and the opening's first hint adds "(or hold F)".
+  keys in words on a dark plate (not on touch screens; #68: the light grey
+  line with arrow glyphs didn't read on the white moon), and the opening's
+  first hint adds "(or hold F)".
   `tools/aim-check.mjs` gets through the opening with keys only and checks the
   keyboard reaches every throw a drag can.
 - On a name card, a press (the start of a drag) or F skips it, and the aim
   goes on through the ROUND N banner; a release there is held for GO like a
   drag's (#58).
 - Pause (#58): P, or Esc when not aiming; on phones a pause button beside
-  motion and mute. Leaving the tab pauses too. A tap on the overlay plays on.
-- Touch: drag anywhere to throw; on-screen ◀ ▶ bottom-left, jump bottom-right.
-  Multi-touch: walk with one thumb while aiming with the other.
+  motion and mute (#68: up to 600 px wide the three stack in a column at the
+  top right, so the score and its ring line fit between them and the edge).
+  Leaving the tab pauses too. A tap on the overlay plays on.
+- Touch: drag anywhere to throw; on-screen ◀ ▶ bottom-left, jump bottom-right
+  and duck (hold) beside it (#68: ducking is the counter to a head-height
+  orbit, and phones had none). Multi-touch: walk with one thumb while aiming
+  with the other.
+- In the opening's slow-motion return after the bonk, a press or a release
+  says "Hold on: watch this!" on the meter (#68: a drag there did nothing you
+  could see).
 - **Reduced motion** (the wave button left of mute; follows the system's
   `prefers-reduced-motion` until you pick, then remembered as `rts-motion`):
   no screen kick or shake, the hit flash becomes a soft slow fade, the camera
@@ -500,8 +531,12 @@ so none is on screen at GO (tools/levels-check.mjs).
   Dex a flat arrow, Pip jump marks), just past the kid on the side away from
   the moon, so it reads even when the kid is upside down. Tags are nudged
   apart, off your chevron and off the kids, and kept inside the band
-  between the HUD pads, clear of the edge-marker strip (`nameTags`, pure,
-  checked by camera-check).
+  between the HUD pads, clear of the edge-marker strip and (#68) of every
+  fixed part of the HUD: the score and timer, the icons, the ring's line,
+  the corner banner, the meter and the touch buttons (`hudRects`, style.css's
+  layout in px). Edge markers slide along their edge off the HUD too (a
+  bot's arrow sat on the round timer on a big screen). camera-check asserts
+  both, Double Moon also at 1920x1080, 1440x900 and a phone held sideways.
 - Light: hemisphere fill, warm low key from the sun's side, cold rim light
   from behind and a violet one below.
 - Background: starfield and a glowing sun that wheel round as the camera
@@ -517,7 +552,7 @@ so none is on screen at GO (tools/levels-check.mjs).
   postal-stamp style for big moments.
 - Text kept to: one hint line, the score, a small timer, stamps.
 - **#54 (round-3 judges: the ROUND banner sat on your kid and your aim, the
-  hint on the bottom bot):** the hint line and the ROUND / RING OF banners
+  hint on the bottom bot):** the hint line (#68: see below) and the ROUND / RING OF banners
   sit over the middle of your moon (kids stand on its rim, throws fly round
   it), or, where the box would still touch a kid or the preview you hold,
   the nearest spot that doesn't (Renderer.uiSpot). camera-check asserts it
@@ -549,6 +584,17 @@ so none is on screen at GO (tools/levels-check.mjs).
   holder: they used to lean out of their plane at the camera away from the
   top of the moon, and a snowman's body now stands behind a kid walking past
   (static-check).
+- **#68 (playtest 6):** the hint pill ("Drag back and let go (or hold F)",
+  "Watch Mabel, or throw to skip") sat across the moon's middle and over the
+  aim dots. It now has its own spot (Renderer.hintSpot): a band under the
+  score, else one over the meter, whichever is clear of the kids, the HUD and
+  the aim you hold; with no aim held and neither clear, over the moon as
+  before; with an aim held and neither clear it tucks away until one is
+  (camera-check: never on a held preview in the opening). The ring's
+  first-time line ("snowballs still in orbit: the halo") sits under the
+  timer, wrapped between the icons, not beside the ring where it ran off a
+  phone's right edge (ui-check fits the top row at 360–430 px). The title's
+  Newton line and keyboard line are white on dark plates.
 
 ## Sound (all WebAudio, no files)
 

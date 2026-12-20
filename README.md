@@ -8,10 +8,10 @@ A snowball fight on an ice moon so small that every throw goes into orbit: miss,
 
 1. Drag back and let go to throw (slingshot). Keyboard: hold F, aim with the arrows, let go.
 2. The dots show the throw: white lands, blue orbits, red flies off. A ring marks who it will hit; a warning shows if it will hit you.
-3. A/D or arrows walk, W/Space jump, S duck. A flat orbit comes back at head height. P or Esc pauses (on phones, the pause button by mute).
+3. A/D or arrows walk, W/Space jump, S duck (on phones: the buttons, duck held). A flat orbit comes back at head height. P or Esc pauses (on phones, the pause button by mute).
 4. Five moons (Pebble, Big Slow, Spinner, Double Moon, Newton's Mountain). On each you take on that moon's bots, one or two of Mabel, Dex and Pip (two on Big Slow, Double Moon and Newton's Mountain), best of 3 rounds: knock out every bot to win a round.
 5. At most two of your snowballs fly at once, with a short reload: aim, don't spray.
-6. Balls that get round without hitting anyone rise into a halo just above everyone's heads. Jump into it and one comes down on you; the bigger the halo, the riskier a jump.
+6. Balls that get round without hitting anyone rise into a halo just above everyone's heads. Jump into it and one comes down on you (THE HALO!); the bigger the halo, the riskier a jump. The bots dare it too.
 7. Lose a duel, lose a mitten; three mittens and the run is over.
 
 ## The physics
@@ -30,12 +30,12 @@ Built by AI agents (Claude) run by Touko Ursin, recorded with pylon: the agent s
 | `intro-check` | the scripted opening plays through to round 1; with no orbit after 8 s, Mabel shows the throw (and takes it back of the head), then it's your turn, and one more miss moves on; you can throw on every frame of it, and a throw ends her demo |
 | `run-check` | the five-moon run, mittens, cards, saved best; each results card's points add up to its score |
 | `trick-check` | trick shots are named and counted; each round is put down to a hit, the loser's own snowball or the halo; a real Around the World |
-| `bot-check` | every duel finishes; a novice can win; a strong player gets a fight; the three bots play differently; a player who stands still loses ≥ 95% (first hit ≤ 10 s, bots' own returns in ≤ 1 duel in 10); one who repeats the same throw wins ≤ 20% on Pebble; bots keep apart (and stay ≥ 5 units off a player who doesn't walk), and Double Moon's own moon is yours; the bots' own snowballs decide at most 1 round in 20 of a novice's duels |
+| `bot-check` | every duel finishes; a novice can win; a strong player gets a fight; the three bots play differently; a player who stands still loses ≥ 95% (first hit ≤ 10 s, bots' own returns in ≤ 1 duel in 10); one who repeats the same throw wins ≤ 20% on Pebble; bots keep apart (and stay ≥ 5 units off a player who doesn't walk), and Double Moon's own moon is yours; the bots' own snowballs decide at most 1 round in 20 of a novice's duels, a mean over three seeds |
 | `aim-check` | keyboard aiming reaches every throw; with the ring, a simulated novice hits in at least 11 of 12 duels per moon |
 | `drag-check` | the drag-to-throw curve gives a usable orbit window on a phone, and every 80–140 px mouse flick orbits on a 1280x720 desktop; a burst of releases throws at most two balls |
-| `ring-check` | the halo builds (median ≥ 3 at round 2, ≥ 5 at round 3), never passes 12 balls; jumping into it gets riskier as it grows, standing never; no hits during a round banner or from a leftover ball in the first 1.5 s |
-| `crew-check`, `music-check`, `motion-check`, `ui-check` | bot looks and lines, music per moon, reduced motion, a hit flash that keeps the face, title gone on the start frame, banners; the opening's nudge, the reload on the meter, the score on the hit's frame; a press or F skips the name card into an aim; pause |
-| `camera-check` | the camera is never NaN and keeps every kid in view, both orientations; the first frame is the settled title shot; the hint line, the corner round banner, the name card, stamps and speech bubbles never cover a kid or your aim, and the card keeps off the middle of your moon; name tags stay pinned to fast kids; your chevron never sits on the score |
+| `ring-check` | the halo builds (median ≥ 3 at round 2, ≥ 5 at round 3), never passes 12 balls; jumping into it gets riskier as it grows, standing never; in at least 40% of a novice's duels that reach round 3 someone jumps into it (THE HALO!); no hits during a round banner or from a leftover ball in the first 1.5 s |
+| `crew-check`, `music-check`, `motion-check`, `ui-check` | bot looks and lines, music per moon, reduced motion, a hit flash that keeps the face, title gone on the start frame, banners; the opening's nudge, the reload on the meter, the score on the hit's frame; a press or F skips the name card into an aim; pause; on a 360–430 px phone the score and its ring line fit between the edges and the icons; the title's lines on dark plates, keys in words; a duck button on phones; the results card says how each point was scored, in rows that add up to the score |
+| `camera-check` | the camera is never NaN and keeps every kid in view, both orientations; the first frame is the settled title shot; the hint line, the corner round banner, the name card, stamps and speech bubbles never cover a kid or your aim, and the card keeps off the middle of your moon; name tags stay pinned to fast kids and off each other and the HUD, edge markers off the HUD (Double Moon also at three more screen sizes); your chevron never sits on the score |
 | `perf-check` | frame budget on every moon: CPU avg ≤ 2.5 ms, p95 ≤ 5 ms, ≤ 100 draw calls |
 | `film-check` | the trailer shots (`?film=S1`…`S13`) hit their marks and lengths |
 | `docs-check` | every number in this README and SUBMISSION.md is in [CHECKS.md](CHECKS.md), the output of `sh tools/check-all.sh --write` on this code |
@@ -48,7 +48,6 @@ To run it locally: `python3 -m http.server 8000` in this folder and open http://
 
 - Single player against bots only; no local or online multiplayer.
 - The game is 2D physics in a plane, drawn in 3D.
-- On phones (touch screens) there is no duck button.
 - The halo holds at most 12 balls; the oldest puffs away.
 - The checks run in node, not in a real browser; visuals were checked by projecting the scene, not by screenshots.
 - A beginner still loses some duels outright (the simulated novice above loses 0:2 in 97 of 300).
