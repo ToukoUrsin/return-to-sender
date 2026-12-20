@@ -521,6 +521,45 @@ just seen the throw (intro-check).
   Bests saved before mittens have no `mittensLost` and read as 0 mittens lost
   (`readBest()`). `rts-intro-done` makes replays skip the opening.
 
+## Snowball Storm (the endless mode, #79)
+
+Playtesters: each duel is a 30–60 s skirmish, and the halo was a counter most
+players only saw in the HUD. The storm is the long, score-chasing loop, and in
+it the halo is the thing you watch grow.
+
+- **One click** from the title ("Snowball Storm", beside the run's button; also
+  `?storm`). No opening, no name card: wave 1 starts on its round banner.
+- **One moon:** Pebble at night (`STORM_LEVEL` in storm.js: same moon, props
+  and lap, a black sky, a faint blue aurora). storm-check holds its colours to
+  levels-check's bars.
+- **Bots join one by one:** Mabel, then Dex, then Pip and Mabel together, and
+  so on round the three, one bot a wave at first, then two, then three
+  (`STORM.waves`). From its second go a bot wears a new hat (`HATS`). A wave
+  is cleared when all its bots are down; the next comes in.
+- **Three mittens:** a snowball on you costs one, and the wave starts again
+  without the bots you already knocked out. The last one ends the storm.
+- **The halo never clears.** What is in orbit when a wave or a life starts
+  rises into it (as between a duel's rounds), and so does every ball that laps
+  without hitting anyone. Its cap is 40, not a duel's 12. Halo drops work as in
+  a duel. Each ball drawn with its trail is two draw calls, so in the storm the
+  halo is drawn as one instanced mesh per side (render.js `haloInstances`), and
+  perf-check runs the storm with its halo held at 40.
+- **Score:** every bot knocked out is worth the combo, 1 to start. Your Around
+  the World raises it by one before it scores (and a Moon Bank would on a moon
+  with a second body, which the storm's isn't). A lost mitten puts it back to 1.
+  The best is `localStorage['rts-storm-best']`, shown on the title.
+- **The music builds with the halo:** four stages in A (`STORM_TUNES`, from 0,
+  4, 9 and 15 balls), each faster or busier: the sparse figure, the full
+  figure, sleigh bells, then a faster tempo. It changes on a bar line.
+- **The bots don't adapt in the storm.** In a duel they try harder against a
+  player who keeps moving and ease off when they lead (Bots). In the storm that
+  punished skill: the first measurement had the strong player scoring less than
+  the novice. So the waves set the pace (`difficulty`: 0.1, then +0.06 a wave,
+  up to 0.7), and only the pressure on a player who stops throwing stays.
+  storm-check holds both ends: a novice must survive a median 60 s or more and
+  knock out the first bot in at least half its storms, and a strong player must
+  score more than a novice.
+
 ## Controls
 
 - Mouse: drag anywhere to throw. A/D or ←/→ walk, W/Space/↑ jump, S/↓ duck.

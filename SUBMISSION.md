@@ -20,6 +20,9 @@ Newton's cannonball (A Treatise of the System of the World, published 1728): fir
 
 On each moon you face its one or two bots (two on Big Slow, Double Moon and Newton's Mountain), best of 3 rounds: knock them all out to take a round. Lose the moon and you lose a mitten; three and the run is over. Opponents: **Mabel** lobs, **Dex** throws flat and fast, **Pip** panics and hops. Trick shots: **Around the World**, **Moon Bank**, **Double Return**.
 
+## Snowball Storm
+The endless mode, one click from the title: Pebble at night, and bots that keep joining (Mabel, Dex, Pip, and round again in new hats). You have three mittens. The halo never clears: it grows wave after wave, past a duel's 12 (up to 40 snowballs), and the music builds with it. Every bot you knock out scores, an Around the World raises your combo, and your best score waits on the title.
+
 ## Theme
 Snowballs that become little moons, and a fight that snowballs: every snowball that makes it round a full lap without hitting anyone rises into a halo around the moon, and the halo grows through the duel. It hangs just above everyone's heads: jump into it and a snowball comes down on you, so the bigger it gets, the riskier every jump.
 
