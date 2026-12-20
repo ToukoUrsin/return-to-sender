@@ -79,6 +79,15 @@ const HALO_RISE = 1.2;          // s: the climb (inside the 1.3 s round banner)
 // into the halo mid-round. Past 1 so a ball thrown flat comes back at head height first (its
 // thrower's own return is at ~1 lap) and only rises once it has gone by.
 const LAP_TO_HALO = 1.15;
+// #78 (playtest 8: "6-9 arcs crossing the kids at head height, the screen read as noise"):
+// nothing rises into the halo mid-round before this round; round 1's balls in orbit at its
+// end rise in round 2's banner (ring-check).
+export const HALO_FROM = 2;
+// #78: your own ball coming back for you shows DUCK! (with the key / button) this many s
+// before it would hit (Game.ownReturn; ui-check: at least CUE_MIN s ahead).
+export const CUE_LOOK = 1.6;
+export const CUE_MIN = 1.0;
+const CUE_PASS = 30;            // steps (0.5 s) of its pass flown on, to see a duck clears all of it
 const SHRINK_AFTER_LAPS = 4;
 const SHRINK_RATE = 0.03;       // radius units per second once old
 const MIN_BALL_R = 0.1;
@@ -107,6 +116,8 @@ let nextId = 1;
 
 /** Distance without Math.hypot (which boxes its result in hot loops). */
 const dist = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); };
+/** (x, y) from a moon's centre within rr of the point h above ground radius base along (c, s). */
+const near = (x, y, c, s, base, h, rr) => { const dx = x - c * (base + h), dy = y - s * (base + h); return dx * dx + dy * dy < rr * rr; };
 
 export function makeKid(opts) {
   return {
@@ -293,6 +304,40 @@ export class Game {
     }
     const sim = simulate(x, y, vx, vy, this.bodies, { maxT: 6, every: 100000, center: this.lapCenter });
     return { outcome: sim.outcome, apo: sim.maxR };
+  }
+
+  /**
+   * #78: kid k's own ball coming back for it: the first of its balls in flight (cleared of its
+   * head, not the halo) that would meet k standing where it stands (riding the moon's spin)
+   * within `look` s, and a duck there would clear. { ball, t } (t: s to the hit) or null.
+   * main.js shows the DUCK! cue for it; a prediction only, nothing changes here.
+   */
+  ownReturn(k, look = CUE_LOOK) {
+    if (this.state !== 'play' || k.ko) return null;
+    const b = this.bodyOf(k), base = this.groundR(k), spin = b.spin || 0, a0 = this.kidAngle(k);
+    const p = (this.cueP ||= { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0 });
+    let best = null;
+    for (const ball of this.balls) {
+      if (ball.owner !== k || ball.ghost || ball.halo || !ball.cleared || ball.delay > 0) continue;
+      p.x = ball.x; p.y = ball.y; p.vx = ball.vx; p.vy = ball.vy;
+      gravity(this.bodies, p.x, p.y, p);
+      const r = ball.r, n = Math.ceil(look / DT);
+      let hitAt = 0;
+      for (let i = 1; i <= n + CUE_PASS; i++) {
+        verlet(p, this.bodies, DT);
+        if (touchingBody(this.bodies, p.x, p.y, r * 0.6)) break;
+        const a = a0 + spin * i * DT, c = Math.cos(a), s = Math.sin(a), x = p.x - b.x, y = p.y - b.y;
+        // A ducked kid meets it anywhere on its pass: a duck doesn't help (a lob coming down).
+        if (near(x, y, c, s, base, KID.duckY, KID.duckR + r)) { hitAt = 0; break; }
+        if (!hitAt) {
+          if (i > n) break;
+          if (near(x, y, c, s, base, KID.bodyY, KID.bodyR + r) || near(x, y, c, s, base, KID.headY, KID.headR + r)) hitAt = i;
+        } else if (i - hitAt >= CUE_PASS) break;
+      }
+      // Standing, it meets us; ducked, it goes over: the cue says DUCK.
+      if (hitAt && (!best || hitAt * DT < best.t)) best = { ball, t: hitAt * DT };
+    }
+    return best;
   }
 
   /** Applies intro training wheels after a miss (#74: was two): keeps a throw in the orbit band. */
@@ -995,7 +1040,12 @@ export class Game {
       if (dist(b.x, b.y, C.x, C.y) > ESCAPE_R) { this.removeBall(b, 'escape'); continue; }
       if (!b.ghost && this.hitKids(b)) continue;
       if (!b.ghost && this.state === 'play' && b.outcome === 'orbit' &&
-          (Math.abs(b.swept - (b.lapFrom || 0)) > TAU * LAP_TO_HALO || this.lappedAMoon(b))) this.liftSurvivor(b);
+          (Math.abs(b.swept - (b.lapFrom || 0)) > TAU * LAP_TO_HALO || this.lappedAMoon(b))) {
+        // #78: round 1 reads as a duel: no halo yet. A ball that got round puffs away instead
+        // (its return, the joke, came first); the halo starts collecting in round 2.
+        if (this.round < HALO_FROM) { this.emit('puff', { x: b.x, y: b.y, size: 0.8 }); this.removeBall(b, 'lap'); continue; }
+        this.liftSurvivor(b);
+      }
     }
     // Ball vs ball (ghosts pass through everything).
     for (let i = 0; i < this.balls.length; i++) {

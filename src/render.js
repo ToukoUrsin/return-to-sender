@@ -733,6 +733,19 @@ export class Renderer {
     return { ...m, x: h.x + rx * off, y: h.y + ry * off, rot: side > 0 ? this.roll + Math.PI : this.roll, beside: side };
   }
 
+  /**
+   * #78: where the DUCK! cue sits (ui.duckCue: its bottom centre, px): over your kid, on top
+   * of the chevron, kept on screen and below the score.
+   */
+  duckCueSpot(game) {
+    const m = this.markerPos(game, this.roll);
+    const ux = Math.cos(this.roll), uy = Math.sin(this.roll);
+    this.camera.updateMatrixWorld();
+    const s = this.toScreen(m.bx + ux * m.top, m.by + uy * m.top);
+    const sb = scoreBox(this.w, this.h);
+    return { x: Math.max(90, Math.min(this.w - 90, s.x)), y: Math.max(sb.y + sb.hh + 72, Math.min(this.h - 8, s.y - 4)) };
+  }
+
   /** Places the chevron over the player's kid; fades with the camera's wideness. */
   syncMarker(game, t) {
     const mk = this.marker;
@@ -2527,12 +2540,11 @@ export class Renderer {
         // is ever off-screen. Your chevron is framed as one extra point.
         const kidM = this.kidTop() + 0.55;
         for (const body of game.bodies) {
-          const m = body.r + kidM;
+          // #78: a mountain's moon as if its peak were all the way round: the camera rolls
+          // to your kid there now, and the peak (and a kid on its slope) turns with it to
+          // any side; framed the same at every roll, the zoom never lags the roll.
+          const m = body.r + (body.peak ? body.peak.h : 0) + kidM;
           for (let i = 0; i < 16; i++) { const q = (i / 16) * Math.PI * 2; add(body.x + Math.cos(q) * m, body.y + Math.sin(q) * m); }
-          if (body.peak) {
-            const pa2 = body.peak.angle + body.rot, pr = body.r + body.peak.h + kidM;
-            add(body.x + Math.cos(pa2) * pr, body.y + Math.sin(pa2) * pr);
-          }
         }
         // A kid flying higher than any jump (off the summit, over the slopes) stays in.
         for (const k of game.kids) {

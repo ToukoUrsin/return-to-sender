@@ -82,10 +82,16 @@ const STRONG_RANGE = { win: [0.15, 0.5], duel: [25, 50] };
 /** Per moon, against the novice. */
 export const NOVICE_TARGETS = {
   roundWin: 0.5,        // duels in which the novice wins at least one round
-  duelWin: { pebble: 0.3, bigslow: 0.3 },
+  // #78 (playtest 8: "as a stranger I played 4 duels to the end and won none"): Pebble is the
+  // teaching moon, where a novice wins most duels (was 0.3).
+  duelWin: { pebble: 0.65, bigslow: 0.3 },
   // #72: ...and no moon a walkover: at most this share of duels on any moon (Spinner's lone
   // Pip dared the halo 3x as often in the decider and the novice won 63%; the others 22-47%).
+  // #78: but Pebble, the teaching moon (gentleMax).
   duelWinMax: 0.55,
+  gentleMax: 0.9,
+  // #78: on a gentle moon (levels.js gentle, Pebble) no bot's ball knocks a player who stands
+  // its ground (idle, novice, spam) out in a round's first `gentle` s.
   medianDuel: 45,       // s, card to last knock-out
   firstHit: 12,         // s after GO, round 1, median, by a bot's ball
 };
@@ -125,6 +131,7 @@ const APART_STILL = 5;
 /** #74: two bots stay KEEP_BOTS apart and NECK off the neck (bots.js), give or take a stop's slide. */
 const BOTS_SLACK = 0.3, NECK_SLACK = 0.1;
 const keep = [];   // novice duels: the nearest two bots came, per moon
+const gentle = [];  // #78: per mode on the gentle moon, the earliest knock-out by a bot's ball
 
 // Personalities are measured where the player plays (bots and novice modes): against an idle
 // player or a spammer the bots play it straight (#58), out of style on purpose.
@@ -205,7 +212,17 @@ function duel(level, mode, count = true) {
       const hc = e.type === 'hit' && e.kid.isPlayer && e.ball.owner.persona ? crewOf(e.ball.owner) : null;
       if (hc) { hc.hitPlayer++; if (e.laps > 0.8) hc.hitLapped++; }
       if (e.type === 'round') { for (const b of brains) b.reset(); roundStart = s.t; later = null; hitAt = null; }
-      if (e.type === 'hit' && e.kid.isPlayer && !e.self && !e.ball.dropped && hitAt === null) hitAt = s.t - roundStart - 1.3;
+      // (#78: a bot's ball the player's own knocked into it, within KNOCK_CREDIT s, is the
+      // player's doing, as the game counts the point: not a bot's hit.)
+      const byPlayer = e.ball?.knock?.player && g.time - e.ball.knock.t < (mods.game.KNOCK_CREDIT ?? 1);
+      if (e.type === 'hit' && e.kid.isPlayer && !e.self && !e.ball.dropped && !byPlayer && hitAt === null) {
+        hitAt = s.t - roundStart - 1.3;
+        // #78: what it was (for a gentle moon's FAIL line).
+        const b = e.ball;
+        if (!s.gentleHit || hitAt < s.gentleHit.t) {
+          s.gentleHit = { t: hitAt, round: g.round, what: `${b.ring ? 'ring' : 'aimed'}${b.carried ? ', carried' : ''}${b.knock ? ', bumped' : ''}, ${b.age.toFixed(1)} s old, player ${g.player.alt > 0 ? 'in the air' : g.player.duck ? 'ducked' : 'standing'}` };
+        }
+      }
       if (e.type === 'roundEnd') s.hitAt.push(hitAt ?? Infinity);
       // #54, after round 1: when a bot's ball first knocks the player out (null: it never did).
       if (e.type === 'hit' && g.round >= 2 && e.kid.isPlayer && !e.self && later === null) later = s.t - roundStart - 1.3;
@@ -273,6 +290,13 @@ for (let li = 0; li < LEVELS.length; li++) {
       if (Number.isFinite(nn)) must(nn >= NECK - NECK_SLACK, `${L.name} ${mode}: a bot stood ${nn.toFixed(2)} rad from the neck between the moons (need >= ${NECK - NECK_SLACK})`);
       if (mode === 'novice') keep.push(`${L.name} ${Number.isFinite(nb) ? nb.toFixed(1) : '-'}${Number.isFinite(nn) ? `, neck ${nn.toFixed(2)} rad` : ''}`);
     }
+    if (!AT && L.gentle) {
+      const first = Math.min(...rs.flatMap((r) => r.hitAt));
+      const why = rs.map((r) => r.gentleHit).filter((h) => h && h.t === first)[0];
+      // (The strong player's bot walks and jumps about: one walking into a lob is reported.)
+      if (mode !== 'bots') must(first >= L.gentle, `${L.name} ${mode}: a bot's ball knocked the player out ${first.toFixed(1)} s after GO in round ${why?.round} (${why?.what}; a gentle moon: none before ${L.gentle} s)`);
+      gentle.push(`${mode} ${Number.isFinite(first) ? first.toFixed(1) + ' s' : 'never'}`);
+    }
     if (mode === 'idle') {
       // #58: standing still loses.
       const hitAt = rs.flatMap((r) => r.hitAt), own = rs.filter((r) => r.botOwn > 0).length;
@@ -324,7 +348,8 @@ for (let li = 0; li < LEVELS.length; li++) {
     const T = NOVICE_TARGETS;
     must(oneRound >= T.roundWin, `novice on ${L.name}: wins a round in ${pct(oneRound)} of duels (need >= ${pct(T.roundWin)})`);
     if (T.duelWin[L.id]) must(duelWin >= T.duelWin[L.id], `novice on ${L.name}: wins ${pct(duelWin)} of duels (need >= ${pct(T.duelWin[L.id])})`);
-    must(duelWin <= T.duelWinMax, `novice on ${L.name}: wins ${pct(duelWin)} of duels (most ${pct(T.duelWinMax)}: no moon a walkover)`);
+    const max = L.gentle ? T.gentleMax : T.duelWinMax;
+    must(duelWin <= max, `novice on ${L.name}: wins ${pct(duelWin)} of duels (most ${pct(max)}: no moon a walkover)`);
     must(md >= T.medianDuel, `novice on ${L.name}: median duel ${md.toFixed(0)} s (need >= ${T.medianDuel})`);
     must(early <= known / 2, `novice on ${L.name}: a bot hit it in round 1's first ${FH} s in ${early}/${known} duels (need at most half)`);
   }
@@ -370,6 +395,7 @@ if (all.duels) {
     must(mean <= OWN_ROUNDS * all.duels, `novice: ${mean.toFixed(1)} rounds won by the bots' own snowballs in ${all.duels} duels, mean over ${OWN_SEEDS} seeds (most 1 in ${1 / OWN_ROUNDS})`);
   }
 }
+if (gentle.length) console.log(`gentle moon (Pebble): a bot's ball first knocked the player out, per mode: ${gentle.join(', ')} after GO (none before ${LEVELS.find((L) => L.gentle).gentle} s)`);
 if (keep.length) console.log(`novice: nearest two bots on one moon came (units), per moon: ${keep.join('; ')} (need >= ${KEEP_BOTS - BOTS_SLACK}; neck >= ${NECK - NECK_SLACK} rad)`);
 
 const row = {};

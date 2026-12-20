@@ -7,7 +7,7 @@
 // asks for them). Two shots show the game's own UI instead: S11 (hud) plays a duel with
 // the real HUD (score, timer, power meter, aim preview and target ring, name tags,
 // chevron), drawn by ui.js and render.js as in the game; S12 (card) shows the real
-// results card of S8's duel. A shot may run its clock fast or slow (scale: S2, S13, S9);
+// results card of S13's duel. A shot may run its clock fast or slow (scale: S2, S13, S9);
 // every frame off 1x carries a small label ("4x", "0.3x"). The host steps the clock:
 //
 //   window.__film = { ready, shot, fps, frames, shots, frame(i), audio(shot) }
@@ -34,6 +34,8 @@ export const BPM = 120;
 export const MUSIC_LEVEL = 0.42;      // the game's music bus is 0.22: the film's is louder
 const UP = Math.PI / 2;
 const SR_DEFAULT = 48000;
+/** The effort of the bot that plays the player in the filmed duels (S8, S13, S12, S10). */
+const PLAYER_SKILL = 0.4;
 
 /** Where render.js puts the sun sprite (from its key light direction), for the dawn shot. */
 export const SUN_AT = (() => {
@@ -181,7 +183,9 @@ function realDuel(levelId, seed, { playerBot = false } = {}) {
     const g = new Game({ level: LEVEL[levelId], up: UP, noDemo: true });
     const foe = () => g.bots.find((b) => !b.ko);
     const brains = g.bots.map((k, i) => new Bot(g, k, g.player, i));
-    if (playerBot) brains.push(new Bot(g, g.player, foe, 0));
+    // (#78: at a fixed skill: it used to play the moon's difficulty, and Pebble's is a
+    // novice's now, -0.45; 0.4 was Pebble's before.)
+    if (playerBot) brains.push(new Bot(g, g.player, foe, 0, PLAYER_SKILL));
     for (const b of brains) b.slice = Infinity;     // the whole aim search in one frame
     const step = g.update.bind(g);
     // A film clock (filmScale, set by a shot's scale()) is a playback speed: a frame shows
@@ -551,10 +555,11 @@ export const SHOTS = [
     peakAt: 4,           // s: round 3 starts (or the duel ends) on the music hit, and the ring rises
     // A real duel, filmed: Pebble with the game's own rules (nobody immune, the normal ring
     // cap, its own rounds), Mabel against the player played by a bot, seeded. Whatever halo
-    // that duel has built by round 3 is the halo on screen. The seed is the one of 0..0x95f
-    // (with the bots of #68, the first of the ties) whose duel the player wins with the fullest halo as round 3
-    // starts (8 balls; won 2:1, the ring ends at 8): S12 shows its results card.
-    duelSeed: 0x359,
+    // that duel has built by round 3 is the halo on screen. The seed is the one of 0..0x3fff
+    // (#78's rules: round 1 builds no halo, Pebble is gentle) whose duel the player wins with
+    // the fullest halo as round 3 starts (5 balls; won 2:1, the ring ends at 5): S10 ends on it.
+    // (Before #78: 0x359, 8 balls.)
+    duelSeed: 0x2b39,
     /** The duel: a Game and its bots, all drawing on their own seeded random numbers. */
     duel() { return realDuel('pebble', this.duelSeed, { playerBot: true }); },
     setup(take) {
@@ -598,8 +603,9 @@ export const SHOTS = [
     // flat throw hit Mabel from behind after most of a lap (0.88 to 1.2 laps: 0x83's went
     // 1.51, too long for the shot's clock), in round 1, and passes film-check. (In 0..0x95f,
     // the range before #72, only 0x93's does it, and its lap leaves the frame at the end.)
+    // #78: re-found on #78's rules (was 0xec0); S12 shows this duel's own results card.
     id: 'S13', title: 'Around the World', dur: 6, tune: 'pebble', stamps: true,
-    duelSeed: 0xec0,
+    duelSeed: 0x39a,
     throwAt: 0.5,        // s: the player's throw
     hitAt: 4,            // s: the ball meets Mabel (52 s into the film: a downbeat)
     fast: 4,
@@ -672,13 +678,14 @@ export const SHOTS = [
     marks: { hit: 120 },
   },
   {
-    // The end of S8's duel: the game's own results card for it (ui.js, built from the
-    // duel's 'duelEnd' as run.js does), over the moon wearing the halo that duel built.
-    // Its Ring row is the halo on screen.
+    // The end of S13's duel (#78: it cuts in after S13, and S8's card said "Around the World
+    // 0" there): the game's own results card for it (ui.js, built from the duel's 'duelEnd'
+    // as run.js does), over the moon wearing the halo that duel built. Its Around the World
+    // row counts S13's hit; its Ring row is the halo on screen.
     id: 'S12', title: 'Results', dur: 4, tune: 'pebble', card: true,
     after: 1.4,          // s after the duel ends when the take starts...
     cardAt: 0.8,         // ...and the card comes up 2.2 s after it, as main.js opens it with a ring
-    duel() { return shotById('S8').duel(); },
+    duel() { return shotById('S13').duel(); },
     setup(take) {
       const { n, e } = frameOf(() => this.duel(), (ev) => ev.type === 'duelEnd');
       // A fresh run's first moon: a lost moon costs a mitten.
@@ -755,8 +762,8 @@ export const SHOTS = [
       scale: 3.3, base: 110, drop: 87.4, k: 48,
       sub: { text: 'free in your browser', size: 0.36 },
     },
-    // The moon wearing the halo S8's duel really built (the one on S12's card; never more
-    // than the game's ring cap), quiet again: the bots stop, the kids are back on their
+    // The moon wearing the halo S8's duel really built (never more than the game's ring
+    // cap), quiet again: the bots stop, the kids are back on their
     // spawns, only the halo is left in the sky.
     setup(take) {
       const s8 = shotById('S8');

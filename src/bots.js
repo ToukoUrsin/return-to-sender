@@ -70,6 +70,7 @@ const OWN_CAREFUL = 0.97;   // chance to notice its own (or a teammate's) ball u
 // The same throw again and again (#58): pressure from SPAM_FROM repeats in a row, full at
 // SPAM_FULL, and a ball of the player's is seen coming at least SPAM_NOTICE of the time.
 const SPAM_FROM = 2, SPAM_FULL = 3, SPAM_NOTICE = 0.92;   // (#64: 0.85; the spammer's free rounds went too)
+const SPAM_DIFF = 0.4;      // #78: the difficulty a spammer meets at least (Pebble's before #78)
 const KEEP_APART = 2.5;     // surface units: a bot never walks nearer another kid than this
 // #64: ...nor nearer the player than this (a tester saw Mabel walk up to point blank on
 // Newton's Mountain): a duel is thrown across the moon, not handed over.
@@ -107,6 +108,10 @@ const DARE_FROM = 3;       // s after GO (the carried-over balls' grace is long 
 const DARE_DECIDER = 3;    // x the dare in round 3 on: the halo is at its thickest, and it decides
 const DARE_AIR = 1.4;      // s a dare's jump may take: never with the stall's throw due before it lands
 const DARE_CLEAR = DARE_AIR + 0.6;  // s no ball of our side's may come by after a dare's take-off
+// #78: a gentle moon's (Pebble's) opening throws: tries at a throw that misses everyone standing,
+// and by how much (units) it must.
+const GENTLE_TRIES = 12;
+const GENTLE_PAD = 0.9;
 
 // Reading the player (see Bot.watch): bots facing a player who keeps moving try harder.
 const READ = 0.8;           // effort added against a player on the move >= 40% of the time
@@ -209,12 +214,15 @@ export class Bot {
    * plays a fixed `skill` if given, else the difficulty.
    */
   get effort() {
-    const g = this.game, d = g.difficulty;
-    if (this.kid.isPlayer) return this.skill ?? d;
+    const g = this.game;
+    if (this.kid.isPlayer) return this.skill ?? g.difficulty;
     const rf = this.readFrac, pr = this.pressure;
     // #79: in Snowball Storm the waves set the pace (storm.js difficulty): no reading the
     // player and no easing off, so a better player scores more (storm-check).
-    if (g.storm) return Math.max(-0.6, Math.min(1, d + PRESS_EFFORT * pr));
+    if (g.storm) return Math.max(-0.6, Math.min(1, g.difficulty + PRESS_EFFORT * pr));
+    // #78: an easy moon (Pebble's -0.45) is easy for a player who plays; one who repeats one
+    // drag (spamRead) meets at least SPAM_DIFF.
+    const d = Math.max(g.difficulty, SPAM_DIFF * this.spamRead);
     // Below 0 is allowed: aim noise keeps growing, so easing off still works on the easy moons.
     return Math.max(-0.6, Math.min(1, d + READ * rf - EASE_WON * g.score.bot * (1 - rf) * (1 - pr) + PUSH_LOST * g.score.player + PRESS_EFFORT * pr));
   }
@@ -393,7 +401,7 @@ export class Bot {
     // due before it lands; not in round 1 or a round's first DARE_FROM s. Never when behind:
     // it shows off when it can afford to, so a drop levels the duel rather than handing a
     // leading player the win (Spinner was a walkover). Its random draw comes last.)
-    if (pl.dare > 0 && last && k.alt <= 0 && !this.careful && g.round >= DARE_ROUND && g.score.bot >= g.score.player &&
+    if (pl.dare > 0 && !g.level.gentle && last && k.alt <= 0 && !this.careful && g.round >= DARE_ROUND && g.score.bot >= g.score.player &&
         g.roundElapsed > DARE_FROM && !this.aimJob && !(k.windup > 0) && STALL - STALL_LEAD - g.quietT > DARE_AIR + 0.4 &&
         g.haloCount() >= DARE_HALO && this.haloOver(...DARE_LOOK) && !this.sideNear(DARE_CLEAR) &&
         Math.random() < pl.dare * (g.round >= 3 ? DARE_DECIDER : 1) * dt) {
@@ -477,7 +485,9 @@ export class Bot {
       if (!this.aimJob) {
         // A stall in the breather is broken with a ring throw, after it with an aimed one.
         // Otherwise a ring throw if one is wanted and there is still room before aimAt.
-        this.ringJob = this.stall ? now < this.aimFrom : this.nextRing && now < this.aimAt;
+        // (#78: none in a gentle moon's opening seconds: one bumped off another ball came down
+        // on a jumping kid; nothing but lobs that miss there.)
+        this.ringJob = !this.gentleNow && (this.stall ? now < this.aimFrom : this.nextRing && now < this.aimAt);
         this.aimJob = this.ringJob ? this.ringAim() : this.aim(diff, lob, warmup);
       }
       const until = performance.now() + this.slice;
@@ -979,7 +989,54 @@ export class Bot {
         }
       }
     }
+    if (this.gentleNow) return yield* this.gentleThrow(best, diff, warmup);
     return this.noisy(best, diff, warmup);
+  }
+
+  /** #78: a gentle moon's opening seconds (levels.js gentle): this bot's aimed throws must miss. */
+  get gentleNow() {
+    const g = this.game;
+    return !this.kid.isPlayer && !!g.level.gentle && g.roundElapsed < g.level.gentle;
+  }
+
+  /**
+   * #78: on the teaching moon, in a round's first `gentle` s: the throw with this bot's aim
+   * noise, flown first against every other kid, standing or jumping where it is now
+   * (wouldMeet); a throw that would meet one is drawn again, up to GENTLE_TRIES times, else
+   * none. (Ring throws too, in ringAim.) A kid walking into one can still be hit.
+   */
+  *gentleThrow(best, diff, warmup) {
+    for (let i = 0; i < GENTLE_TRIES; i++) {
+      const t = this.noisy(best, diff, warmup);
+      if (!this.wouldMeet(t)) return t;
+      yield;     // (a generator like aim: the tries are spread over frames)
+    }
+    return null;
+  }
+
+  /**
+   * A throw { dx, dy, speed } from here meets another kid anywhere from the snow to the top
+   * of a jump, where it stands now (riding the moon's spin), with GENTLE_PAD to spare. (Its
+   * own return is the aim's business: aim's selfCost, the dodge.)
+   */
+  wouldMeet(t) {
+    const g = this.game, k = this.kid, rel = g.release(k), p = this.probe2;
+    p.x = rel.x; p.y = rel.y; p.vx = rel.vx + t.dx * t.speed; p.vy = rel.vy + t.dy * t.speed;
+    probeAccel(p, g.bodies);
+    const rr = KID.headR + BALL_R + GENTLE_PAD, top = KID.headY + 2.1 + rr;
+    // (Until the gentle seconds are over: a throw into orbit may come round much later.)
+    const until = Math.max(SELF_T, (g.level.gentle || 0) - g.roundElapsed + 0.5);
+    for (let s = 0; s < until; s += AIM_DT * 2) {
+      probeStep(p, g.bodies, AIM_DT * 2);
+      if (touchingBody(g.bodies, p.x, p.y, BALL_R * 0.6)) return false;
+      for (const o of g.kids) {
+        if (o.ko || o === k) continue;
+        const b = g.bodyOf(o), x = p.x - b.x, y = p.y - b.y, r = Math.sqrt(x * x + y * y);
+        const off = Math.abs(angleDelta(g.kidAngle(o) + (b.spin || 0) * s, Math.atan2(y, x))) * r, h = r - g.groundR(o);
+        if (off < rr && h < top) return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -1033,11 +1090,13 @@ export class Bot {
     if (!best) return null;
     // A practised throw: a little noise, not the aimed throw's (less where paths are touchy).
     const a = ((best.deg + gauss() * (multi ? 0.3 : 1.2)) * Math.PI) / 180;
-    return {
+    const out = {
       dx: f.tx * best.side * Math.cos(a) + f.ux * Math.sin(a),
       dy: f.ty * best.side * Math.cos(a) + f.uy * Math.sin(a),
       speed: best.v * (1 + gauss() * (multi ? 0.002 : 0.01)),
     };
+    // #78: on a gentle moon's opening seconds, not one a kid could jump into (gentleThrow).
+    return this.gentleNow && this.wouldMeet(out) ? null : out;
   }
 
   /**

@@ -613,5 +613,82 @@ function transitionEnds(t = '') {
   ok(named && keys && pressed && inside.includes('P1') && inside.includes('P2'), `the card names every moon (${named}), both players and all their keys (${keys}), the picked moon pressed (${pressed})`);
 }
 
+// 14. #78 (playtest 8: "on Pebble my own orbit and the halo beat me 0:2"): when your own ball
+//     is coming back for you, DUCK! over your kid with the key (touch: the button), early
+//     enough to react: a flat orbit thrown on Pebble and Big Slow by a player who stands
+//     still shows it at least CUE_MIN s before it hits; ducking 0.6 s after it comes up
+//     (a late reaction) clears it; nothing in the opening (the joke stays a surprise). The
+//     element shows the word and the right key, goes again, and main.js places it every frame.
+{
+  const { Game, CUE_MIN, CUE_LOOK } = await import(pathToFileURL(path.join(root, 'src/game.js')));
+  const { UI, DUCK_CUE } = await import(pathToFileURL(path.join(root, 'src/ui.js')));
+  const { LEVELS } = await import(pathToFileURL(path.join(root, 'src/levels.js')));
+  const flat = (g) => {
+    while (g.state !== 'play') g.update(1 / 60);
+    for (const k of g.bots) k.ghost = true;
+    const p = g.player, f = g.frame(p), b = g.bodyOf(p), rel = g.release(p);
+    g.throwBall(p, f.tx, f.ty, Math.sqrt(b.gm / Math.hypot(rel.x - b.x, rel.y - b.y)));
+    return p;
+  };
+  const rows = [];
+  let bad = 0;
+  for (const id of ['pebble', 'bigslow']) {
+    const li = LEVELS.findIndex((L) => L.id === id);
+    // Standing still: when the cue comes up, and when the ball hits.
+    const g = new Game({ level: li }), p = flat(g);
+    let t = 0, cueAt = null, hitAt = null;
+    for (; t < 20 && hitAt === null; t += 1 / 60) {
+      g.update(1 / 60);
+      if (cueAt === null && g.ownReturn(p)) cueAt = t;
+      if (g.events.some((e) => e.type === 'hit' && e.kid === p && e.self)) hitAt = t;
+      g.events.length = 0;
+    }
+    // A twin that ducks 0.6 s after the cue, and holds it.
+    const g2 = new Game({ level: li }), p2 = flat(g2);
+    let t2 = 0, cue2 = null, hit2 = false;
+    for (; t2 < 20 && !hit2; t2 += 1 / 60) {
+      if (cue2 === null && g2.ownReturn(p2)) cue2 = t2;
+      p2.ctrl.duck = cue2 !== null && t2 >= cue2 + 0.6;
+      g2.update(1 / 60);
+      if (g2.events.some((e) => e.type === 'hit' && e.kid === p2)) hit2 = true;
+      g2.events.length = 0;
+    }
+    const lead = cueAt !== null && hitAt !== null ? hitAt - cueAt : -1;
+    if (lead < CUE_MIN || hit2 || cue2 === null) bad++;
+    rows.push(`${LEVELS[li].name}: DUCK! ${lead.toFixed(2)} s before the hit, ducked 0.6 s late: ${hit2 ? 'hit anyway' : 'cleared'}`);
+  }
+  // The opening: no cue (its return is the joke).
+  const gi = new Game({ intro: true });
+  let introCue = false;
+  for (let i = 0; i < 60 * 12 && gi.state === 'intro'; i++) {
+    if (i === 30) { const f = gi.frame(gi.player); gi.throwBall(gi.player, -f.tx, -f.ty, 19); }
+    gi.update(1 / 60); gi.events.length = 0;
+    if (gi.ownReturn(gi.player)) introCue = true;
+  }
+  // The element: the word and the key, then the button on touch; gone again.
+  const parts = { '.dc-word': { textContent: '' }, '.dc-key': { textContent: '' } };
+  const set = new Set();
+  const el = { classList: { toggle: (c, on) => (on ? set.add(c) : set.delete(c)), contains: (c) => set.has(c) }, style: {}, querySelector: (s) => parts[s] };
+  const els = globalThis.document.getElementById;
+  const saved = globalThis.document.getElementById;
+  globalThis.document.getElementById = (id) => (id === 'duck-cue' ? el : els(id));
+  const ui = new UI();
+  ui.duckCue({ x: 200, y: 300 });
+  const shown = set.has('show') && parts['.dc-word'].textContent === 'DUCK!' && parts['.dc-key'].textContent === DUCK_CUE.keys && el.style.left === '200.0px';
+  ui.duckCue(null);
+  const gone = !set.has('show');
+  document.body.classList.add('touch');
+  ui.duckCue({ x: 1, y: 1 });
+  const touch = parts['.dc-key'].textContent === DUCK_CUE.touch;
+  document.body.classList.remove('touch');
+  ui.duckCue(null);
+  globalThis.document.getElementById = saved;
+  const html = read('index.html'), main = read('src/main.js');
+  const wired = /<div id="duck-cue"/.test(html) && /ui\.duckCue\(run\.state === 'moon' && game\.ownReturn\(game\.player\) \? renderer\.duckCueSpot\(game\) : null\)/.test(main);
+  ok(!bad && !introCue && shown && gone && touch && wired,
+    `DUCK! cue for your own return (${CUE_LOOK} s look-ahead, need >= ${CUE_MIN} s): ${rows.join('; ')}; none in the opening (${!introCue}); ` +
+    `shows "${DUCK_CUE.word}" with "${DUCK_CUE.keys}" (touch "${DUCK_CUE.touch}"): ${shown && touch}, hides ${gone}; wired in main.js ${wired}`);
+}
+
 console.log(fails ? `FAIL: ${fails}` : 'ui checks ok');
 process.exit(fails ? 1 : 0);

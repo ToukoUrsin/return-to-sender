@@ -27,6 +27,10 @@ export const NOVICE = {
   GAP: [3.5, 6.5],       // s between throws
   NOTICE: 0.25,
   NOTICE_OWN: 0.4,       // its own ball coming back: it watched it go, and the opening taught it
+  // #78: with the DUCK! cue over its head (1.6 s ahead) it ducks its own return this often.
+  // cue: false = a build without the cue (bot-check --at).
+  cue: true,
+  NOTICE_CUE: 0.7,
   REACT: [0.3, 0.6],     // s
   DUCK: 0.5,             // chance the dodge is a duck (else a jump)
   // ring: true = aims with the target ring (#42), see wiggle().
@@ -186,11 +190,19 @@ export class Novice {
       a.t -= dt;
       if (a.t > 0) continue;
       if (a.act === 'jump') { if (k.alt <= 0) k.ctrl.jump = true; this.acts.splice(i, 1); }
-      else if (a.t > -DUCK_HOLD) k.ctrl.duck = true;
+      else if (a.t > -(a.hold ?? DUCK_HOLD)) k.ctrl.duck = true;
       else this.acts.splice(i, 1);
     }
     // A ball is judged once per pass: an orbit coming round again is a new chance.
     for (const [id, t] of this.seen) { if (t - dt < 0) this.seen.delete(id); else this.seen.set(id, t - dt); }
+    // #78: the DUCK! cue over its head (Game.ownReturn, as main.js shows it): its own ball
+    // coming back is seen with NOTICE_CUE, and ducked a beat late, held through the hit.
+    const cue = this.p.cue && g.ownReturn ? g.ownReturn(k) : null;
+    if (cue && !this.seen.has(cue.ball.id)) {
+      this.seen.set(cue.ball.id, cue.t + 1);
+      const t = between(this.p.REACT);
+      if (Math.random() < this.p.NOTICE_CUE) this.acts.push({ act: 'duck', t, hold: Math.max(DUCK_HOLD, cue.t - t + 0.4) });
+    }
     const circles = g.kidCircles(k);
     const p = (this.probe ||= { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0 });
     for (const b of g.balls) {

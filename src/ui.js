@@ -16,6 +16,8 @@ export const RING_HINT_MS = 4500;
 export const ringOf = (g) => (g.state === 'intro' || g.state === 'joke' ? 0 : g.ringCount());
 /** #64: ms a stamp's spot follows the kids (it lands in 280); then it holds still. */
 export const STAMP_SETTLE = 350;
+/** #78: the cue over your kid when your own ball is coming back for you, and how to duck. */
+export const DUCK_CUE = { word: 'DUCK!', keys: 'S or ↓', touch: 'hold ▼' };
 
 /** True if this browser has seen `key` before; marks it seen (no storage: never seen). */
 function seen(key) {
@@ -344,6 +346,25 @@ export class UI {
     clearTimeout(this.bubbleTimer);
     if (this.bubbleEl) this.bubbleEl.className = '';
     this.bubbleOn = false;
+  }
+
+  /**
+   * #78: your own ball is coming back for you (Game.ownReturn): DUCK! over your kid, with the
+   * key (or, on touch, the button) that does it. at: { x, y } in px (the word's bottom
+   * centre), or null to hide it.
+   */
+  duckCue(at) {
+    const el = (this.duckEl ||= $('duck-cue'));
+    if (!el) return;
+    const on = !!at;
+    if (on && !this.duckOn) {
+      const touch = document.body.classList.contains('touch');
+      el.querySelector('.dc-word').textContent = DUCK_CUE.word;
+      el.querySelector('.dc-key').textContent = touch ? DUCK_CUE.touch : DUCK_CUE.keys;
+    }
+    if (on !== this.duckOn) el.classList.toggle('show', on);
+    this.duckOn = on;
+    if (on) { el.style.left = `${at.x.toFixed(1)}px`; el.style.top = `${at.y.toFixed(1)}px`; }
   }
 
   /**
