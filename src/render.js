@@ -1195,9 +1195,12 @@ export class Renderer {
       let mx = 0, my = 0;
       const kb = game.bodyOf(tag.kid), w = tag.kid.vTheta + kb.spin, gr = game.groundR(tag.kid);
       if (Math.abs(w) * gr > TAG_MOVING) {
-        const a2 = game.kidAngle(tag.kid) + Math.sign(w) * 0.05, f0 = this.toScreen(game.feetPos(tag.kid).x, game.feetPos(tag.kid).y);
-        const f1 = this.toScreen(kb.x + Math.cos(a2) * gr, kb.y + Math.sin(a2) * gr);
-        mx = f1.x - f0.x; my = f1.y - f0.y;
+        // (Projected with v, no allocation: the perf budget counts them.)
+        const a1 = game.kidAngle(tag.kid), a2 = a1 + Math.sign(w) * 0.05;
+        v.set(kb.x + Math.cos(a1) * gr, kb.y + Math.sin(a1) * gr, 0).project(this.camera);
+        const x1 = v.x * this.w, y1 = -v.y * this.h;
+        v.set(kb.x + Math.cos(a2) * gr, kb.y + Math.sin(a2) * gr, 0).project(this.camera);
+        mx = v.x * this.w - x1; my = -v.y * this.h - y1;
         const mv = Math.sqrt(mx * mx + my * my);
         if (mv > 1e-6) { mx /= mv; my /= mv; } else { mx = 0; my = 0; }
       }
