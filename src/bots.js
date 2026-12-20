@@ -81,6 +81,16 @@ const KEEP_FAR = 6;
 const LAST_OWN = 1;
 const LAST_LOOK = 1.6;      // s it looks ahead for them (others: THREAT_T)
 const HALO_LOOK = 1.2;     // s ahead a careful bot looks for a halo ball over it before a jump
+// #72: ...and before it does anything (Bot.guard), it flies every ball of its own side's
+// against what it is about to do (stand, walk, duck, jump, hop) for GUARD_T s: a jump into
+// its own ball, or a step into one, becomes a duck or a step aside that clears it. (bot-check
+// found ~2 in 3 of the rounds won by the bots' own snowballs ended with the bot in the air.)
+const GUARD_T = 1.6;
+const GUARD_DT = 1 / 60;
+const GUARD_N = Math.ceil(GUARD_T / GUARD_DT);
+const GUARD_PAD = 0.12;    // a near miss counts as a hit
+const GUARD_SOON = 0.6;    // s: a hit sooner than this is ducked first, a later one walked from first
+const CLEAR_DIST = 2.2;    // game.js: a ball can't hit its thrower until it has been this far away
 // #68: a dare (Bot.update) is under a halo of DARE_HALO+ balls, as one comes over in DARE_LOOK s
 // (about when a jump is near its top).
 export const DARE_HALO = 4;
@@ -274,6 +284,11 @@ export class Bot {
   get stallBreaker() { return !this.kid.isPlayer && this.game.bots.find((b) => !b.ko) === this.kid; }
 
   update(dt) {
+    this.steer(dt);
+    this.guard();
+  }
+
+  steer(dt) {
     const g = this.game, k = this.kid, c = k.ctrl;
     c.move = 0; c.duck = false;
     if (g.state !== 'play') { k.windup = 0; return; }
@@ -552,6 +567,145 @@ export class Bot {
     return false;
   }
 
+  /**
+   * #72: the last bot standing never steps, jumps or stands into a ball of its own side's
+   * when something else it could do now clears it. What steer() chose this frame (in kid.ctrl)
+   * is flown against every ball of ours for GUARD_T s (guardCost); if one meets us, the first
+   * of the other moves that meets none (and no ball of the player's we noticed) replaces it.
+   * If none does, the choice stands (a timed jump's plan may still clear it later).
+   */
+  guard() {
+    const g = this.game, k = this.kid, c = k.ctrl;
+    if (k.isPlayer || k.ko || g.state !== 'play' || k.alt > 0 || k.vAlt > 0) return;
+    // (And a bot playing it straight, #58: it watches its own balls come back; a lob of its
+    // own coming down is stepped from, not ducked. A first bot down on a two-bot moon facing
+    // a player who plays still takes the funny ones.)
+    if (!this.careful && !g.bots.every((o) => o === k || o.ko)) return;
+    if (!this.guardPaths()) return;
+    const want = c.jump ? (c.hop ? 'hop' : 'jump') : c.duck ? 'duck' : c.move ? 'walk' : 'stand';
+    const wantDir = c.move;
+    const cost = this.guardCost(want, wantDir);
+    if (cost < 2) return;
+    const soon = this.guardAt < GUARD_SOON;
+    // A throw due now (a stall's above all: bots break one by STALL s) goes first if the ball
+    // is not near yet; ducked or walking, a kid can't throw.
+    if (!soon && (this.stall || (want === 'stand' && this.throwT <= 0))) return;
+    const order = soon ? ['duck', 'stand', 'walk-', 'walk+', 'jump', 'hop'] : ['walk-', 'walk+', 'duck', 'stand', 'jump', 'hop'];
+    // Away from where the ball meets us first: the way it is not going along the ground.
+    const away = this.guardAway;
+    for (const o of order) {
+      const walk = o[0] === 'w';
+      const dir = walk ? (o === 'walk-' ? -away : away) : 0;
+      const act = walk ? 'walk' : o;
+      if (act === want && dir === wantDir) continue;
+      if (walk && this.crowded(dir)) continue;
+      if (this.guardCost(act, dir) > 0) continue;
+      c.jump = act === 'jump' || act === 'hop'; c.hop = act === 'hop';
+      c.duck = act === 'duck';
+      c.move = dir;
+      k.windup = 0;
+      return;
+    }
+  }
+
+  /**
+   * The paths of the balls guard() looks at, GUARD_T s ahead from now, into this.gx/gy (one
+   * row of GUARD_N per ball); this.gk: 2 for our side's, 1 for a ball of the player's we
+   * noticed. Returns the number with a ball of ours among them, else 0.
+   */
+  guardPaths() {
+    const g = this.game, k = this.kid;
+    let n = 0, ours = 0;
+    const p = (this.probe4 ||= new Probe());
+    for (const b of g.balls) {
+      if (b.halo || b.ghost) continue;
+      if (b.carried && g.graceT > GUARD_T) continue;
+      const mine = !b.owner.isPlayer;
+      if (!mine && (this.decided.get(b.id)?.act ?? 'none') === 'none') continue;
+      if (!this.gx || this.gx.length < (n + 1) * GUARD_N) {
+        const gx = new Float64Array((n + 4) * GUARD_N), gy = new Float64Array((n + 4) * GUARD_N), gk = new Int8Array(n + 4), gc = new Int8Array(n + 4);
+        if (this.gx) { gx.set(this.gx); gy.set(this.gy); gk.set(this.gk); gc.set(this.gc); }
+        this.gx = gx; this.gy = gy; this.gk = gk; this.gc = gc;
+      }
+      p.x = b.x; p.y = b.y; p.vx = b.vx; p.vy = b.vy; p.ax = b.ax; p.ay = b.ay;
+      const o = n * GUARD_N;
+      let down = false;
+      for (let i = 0; i < GUARD_N; i++) {
+        if (!down) {
+          probeStep(p, g.bodies, GUARD_DT);
+          if (touchingBody(g.bodies, p.x, p.y, b.r * 0.6)) down = true;
+        }
+        // (Once it is down, far away: it hits nobody.)
+        this.gx[o + i] = down ? 1e9 : p.x; this.gy[o + i] = down ? 1e9 : p.y;
+      }
+      this.gk[n] = mine ? 2 : 1;
+      this.gc[n] = b.owner === k && !b.cleared ? 1 : 0;   // ours, not yet clear of our head
+      if (mine) ours++;
+      n++;
+    }
+    this.gn = n;
+    return ours;
+  }
+
+  /**
+   * What doing `act` now ('stand', 'walk' the way dir goes, 'duck', 'jump', 'hop') for GUARD_T s
+   * costs, by the paths of guardPaths(): 2 if a ball of ours meets us, else 1 if a noticed ball
+   * of the player's does, else 0. Sets this.guardAt (s to the first meeting of ours) and
+   * this.guardAway (-1/1: the way away from that ball's run along the ground).
+   */
+  guardCost(act, dir = 0) {
+    const g = this.game, k = this.kid, body = g.bodyOf(k), spin = body.spin || 0, gm = body.gm;
+    const bx = body.x, by = body.y, ground = g.groundR(k), n = this.gn, gx = this.gx, gy = this.gy;
+    const jump = act === 'jump' || act === 'hop', duck = act === 'duck';
+    // stepKid's moves: the walk's target speed (none ducked or in the air), a jump's take-off.
+    let alt = 0, vAlt = jump ? g.level.jumpV * Math.sqrt((gm / (body.r * body.r)) / g.level.g) * (act === 'hop' ? KID.hop : 1) : 0;
+    let a = g.kidAngle(k), w = k.vTheta;
+    const target = act === 'walk' ? (dir * KID.walk) / ground : 0;
+    const cl = (this.gcl && this.gcl.length >= n) ? this.gcl : (this.gcl = new Int8Array(n + 4));
+    for (let j = 0; j < n; j++) cl[j] = this.gc[j];
+    const rb = BALL_R + GUARD_PAD;
+    let worst = 0;
+    for (let i = 0; i < GUARD_N; i++) {
+      const up = alt > 0 || vAlt > 0, acc = (up ? 10 : 40) * GUARD_DT;
+      w += Math.max(-acc, Math.min(acc, target - w));
+      a += (w + spin) * GUARD_DT;
+      if (up) {
+        vAlt -= (gm / ((ground + alt) ** 2)) * (vAlt < 0 ? KID.fallMul : 1) * GUARD_DT;
+        alt += vAlt * GUARD_DT;
+        if (alt <= 0) { alt = 0; vAlt = 0; }
+      }
+      const r0 = surfaceR(body, a) + alt, ca = Math.cos(a), sa = Math.sin(a);
+      for (let j = 0; j < n; j++) {
+        const q = j * GUARD_N + i, dx = gx[q] - bx, dy = gy[q] - by;
+        if (cl[j]) {
+          // Ours, fresh from our hand: it can't hit us until it has been CLEAR_DIST from our head.
+          const hx = dx - ca * (r0 + KID.headY), hy = dy - sa * (r0 + KID.headY);
+          if (hx * hx + hy * hy > CLEAR_DIST * CLEAR_DIST) cl[j] = 0;
+          continue;
+        }
+        let hit;
+        if (duck && !up) {
+          const ex = dx - ca * (r0 + KID.duckY), ey = dy - sa * (r0 + KID.duckY), rr = KID.duckR + rb;
+          hit = ex * ex + ey * ey < rr * rr;
+        } else {
+          let ex = dx - ca * (r0 + KID.bodyY), ey = dy - sa * (r0 + KID.bodyY), rr = KID.bodyR + rb;
+          hit = ex * ex + ey * ey < rr * rr;
+          if (!hit) { ex = dx - ca * (r0 + KID.headY); ey = dy - sa * (r0 + KID.headY); rr = KID.headR + rb; hit = ex * ex + ey * ey < rr * rr; }
+        }
+        if (!hit) continue;
+        if (this.gk[j] === 2) {
+          this.guardAt = (i + 1) * GUARD_DT;
+          // Its run along the ground here (from the step before): back the way it came.
+          const p = i > 0 ? q - 1 : q + 1, along = ((gx[q] - gx[p]) * -sa + (gy[q] - gy[p]) * ca) * (i > 0 ? 1 : -1);
+          this.guardAway = along > 0 ? -1 : 1;
+          return 2;
+        }
+        worst = 1;
+      }
+    }
+    return worst;
+  }
+
   /** Predict each ball a little ahead; decide once per ball whether we notice it. */
   scanThreats(diff) {
     const g = this.game, k = this.kid;
@@ -671,13 +825,20 @@ export class Bot {
     probeAccel(p, g.bodies);
     const th = this.th || (this.th = { x: 0, y: 0 });
     let minD2 = Infinity, minT = 0, selfRisk = false, cleared = false;
+    // #72: our head and body ride the moon's spin while it flies (Spinner carries us ~0.45 rad
+    // a second: a throw back to where we stood missed us, one to where we would be didn't
+    // count). Turned a step at a time about our moon's centre.
+    const ob = this.ownMoon, cs = this.spinC, sn = this.spinS;
+    let hx = own.x - ob.x, hy = own.y - ob.y, ox = this.ownBody.x - ob.x, oy = this.ownBody.y - ob.y;
     // Past maxT only our own head counts (#58): a high lob can take longer to come down on us.
     const until = Math.max(maxT, SELF_T);
     for (let t = AIM_DT; t < until; t += AIM_DT) {
       probeStep(p, g.bodies, AIM_DT);
       if (touchingBody(g.bodies, p.x, p.y, BALL_R * 0.6)) break;
+      let q = hx * cs - hy * sn; hy = hx * sn + hy * cs; hx = q;
+      q = ox * cs - oy * sn; oy = ox * sn + oy * cs; ox = q;
       if (t >= maxT) {
-        const sx = p.x - own.x, sy = p.y - own.y, bx = p.x - this.ownBody.x, by = p.y - this.ownBody.y;
+        const sx = p.x - ob.x - hx, sy = p.y - ob.y - hy, bx = p.x - ob.x - ox, by = p.y - ob.y - oy;
         if (cleared && (sx * sx + sy * sy < 1.2 * 1.2 || bx * bx + by * by < 1.2 * 1.2)) { selfRisk = true; break; }
         continue;
       }
@@ -685,8 +846,8 @@ export class Bot {
       g.predictHead(tgt, t, 0.7, th);
       const ex = p.x - th.x, ey = p.y - th.y, d2 = ex * ex + ey * ey;
       if (d2 < minD2) { minD2 = d2; minT = t; }
-      const sx = p.x - own.x, sy = p.y - own.y, ds2 = sx * sx + sy * sy;
-      const bx = p.x - this.ownBody.x, by = p.y - this.ownBody.y, db2 = bx * bx + by * by;
+      const sx = p.x - ob.x - hx, sy = p.y - ob.y - hy, ds2 = sx * sx + sy * sy;
+      const bx = p.x - ob.x - ox, by = p.y - ob.y - oy, db2 = bx * bx + by * by;
       if (ds2 > 2.2 * 2.2) cleared = true;
       // Back on our head, or (#58) down on our body.
       else if (cleared && (ds2 < 1.2 * 1.2 || db2 < 1.2 * 1.2)) { selfRisk = true; break; }
@@ -708,6 +869,8 @@ export class Bot {
     const own = g.headPos(k);
     this.ownBody = g.kidPoint(k, KID.bodyY);
     const body = g.bodyOf(k);
+    this.ownMoon = body;
+    this.spinC = Math.cos((body.spin || 0) * AIM_DT); this.spinS = Math.sin((body.spin || 0) * AIM_DT);
     // Speeds relative to the local circular speed (a summit or a small moon differ).
     const vc = Math.sqrt(body.gm / Math.hypot(rel.x - body.x, rel.y - body.y));
     const vTop = g.bodies.length > 1 ? 1.4 : 1.25;
@@ -722,7 +885,11 @@ export class Bot {
     const straight = !lob && !warmup && this.careful;
     // ...and never one that comes back on our own head; nor an opening lob (one so high it
     // comes back down on us is no throw at anyone).
-    const selfCost = straight || lob ? 100 : 4 * Math.max(0, diff);
+    // #72: nor, for the last bot standing (its knockout ends the round), one that comes back
+    // through its own spot: that round is the player's, unearned. (Round 1's warm-ups stay
+    // loose: Mabel, alone on Pebble, is the last one standing from GO.)
+    const last = g.bots.every((o) => o === k || o.ko);
+    const selfCost = straight || lob || (last && !warmup) ? 100 : 4 * Math.max(0, diff);
     let best = null;
     for (const side of [-1, 1]) {
       const deg0 = lob ? 45 : showOff ? -4 : straight ? Math.min(pl.minDeg, -4) : pl.minDeg, deg1 = lob ? 76 : straight ? Math.max(pl.maxDeg, 60) : pl.maxDeg;
