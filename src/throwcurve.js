@@ -160,6 +160,8 @@ export function whyNot(game, k) {
   if (st !== 'intro' && st !== 'play' && st !== 'roundStart') {
     return { text: st === 'roundEnd' || st === 'done' ? 'Round over' : 'Wait for the round', wait: null };
   }
+  // #102: a free own return (Game.freeReturn) knocks you down with the score unchanged: say so.
+  if (k.ko && k.getUp) return { text: game.level?.freeReturns === 'all' ? 'Free on Pebble: get up!' : 'First one’s free: get up!', wait: null };
   if (k.ko) return { text: 'Knocked out!', wait: null };
   if (k.locked) return { text: 'Hold on…', wait: null };
   if (k.duck) return { text: 'Not while ducking', wait: null };
