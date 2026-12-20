@@ -25,6 +25,9 @@
 //    the score (20 seeded novice duels).
 // 11. #74: one hint at a time (the ring's first-time line never beside the hint line), and
 //    (in 5) the drag whose press skipped the name card is thrown at GO.
+// 12. #79: Snowball Storm: its title button and best, one click to a storm, and its HUD fitting.
+// 13. #80: the title's "Duel a friend" button (hidden on touch-only screens), and the controls
+//    card before a duel fits 1280x720, clear of the icons, naming every moon and key.
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -473,7 +476,7 @@ function transitionEnds(t = '') {
   const { Run } = await import(pathToFileURL(path.join(root, 'src/run.js')));
   const html = read('index.html'), main = read('src/main.js');
   const title = (html.match(/<div id="title-ui">([\s\S]*?)\n {2}<\/div>/) || [])[1] || '';
-  const modes = /<div class="modes">\s*<button id="start" class="go">[^<]*<\/button>\s*<button id="storm" class="go storm">Snowball Storm<\/button>\s*<\/div>/.test(title);
+  const modes = /<div class="modes">\s*<button id="start" class="go">[^<]*<\/button>\s*<button id="storm" class="go storm">Snowball Storm<\/button>(?:\s*<button[^>]*>[^<]*<\/button>)*\s*<\/div>/.test(title);
   ok(modes && /<p id="storm-best"/.test(title) && Object.assign({}, ...rules('.modes'))['flex-wrap'] === 'wrap',
     `the title has "Snowball Storm" beside the start button (${modes}), wrapping on a narrow phone, and a line for the storm best`);
 
@@ -521,6 +524,93 @@ function transitionEnds(t = '') {
   }
   ok(width <= STORM_EM && STORM_EM <= SCORE_EM && !bad.length,
     `the storm row at its widest is ${width.toFixed(2)} em (STORM_EM ${STORM_EM}, the score's ${SCORE_EM}); on desktop and phones it and the halo line fit${bad.length ? `: ${bad.join('; ')}` : ''}`);
+}
+
+// 13. #80: Duel a friend. The title's button is there where there's a keyboard and hidden on
+//     touch-only screens; the controls card (moon picker, both players' keys, Start) fits a
+//     1280x720 screen without scrolling, clear of the corner icons, its key rows readable.
+//     Sizes from style.css; text widths at 0.6 em a character (bold, a little wide).
+{
+  const html = read('index.html');
+  ok(/<button id="duel" class="go[^"]*"[^>]*>Duel a friend<\/button>/.test(html), 'the title has a "Duel a friend" button');
+  const hide = Object.assign({}, ...rules('body.no-keys #duel'));
+  ok(hide.display === 'none', `it is hidden on touch-only screens (body.no-keys #duel: display ${hide.display})`);
+  // UI sets body.no-keys only without any fine pointer on a touch screen.
+  const { UI, controlsCardHtml } = await import(pathToFileURL(path.join(root, 'src/ui.js')));
+  const noKeys = (fine, coarse) => {
+    globalThis.window.matchMedia = (q) => ({ matches: q.includes('any-pointer: fine') ? fine : q.includes('coarse') ? coarse : false });
+    new UI();
+    return document.body.classList.contains('no-keys');
+  };
+  const phone = noKeys(false, true), laptop = noKeys(true, false), touchLaptop = noKeys(true, true);
+  globalThis.window.matchMedia = () => ({ matches: false });
+  noKeys(false, false);
+  ok(phone && !laptop && !touchLaptop, `body.no-keys on a phone ${phone}, a laptop ${laptop}, a touch laptop ${touchLaptop}`);
+
+  const { LEVELS } = await import(pathToFileURL(path.join(root, 'src/levels.js')));
+  const { VS_PLAYERS, controlRows, keyWord } = await import(pathToFileURL(path.join(root, 'src/versus.js')));
+  const { iconRects } = await import(pathToFileURL(path.join(root, 'src/render.js')));
+  const W = 1280, H = 720, vmin = Math.min(W, H) / 100;
+  const px = (v, ref = W) => {                  // a CSS length: px, vw/vh/vmin, min(), clamp()
+    v = String(v).trim();
+    let m;
+    if ((m = v.match(/^min\((.*),(.*)\)$/))) return Math.min(px(m[1], ref), px(m[2], ref));
+    if ((m = v.match(/^clamp\((.*),(.*),(.*)\)$/))) return Math.min(px(m[3], ref), Math.max(px(m[1], ref), px(m[2], ref)));
+    if ((m = v.match(/^([\d.]+)px$/))) return +m[1];
+    if ((m = v.match(/^([\d.]+)vw$/))) return (+m[1] * W) / 100;
+    if ((m = v.match(/^([\d.]+)vh$/))) return (+m[1] * H) / 100;
+    if ((m = v.match(/^([\d.]+)vmin$/))) return +m[1] * vmin;
+    return NaN;
+  };
+  const R = (sel) => Object.assign({}, ...rules(sel));
+  const card = R('#card.vs'), base = R('#card');
+  const cw = px(card.width || base.width);
+  const pad = (card.padding || base.padding).split(/\s+/).map((v) => px(v));
+  const [pt, pr, pb] = [pad[0], pad[1] ?? pad[0], pad[2] ?? pad[0]];
+  const inner = cw - 2 * pr;
+  const textW = (s, f) => String(s).length * 0.6 * f;
+  // Card number and title.
+  const numF = px(R('#card .card-num')['font-size']), titleF = px(R('#card .card-title')['font-size']);
+  let hgt = pt + numF * 1.2 + 4 + titleF * 1.2 + 10;
+  // The moon picker: buttons in rows.
+  const mp = R('#card .moon-pick'), mf = px(mp['font-size']), [mpy, mpx] = mp.padding.split(/\s+/).map((v) => px(v));
+  const gap = px(R('#card .vs-moons').gap);
+  let rowsN = 1, x = 0;
+  for (const L of LEVELS) {
+    const bw = textW(L.name, mf) + 2 * mpx + 4;
+    if (x && x + gap + bw > inner) { rowsN++; x = bw; } else x += (x ? gap : 0) + bw;
+  }
+  hgt += rowsN * (mf * 1.2 + 2 * mpy + 4) + (rowsN - 1) * gap + 12;
+  // The two key columns.
+  const colGap = px(R('#card .vs-cols').gap), colW = (inner - colGap) / 2;
+  const kt = R('#card table.vs-keys'), kf = px(kt['font-size']), lh = parseFloat(kt['line-height']);
+  const labelW = parseFloat(R('#card table.vs-keys td:first-child').width) * kf + 8;
+  let colH = 0, longest = 0;
+  for (let i = 0; i < 2; i++) {
+    let hh = px(R('#card .vs-head')['font-size']) * 1.2 + 4;
+    for (const [, keys] of controlRows(i)) {
+      const lines = Math.ceil(textW(keys, kf) / (colW - labelW - 8));
+      longest = Math.max(longest, lines);
+      hh += lines * kf * lh + 6 + 1;
+    }
+    colH = Math.max(colH, hh);
+  }
+  hgt += colH + 10;
+  hgt += px(R('#card .vs-note')['font-size']) * 1.2 + 12;
+  const goF = px(R('.go')['font-size']);
+  hgt += goF * 1.2 + 2 * 0.7 * goF + pb;
+  const maxH = H - 32;
+  ok(hgt <= maxH && cw <= W - 32, `the controls card fits 1280x720 without scrolling (${cw.toFixed(0)} x ~${hgt.toFixed(0)} px, room ${W - 32} x ${maxH})`);
+  ok(longest <= 2, `each key row reads in at most 2 lines in its column (${colW.toFixed(0)} px wide; longest ${longest})`);
+  const box = { l: W / 2 - cw / 2, r: W / 2 + cw / 2, t: H / 2 - hgt / 2, b: H / 2 + hgt / 2 };
+  const under = iconRects(W, H, false).filter((r) => r.l < box.r && r.r > box.l && r.t < box.b && r.b > box.t);
+  ok(!under.length, `it sits clear of the corner icons (${under.map((r) => r.what).join(', ') || 'none under it'})`);
+  // Its text: every moon, each player's name and keys, picked moon pressed.
+  const inside = controlsCardHtml(LEVELS.map((L) => L.name), 2);
+  const named = LEVELS.every((L) => inside.includes(L.name.replace(/'/g, '&#39;')) || inside.includes(L.name));
+  const keys = VS_PLAYERS.every((p) => Object.values(p.keys).every((k) => inside.includes(keyWord(k))));
+  const pressed = (inside.match(/aria-pressed="true"/g) || []).length === 1 && /data-moon="2" aria-pressed="true"/.test(inside);
+  ok(named && keys && pressed && inside.includes('P1') && inside.includes('P2'), `the card names every moon (${named}), both players and all their keys (${keys}), the picked moon pressed (${pressed})`);
 }
 
 console.log(fails ? `FAIL: ${fails}` : 'ui checks ok');

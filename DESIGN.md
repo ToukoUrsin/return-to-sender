@@ -560,6 +560,58 @@ it the halo is the thing you watch grow.
   knock out the first bot in at least half its storms, and a strong player must
   score more than a novice.
 
+## Duel a friend (#80)
+
+Playtesters: "a snowball fight whose whole joke is 'your miss comes back for
+you' begs for local 2-player." Two players on one keyboard, best of 3 rounds,
+no bots, outside the run (no mittens, no best saved).
+
+- **Where:** "Duel a friend" beside the start button on the title. Hidden where
+  no pointer is fine (phones, tablets: `body.no-keys`); a touch laptop keeps it.
+  `?duel=N` starts one straight away on moon N.
+- **Controls card first** (a `#card` postcard): pick a moon (any of the five,
+  Pebble first), both players' keys in two columns, Start duel or Back. The
+  rows are built from the bindings themselves (`versus.js controlRows`), so the
+  card can't name a key the game doesn't read. ui-check sizes it from
+  style.css: about 600 x 420 px, inside 1280x720 without scrolling, clear of
+  the icons.
+- **The split:** P1 = A/D walk, W jump, S duck, hold Space to aim (A/D angle,
+  W/S power), let go to throw; a mouse drag throws for P1 too. P2 = ←/→ walk,
+  ↑ jump, ↓ duck, hold Enter to aim (←/→ angle, ↑/↓ power). No key is shared,
+  and neither uses the solo aim keys F/J. While a player aims, their walk keys
+  turn the aim and their jump/duck keys set the power, as in solo keyboard
+  aiming (the same `KeyAim`, a `Pad` per player in `src/versus.js`). No Shift
+  fine-aim in a duel (one Shift for two players).
+- **In the game:** P1 is the player and P2 takes the one bot's place (role
+  `p2`), so score, rounds, causes and the results card work unchanged; both
+  kids are `human` (the player's 0.8 s reload and two-in-the-air cap). P2
+  wears the blue parka. On Pebble the two stand either side of the top
+  (±1.1 rad), facing each other; elsewhere P1 is on the player's spot and P2
+  on the first bot's, facing each other where they share a moon.
+- **Camera:** a duel never follows one kid (that turns the other upside down):
+  the roll holds at the moon's up and every kid is framed, as on the
+  fixed-camera moons. No "you" chevron; a P1 and a P2 name tag instead.
+- **Two previews at once**, each with its own dot pool and arrow, outlined in
+  that player's parka; the dots keep the outcome colours (white, blue, red).
+  The second pool is built the first time a duel needs it. The meter is off in
+  a duel (one meter can't be both players'); a refused throw still says why,
+  prefixed "P1:" or "P2:". The target ring follows P1's aim.
+- **Stamps name the players:** "P1'S OWN BALL", "P2 · ONE FULL LAP", "IT CAME
+  DOWN ON P1", and a plain knockout "SPLAT! / P2 TAKES THE ROUND". The name
+  card reads "DUEL · BEST OF 3 / PEBBLE / ● P1 vs ● P2".
+- **Results card:** "P1 WINS 2:1" in the winner's colour (a draw if five
+  rounds time out level), how each player's rounds were won, the ring;
+  Rematch (Enter) or Title. P and Esc pause, mute works, as in solo.
+- `tools/versus-check.mjs` drives two scripted keyboards on the real game:
+  each walks, jumps, ducks and throws on their own keys only, both aim at
+  once, each knocks the other out, and a whole best of 3 finishes on every
+  moon (15 seeded duels); and through the Renderer (stand-in GL, 1280x720):
+  a still camera with both kids on screen, both previews in the players'
+  colours, the tags, no chevron.
+- The first keyboard aim (flat, 60%) sails over the other kid on Pebble and
+  comes round to its thrower: in a duel too, a careless first throw is the
+  joke. versus-check's players take power off until the preview says hit.
+
 ## Controls
 
 - Mouse: drag anywhere to throw. A/D or ←/→ walk, W/Space/↑ jump, S/↓ duck.

@@ -7,6 +7,7 @@ import { crewOfLevel } from './crew.js';
 import { Bot } from './bots.js';
 import { LEVELS } from './levels.js';
 import { Storm, STORM_LEVEL, readStormBest, saveStormBest } from './storm.js';
+import { versusSpawns, versusResult } from './versus.js';
 
 const BEST_KEY = 'rts-best';
 const INTRO_KEY = 'rts-intro-done';
@@ -78,7 +79,8 @@ export class Run {
 
   setGame(game) {
     this.game = game;
-    this.bots = game.bots.map((k, i) => new Bot(game, k, game.player, i));
+    // #80: a duel between two players has no bots to drive.
+    this.bots = game.versus ? [] : game.bots.map((k, i) => new Bot(game, k, game.player, i));
     this.emit('game', { game });
   }
 
@@ -117,6 +119,17 @@ export class Run {
     }
   }
 
+  /**
+   * Duel a friend (#80): two players on moon `index`, best of 3, outside the run (no mittens,
+   * no best). state 'versus', then 'vsResults' with a 'vsResults' event; next() is a rematch.
+   */
+  startVersus(index = 0) {
+    const L = LEVELS[index];
+    this.state = 'versus';
+    this.vsMoon = index;
+    this.setGame(new Game({ level: index, versus: true, spawns: versusSpawns(L), up: this.upFor(L) }));
+  }
+
   /** retry: the same moon again after losing it: never the opening, no demo throw. */
   startMoon(retry = false) {
     const L = LEVELS[this.moonIndex];
@@ -132,6 +145,7 @@ export class Run {
    * moves on; the finish card after the last moon or the last mitten.
    */
   next() {
+    if (this.state === 'vsResults') { this.startVersus(this.vsMoon); return; }
     if (this.state !== 'results') return;
     const r = this.results.at(-1);
     if (r && !r.won) {
@@ -200,6 +214,9 @@ export class Run {
         // last: the card's button leads to the finish card (the last moon won, or the last mitten gone).
         const last = e.won ? this.moonIndex === LEVELS.length - 1 : this.mittens === 0;
         this.emit('results', { result: r, last, totals: this.totals() });
+      } else if (e.type === 'duelEnd' && this.state === 'versus') {
+        this.state = 'vsResults';
+        this.emit('vsResults', { result: versusResult(this.vsMoon, LEVELS[this.vsMoon], e) });
       }
       this.events.push(e);
     }

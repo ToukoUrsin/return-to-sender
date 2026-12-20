@@ -7,6 +7,7 @@
 //   ?storm     straight into Snowball Storm, the endless mode (#79)
 //   ?selftest  after 2 s log "[rts] selftest ok" or "[rts] selftest FAIL: ..."
 //   ?film=S1   film mode: one shot of the trailer, stepped by the host (see film.js)
+//   ?duel=N    start straight on a duel (two players, one keyboard) on moon N (1-5)
 import { Run } from './run.js';
 import { LEVELS } from './levels.js';
 import { Renderer, bannerTucked } from './render.js';
@@ -20,6 +21,7 @@ import { MotionSetting } from './motion.js';
 import { KeyAim, AIM_KEYS, aimToWorld } from './aim.js';
 import { dragFrac, throwFor, curveFrac, meterBandFor, whyNot, ReleaseQueue, fullDrag, BAND_U } from './throwcurve.js';
 import { MAX_IN_AIR } from './game.js';
+import { Pad, VS_PLAYERS } from './versus.js';
 
 /** The nudge's drag length: the middle of the orbit band on the drag (BAND_U). */
 const BAND_DEMO_U = (BAND_U[0] + BAND_U[1]) / 2;
@@ -64,12 +66,15 @@ const run = new Run({
 });
 let game = run.game;
 let releases = null;        // the release queue (set up with the throwing code below)
+// Duel a friend (#80): each player's keyboard (versus.js). P1 is game.player, P2 game.bots[0].
+const pads = [new Pad(0), new Pad(1)];
 
 function onGame(g) {
   game = g;
   renderer.setLevel(g.level, g);
   renderer.hidePreview();
   releases?.cancel();
+  for (const pd of pads) pd.reset();
   ui.hint('');
   if (g.storm) showScore(g);
   else { ui.stormOff(); ui.score(g.score); }
@@ -89,6 +94,7 @@ run.events.length = 0;
 
 run.boot({ moon: Number(params.get('moon')), skip: params.has('skip') });
 if (params.has('storm')) run.startStorm();     // ?storm: straight into Snowball Storm (#79)
+if (params.has('duel')) run.startVersus(Math.min(LEVELS.length, Math.max(1, Number(params.get('duel')) || 1)) - 1);
 // The run swapped in a new game: take it now, not on the first frame, so the
 // ready line (and anything else at boot) sees the moon we actually start on.
 for (const e of run.events) if (e.type === 'game') onGame(e.game);
@@ -99,6 +105,7 @@ function readyLine() {
   const best = `best=${run.best ? `${run.best.moons}/${LEVELS.length}` : 'none'}`;
   if (run.state === 'title') return `state=title ${best}`;
   if (run.state === 'storm') return `state=storm wave=${game.wave} storm-best=${run.stormBest ? run.stormBest.points : 'none'}`;
+  if (run.state === 'versus') return `state=versus moon=${game.level.name} (${run.vsMoon + 1}/${LEVELS.length}) ${best}`;
   return `state=${run.state} moon=${game.level.name} (${run.moonIndex + 1}/${LEVELS.length}) intro=${game.state === 'intro' ? 'yes' : 'no'} ${best}`;
 }
 
@@ -132,7 +139,7 @@ ui.muteBtn.addEventListener('click', (e) => {
 window.addEventListener('resize', () => renderer.resize());
 
 function startFromTitle() {
-  if (run.state !== 'title') return;
+  if (run.state !== 'title' || ui.cardOpen) return;     // (#80: not under the controls card)
   sound.start();
   sound.stamp(false);
   ui.title(false);            // the title UI goes now, not on the next frame
@@ -152,6 +159,30 @@ ui.onStorm = startStorm;
 ui.onTitle = () => { ui.hideCards(); run.showTitle(); };
 ui.onNext = () => { ui.hideCards(); run.next(); };
 ui.onAgain = () => { ui.hideCards(); run.start(); };
+
+// ------------------------------------------------------------------ Duel a friend (#80)
+
+let duelMoon = 0;
+const vsOn = () => run.state === 'versus';
+/** The controls card (moon picker and both players' keys), from the title: Start begins the duel. */
+function openControls() {
+  if (run.state !== 'title' || ui.cardOpen) return;
+  sound.start();
+  ui.controlsCard(LEVELS.map((L) => L.name), duelMoon, startDuel, () => ui.hideCards());
+}
+function startDuel(i) {
+  duelMoon = i;
+  ui.hideCards();
+  ui.title(false);
+  // A focused button would take Space or Enter (the aim keys) as a click.
+  document.activeElement?.blur?.();
+  sound.start();
+  sound.stamp(false);
+  run.startVersus(i);
+}
+const duelRematch = () => { ui.hideCards(); run.next(); };
+const duelTitle = () => { ui.hideCards(); run.showTitle(); };
+ui.onDuel = openControls;
 
 // ------------------------------------------------------------------ throwing
 
@@ -241,7 +272,8 @@ function handle(e) {
       onGame(e.game);
       break;
     case 'card':
-      ui.nameCard(e.level.name, e.index + 1, LEVELS.length, crewOfLevel(e.level), run.mittens, run.retry, e.demo, e.time * 1000);
+      if (game.versus) ui.nameCard(e.level.name, 0, 0, [], null, false, false, e.time * 1000, true);   // #80: "● P1 vs ● P2"
+      else ui.nameCard(e.level.name, e.index + 1, LEVELS.length, crewOfLevel(e.level), run.mittens, run.retry, e.demo, e.time * 1000);
       ui.hideBubble();
       sound.stamp(false);
       break;
@@ -282,7 +314,8 @@ function handle(e) {
       showScore();
       // Trick shots get their own stamp and sting (the opening's bonk has its own show).
       if (e.trick && game.state !== 'joke') {
-        ui.trick(e.trick, { laps: e.laps, isPlayer: e.kid.isPlayer, name: e.kid.name });
+        // #80: in a duel the stamp names the players.
+        ui.trick(e.trick, { laps: e.laps, isPlayer: e.kid.isPlayer, name: e.kid.name, duel: game.versus ? { kid: e.kid.name, thrower: e.ball.owner.name } : null });
         sound.sting(e.trick);
         sound.duck(0.25, 1.3);           // make room for the sting
       } else sound.duck(0.45, 0.4);
@@ -296,7 +329,11 @@ function handle(e) {
       if (game.storm) showScore();
       else ui.score(e.score, game.bots.map((b) => b.ko));
       if (e.reason === 'time') ui.stamp('TIME', 'info', 1400);
-      else if (!e.reason) {
+      else if (!e.reason && game.versus) {
+        // #80: a duel's round names who took it (score.player is P1's).
+        ui.stamp(pick(STAMP_LINES.won), 'big', 1600, `${VS_PLAYERS[e.won ? 0 : 1].name} TAKES THE ROUND`, 1);
+        sound.stamp(false);
+      } else if (!e.reason) {
         ui.stamp(e.won ? pick(STAMP_LINES.won) : pick(STAMP_LINES.lost), 'big', 1600, '', 1);
         sound.stamp(false);
       }
@@ -326,15 +363,19 @@ function handle(e) {
       // With a halo, the camera pulls back to show it for a beat before the card.
       setTimeout(() => ui.results(e.result, e.last, LEVELS.length), e.result.stats.ring ? 2200 : 1200);
       break;
+    case 'vsResults':
+      // #80: the duel's card: the winner, how each player's rounds were won; Rematch or Title.
+      setTimeout(() => { if (run.state === 'vsResults') ui.vsResults(e.result, duelRematch, duelTitle); }, e.result.stats.ring ? 2200 : 1200);
+      break;
     case 'finish':
       ui.finish(e.totals, e.best, e.isBest, LEVELS.length);
       sound.stamp(true);
       break;
     case 'jump':
-      if (e.kid.isPlayer) sound.jump();
+      if (e.kid.human) sound.jump();
       break;
     case 'land':
-      if (e.kid.isPlayer) sound.land();
+      if (e.kid.human) sound.land();
       break;
   }
 }
@@ -344,11 +385,12 @@ function handle(e) {
 let paused = false;
 /** Pausing is for a moon in progress (not the title or a results card); going on, always. */
 function setPaused(on) {
-  if (on && (paused || (run.state !== 'moon' && run.state !== 'storm') || game.state === 'title')) return;
+  if (on && (paused || (run.state !== 'moon' && run.state !== 'storm' && run.state !== 'versus') || game.state === 'title')) return;
   if (!on && !paused) return;
   paused = on;
   ui.pause(on);
   keyAim.cancel();
+  for (const pd of pads) pd.reset();
   releases.cancel();
   input.drag = null;
   if (on) sound.ctx?.suspend?.();
@@ -390,6 +432,65 @@ function frame(now) {
   }
   clock += dt;
 
+  // #80: a duel's two keyboards (duelControls), or the one player's controls.
+  if (vsOn() || run.state === 'vsResults') duelControls(dt);
+  else soloControls(dt);
+  input.pressed.clear();
+  const p = game.player;
+
+  run.update(dt);
+  onReleaseResult(releases.tick(game, game.player, clock));
+  for (const e of run.events) handle(e);
+  run.events.length = 0;
+  frameRest(now, js0, dt, p);
+}
+
+/**
+ * #80: both players' controls for a frame: each Pad walks, jumps, ducks or aims its kid
+ * (versus.js), P1 may drag with the mouse too, and each aim shows its own preview in the
+ * player's colour.
+ */
+function duelControls(dt) {
+  input.versus = true;
+  input.aiming = false;
+  input.takeAnyKey() && skipCard();     // any key skips the name card
+  input.takeJump();                      // (the pads read the jump keys themselves)
+  if (input.takeEnter() && run.state === 'vsResults' && ui.cardKind === 'vsResults') duelRematch();
+  if (run.state !== 'versus') { renderer.hidePreview(); renderer.aimPoints = null; ui.meter(false); return; }
+  const keys = { held: (k) => input.held(k), pressed: (k) => input.pressed.has(k) };
+  const right = renderer.screenToWorldDir(1, 0);
+  const kids = [game.player, game.bots[0]];
+  let pts = null, target = null;
+  for (let i = 0; i < 2; i++) {
+    const k = kids[i], f = game.frame(k);
+    const rip = right.x * f.tx + right.y * f.ty > 0 ? 1 : -1;
+    if (i === 0 && input.drag) pads[0].aim.cancel();      // a drag is P1's aim
+    const r = pads[i].step(game, k, keys, dt, rip);
+    if (r.no) ui.meterNo(`${VS_PLAYERS[i].name}: ${r.no}`);
+    else if (r.threw && i === 0) ui.meterDone();
+    const drag = i === 0 && !r.aim ? input.dragVector : null;
+    const t = r.aim || (drag && dragToThrow(drag.dx, drag.dy, drag.len));
+    if (t && !k.ko && playing() && !k.locked) {
+      const pv = game.preview(k, t.dx, t.dy, t.speed);
+      renderer.setPreview(pv.points, pv.outcome, { dir: { x: t.dx, y: t.dy }, power: t.frac, slot: i, edge: VS_PLAYERS[i].parka });
+      if (i === 0) target = pv.hit;
+      k.windup = t.frac;
+      pts = pts ? pts.concat(pv.points) : pv.points;
+      const side = t.dx * f.tx + t.dy * f.ty;
+      if (drag && Math.abs(side) > 0.2) k.facing = side > 0 ? 1 : -1;
+    } else {
+      renderer.hidePreview(i);
+      k.windup = 0;
+    }
+  }
+  renderer.setAimTarget(target);        // the ring round whoever P1's throw would meet
+  renderer.aimPoints = pts;
+  ui.meter(false);                      // one meter can't be both players'; the previews say it
+}
+
+/** The one player's controls for a frame (keyboard, drag and the aiming preview). */
+function soloControls(dt) {
+  input.versus = false;
   // Player controls: screen-left/right mapped to the moon's tangent.
   const p = game.player;
   const f = game.frame(p);
@@ -461,12 +562,10 @@ function frame(now) {
     p.windup = 0;
     renderer.aimPoints = null;
   }
+}
 
-  run.update(dt);
-  onReleaseResult(releases.tick(game, game.player, clock));
-  for (const e of run.events) handle(e);
-  run.events.length = 0;
-
+/** The rest of a frame, after the controls and the game's update: HUD, sound, the scene. */
+function frameRest(now, js0, dt, p) {
   if (game.storm) {
     // #79: no clock; the halo count where the timer was, and the music builds with the halo.
     showScore();

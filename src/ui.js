@@ -1,5 +1,6 @@
 // DOM overlay: hint line, postal stamps, score, timer, power meter, buttons.
 import { BAND_U } from './throwcurve.js';
+import { VS_PLAYERS, controlRows, versusRows } from './versus.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -36,8 +37,9 @@ export function vsLine(crew = []) {
  * A name card's lines as text (#58): { num, name, vs, dots, mittens, skip }, for the card
  * itself and for Renderer.cardSpot (render.js cardBox sizes the card from them).
  */
-export function cardLines(name, n, total, crew = [], mittens = null, retry = false, demo = false, touch = false) {
+export function cardLines(name, n, total, crew = [], mittens = null, retry = false, demo = false, touch = false, duel = false) {
   const names = crew.map((c) => c.name);
+  if (duel) return { num: DUEL_NUM, name, vs: `${VS_PLAYERS[0].name} vs ${VS_PLAYERS[1].name}`, dots: 2, mittens: false, skip: 'press a key to skip' };
   return {
     num: `${n} / ${total}${retry ? ' · TRY AGAIN' : ''}`,
     name,
@@ -87,6 +89,42 @@ export const TRICKS = {
   // #64: the halo deciding a knockout reads as the halo, and says on whom it came down.
   'HALO DROP': { cls: 't-halo', text: 'THE HALO!', sub: (i) => (i.isPlayer ? 'IT CAME DOWN ON YOU' : `IT CAME DOWN ON ${String(i.name || 'THEM').toUpperCase()}`) },
 };
+
+// ---------------------------------------------------------------- Duel a friend (#80)
+
+export const DUEL_NUM = 'DUEL · BEST OF 3';
+const pDot = (i) => `<span class="vs-kid"><span class="vs-dot" style="background:${hex(VS_PLAYERS[i].parka)}"></span>${VS_PLAYERS[i].name}</span>`;
+/** "● P1 vs ● P2", each dot in that player's parka colour. */
+export const duelVsLine = () => `${pDot(0)} vs ${pDot(1)}`;
+
+/**
+ * A trick's stamp line in a duel, naming the players: kid, the one it hit; thrower, whose
+ * ball it was (both names). "P1'S OWN BALL", "P2 · ONE FULL LAP", "IT CAME DOWN ON P1".
+ */
+export function duelTrickSub(name, i) {
+  const t = TRICKS[name];
+  if (name === 'RETURN TO SENDER') return `${i.kid}’S OWN BALL`;
+  if (name === 'DOUBLE RETURN') return `${i.kid}: TWICE AROUND. TWICE.`;
+  if (name === 'HALO DROP') return `IT CAME DOWN ON ${i.kid}`;
+  const sub = typeof t?.sub === 'function' ? t.sub(i) : t?.sub || '';
+  return `${i.thrower} · ${sub}`;
+}
+
+/**
+ * The controls card's inside (#80), shown before a duel's first round: the moon picker
+ * (button i: moon i, `picked` pressed) and each player's keys (versus.js controlRows).
+ */
+export function controlsCardHtml(moons, picked = 0) {
+  const pick = moons.map((n, i) => `<button class="moon-pick" data-moon="${i}" aria-pressed="${i === picked}">${esc(n)}</button>`).join('');
+  const col = (i) => `<div class="vs-col p${i + 1}"><div class="vs-head">${pDot(i)}</div><table class="vs-keys">${
+    controlRows(i).map(([what, keys]) => `<tr><td>${esc(what)}</td><td>${esc(keys)}</td></tr>`).join('')}</table></div>`;
+  return `
+      <div class="card-num">${DUEL_NUM}</div>
+      <div class="card-title">Duel a friend</div>
+      <div class="vs-moons" role="group" aria-label="Moon">${pick}</div>
+      <div class="vs-cols">${col(0)}${col(1)}</div>
+      <div class="vs-note">Your own miss can come round for you too.</div>`;
+}
 
 /**
  * #68: how each side's points were scored, in short plain rows a stranger can read: one
@@ -158,8 +196,15 @@ export class UI {
     this.onStorm = null;
     this.stormBtn = $('storm');
     this.stormBtn?.addEventListener('click', (e) => { e.stopPropagation(); this.onStorm?.(); });
+    // #80: Duel a friend opens the controls card.
+    this.onDuel = null;
+    this.duelBtn = $('duel');
+    this.duelBtn?.addEventListener('click', (e) => { e.stopPropagation(); this.onDuel?.(); });
     const coarse = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     document.body.classList.toggle('touch', coarse);
+    // #80: Duel a friend needs a keyboard: hidden where no pointer is fine (a phone, a tablet).
+    // A touch laptop has a mouse or trackpad too, and keeps it.
+    document.body.classList.toggle('no-keys', !window.matchMedia('(any-pointer: fine)').matches && coarse);
     this.startBtn.textContent = coarse ? 'Tap to start' : 'Click to start';
   }
 
@@ -259,7 +304,8 @@ export class UI {
   trick(name, info = {}) {
     const t = TRICKS[name];
     if (!t) return;
-    const sub = typeof t.sub === 'function' ? t.sub(info) : t.sub;
+    // #80: in a duel the line names the players (info.duel: { kid, thrower } names).
+    const sub = info.duel ? duelTrickSub(name, { ...info, ...info.duel }) : typeof t.sub === 'function' ? t.sub(info) : t.sub;
     this.stamp(t.text || name, `big trick ${t.cls}`, 1900, sub, 2);
   }
 
@@ -542,16 +588,16 @@ export class UI {
    * mittens: the run's lives left (a row under the crew); retry: this moon again after a loss.
    * ms: how long it is up (#74: a short banner straight after the opening).
    */
-  nameCard(name, n, total, crew = [], mittens = null, retry = false, demo = false, ms = 2800) {
+  nameCard(name, n, total, crew = [], mittens = null, retry = false, demo = false, ms = 2800, duel = false) {
     const el = this.namecardEl;
     const skip = el.querySelector('.nc-skip');
     // The card's lines (#58): Renderer.cardSpot sizes the card from them (cardBox).
-    this.card = cardLines(name, n, total, crew, mittens, retry, demo, document.body.classList.contains('touch'));
+    this.card = cardLines(name, n, total, crew, mittens, retry, demo, document.body.classList.contains('touch'), duel);
     if (skip) skip.textContent = this.card.skip;
     el.querySelector('.nc-num').textContent = this.card.num;
     el.querySelector('.nc-name').textContent = name;
     el.style.setProperty('--nc-len', String(Math.max(1, name.length)));
-    el.querySelector('.nc-vs').innerHTML = vsLine(crew);
+    el.querySelector('.nc-vs').innerHTML = duel ? duelVsLine() : vsLine(crew);
     let mEl = el.querySelector('.nc-mittens');
     if (!mEl) { mEl = document.createElement('div'); mEl.className = 'nc-mittens'; el.appendChild(mEl); }
     mEl.innerHTML = mittens == null ? '' : mittenRow(mittens);
@@ -578,8 +624,11 @@ export class UI {
     if (this.namecardEl.classList.contains('show')) this.namecardEl.classList.add('out');
   }
 
-  /** Builds a card from rows of [label, value]. Buttons call back. */
-  openCard(html, buttonLabel, onClick) {
+  /**
+   * Builds a card from rows of [label, value]. Buttons call back. opts.cls: extra classes on
+   * the card; opts.second: [label, onClick], a quieter second button (#80).
+   */
+  openCard(html, buttonLabel, onClick, opts = {}) {
     const el = this.cardEl;
     el.innerHTML = html;
     const btn = document.createElement('button');
@@ -587,14 +636,53 @@ export class UI {
     btn.textContent = buttonLabel;
     btn.addEventListener('click', (e) => { e.stopPropagation(); onClick?.(); });
     el.appendChild(btn);
-    el.className = 'show';
+    if (opts.second) {
+      const b2 = document.createElement('button');
+      b2.className = 'go quiet';
+      b2.textContent = opts.second[0];
+      b2.addEventListener('click', (e) => { e.stopPropagation(); opts.second[1]?.(); });
+      el.appendChild(b2);
+    }
+    el.className = `show${opts.cls ? ` ${opts.cls}` : ''}`;
     this.cardOpen = true;
+    this.cardKind = opts.kind || null;
     setTimeout(() => btn.focus({ preventScroll: true }), 50);
   }
 
   hideCards() {
     this.cardEl.className = '';
     this.cardOpen = false;
+    this.cardKind = null;
+  }
+
+  /**
+   * #80: the controls card before a duel: the moon picker, both players' keys, a Start button
+   * (and Back to the title). onStart(moon index).
+   */
+  controlsCard(moons, picked, onStart, onBack) {
+    this.vsPicked = picked;
+    this.openCard(controlsCardHtml(moons, picked), 'Start duel', () => onStart?.(this.vsPicked),
+      { cls: 'vs', kind: 'controls', second: ['Back', onBack] });
+    this.cardEl.querySelectorAll?.('.moon-pick').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.vsPicked = Number(b.dataset.moon);
+      this.cardEl.querySelectorAll('.moon-pick').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+    }));
+  }
+
+  /** #80: a duel's results card: who won, how each player's rounds were won; Rematch or Title. */
+  vsResults(r, onRematch, onTitle) {
+    const w = r.winner;
+    const head = w === null ? `DRAW ${r.score.player}:${r.score.bot}` : `${VS_PLAYERS[w].name} WINS ${w ? r.score.bot : r.score.player}:${w ? r.score.player : r.score.bot}`;
+    const side = (p, i) => `<div class="pts p${i + 1}"><div class="pts-head">${p.head}</div>${p.rows.length ? `<table class="stats points">${p.rows.map(statRow).join('')}</table>` : ''}</div>`;
+    this.openCard(`
+      <div class="card-num">${DUEL_NUM}</div>
+      <div class="card-title">${esc(r.name)}</div>
+      <div class="card-vs">${duelVsLine()}</div>
+      <div class="card-stamp vs-win" style="color:${w === null ? '#1b2340' : hex(VS_PLAYERS[w].parka)}">${head}</div>
+      ${versusRows(r.score, r.stats).map(side).join('')}
+      <table class="stats">${statRow(['Ring', `${r.stats.ring || 0} snowball${r.stats.ring === 1 ? '' : 's'}`])}</table>`,
+    'Rematch', onRematch, { cls: 'vs-res', kind: 'vsResults', second: ['Title', onTitle] });
   }
 
   results(r, last, total) {

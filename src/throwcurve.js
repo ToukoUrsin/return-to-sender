@@ -164,7 +164,7 @@ export function whyNot(game, k) {
   if (k.locked) return { text: 'Hold on…', wait: null };
   if (k.duck) return { text: 'Not while ducking', wait: null };
   if (st === 'intro' && game.intro.ball) return { text: 'Watch your snowball', wait: null };
-  if (st === 'play' && k.isPlayer && game.inAir?.(k) >= MAX_IN_AIR) return { text: 'Two in the air: wait', wait: null };
+  if (st === 'play' && k.human && game.inAir?.(k) >= MAX_IN_AIR) return { text: 'Two in the air: wait', wait: null };
   const wait = Math.max(k.cooldown, st === 'roundStart' ? game.stateT : 0);
   return { text: st === 'roundStart' ? 'Wait for GO' : 'Reloading…', wait };
 }
