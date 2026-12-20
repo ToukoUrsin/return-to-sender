@@ -647,9 +647,9 @@ export const SHOTS = [
     // cap, its own rounds), Mabel against the player played by a bot, seeded. Whatever halo
     // that duel has built by round 3 is the halo on screen. The seed is the one of 0..0x1fff
     // (#78's rules: round 1 builds no halo, Pebble is gentle) whose duel the player wins with
-    // the fullest halo as round 3 starts (7 balls; won 2:1, the ring ends at 7): S10 ends on it.
-    // (Before #78: 0x359, 8 balls.)
-    duelSeed: 0xcf5,
+    // the fullest halo as round 3 starts: S10 ends on it. #96 (free own returns on Pebble,
+    // its diff -0.35): the first with 6 balls, won 2:1. (#78: 0xcf5, 7 balls; before: 0x359, 8.)
+    duelSeed: 0x66b,
     /** The duel: a Game and its bots, all drawing on their own seeded random numbers. */
     duel() { return realDuel('pebble', this.duelSeed, { playerBot: true }); },
     setup(take) {
@@ -696,7 +696,10 @@ export const SHOTS = [
     // #78: re-found on #78's rules (was 0xec0), of 0..0x1fff: the first ones end with no ring
     // for S12's card, or 0x649's lap is too short for its 4x label; S12 shows this duel's card.
     id: 'S13', title: 'Around the World', dur: 6, tune: 'pebble', stamps: true,
-    duelSeed: 0x18c6,
+    // #96 (free own returns on Pebble, its diff -0.35): 0x2581, of the 0.95-1.1 laps seeds of
+    // 0..0x2a00 whose duel ends with a ring for S12 (2:0 now: the first 2:1 ones' laps leave
+    // the frame at the end, or their take's hit comes off the music hit); the first that passes.
+    duelSeed: 0x2581,
     throwAt: 0.5,        // s: the player's throw
     hitAt: 4,            // s: the ball meets Mabel (52 s into the film: a downbeat)
     fast: 4,
