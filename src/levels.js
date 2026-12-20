@@ -41,7 +41,9 @@ function moon(def) {
 
 // ------------------------------------------------------------------ looks
 // look: { snow: [hex per body], rim, glow (hex or per body), sky: [top, bottom?],
-//   aurora?, stripes?, track?, peak? }. Read by render.js; the colours here are pure so
+//   aurora?, stripes?, track?, peak?, moons?: [{ a, d, r, lit, dark }] (far-off moons, a and
+//   d about the lap centre, far behind play), shade? (drift shadows), sparkle? (x sparkles) }.
+//   Read by render.js; the colours here are pure so
 //   tools/levels-check.mjs can measure contrast under node.
 
 /** The colours every moon must stay readable against (kids, balls, the aiming preview). */
@@ -87,6 +89,7 @@ export function skyColors(level) {
     if (L.aurora) for (const c of L.aurora.colors) out.push(hex(rgb(s).map((v, i) => clamp1(v + rgb(c)[i] * L.aurora.opacity))));
     if (L.track) out.push(mix(s, L.track.color, L.track.opacity));
   }
+  for (const m of L.moons || []) out.push(m.lit, m.dark);   // far-off moons: balls fly across them
   return out;
 }
 
@@ -101,7 +104,21 @@ export const LEVELS = [
     // and only thrown if they miss you where you stand (bots.js gentleThrow); no halo dares.
     gentle: 15,
     diff: -0.45, lobs: 4,   // #78: 0.4 -> -0.45 (bot-check: a novice wins most duels here)
-    look: { sky: [0x0b1433] },             // the baseline: white snow, navy sky
+    // #97: first light. Today's white snow (the ground every other moon is measured against),
+    // under a navy-to-rose dawn with a faint green aurora, two far-off moons, bluer drift
+    // shadows and more sparkle. The props add a sled, a fence and a lit lantern.
+    look: {
+      sky: [0x081232, 0x1a2350, 0x3b2246],
+      aurora: { colors: [0x4fe0b0, 0x6fa0ff], opacity: 0.12 },
+      // Placed for the opening shot (your kid on top): beside the title arc and clear of the
+      // planet on a desktop; the small one high on the left is the one a phone shows.
+      moons: [
+        { a: UP + 0.95, d: 170, r: 12, lit: 0x40384f, dark: 0x120f2a },   // lilac, left
+        { a: UP - 1.3, d: 200, r: 7, lit: 0x2f3f5c, dark: 0x0c1530 },     // blue, right, under the planet
+        { a: UP + 0.36, d: 140, r: 5, lit: 0x324249, dark: 0x0d1a24 },    // grey-teal, high left
+      ],
+      shade: 0xa6c0ee, sparkle: 1.6,
+    },
   }),
   moon({
     // Bigger and slower: lazy 6.5 s laps; two bots.
