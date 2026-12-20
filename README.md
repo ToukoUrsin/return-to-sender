@@ -60,8 +60,8 @@ itself: the real scene through a director camera, with a clean feed (no HUD,
 buttons, hints, tags or chevron; stamps and speech bubbles only in the shots
 that use them). S11 is the exception: a real duel with the game's own HUD
 (score, timer, power meter, aim preview and target ring, name tags), and S12
-shows the game's own results card. S2, S13 and S9 speed up or slow down
-their clock; every frame that does carries a small label in the top-right
+shows the game's own results card. S2, S13 and S9 speed up their clock and
+S13 alone slows it down; every frame that does carries a small label in the top-right
 corner ("4x", "0.3x"). Nothing of it loads without `?film`. The
 page doesn't run on its own clock; the host steps it:
 
@@ -87,7 +87,7 @@ their lengths and start times.
 | Shot | s | |
 |---|---|---|
 | S1 | 4 | Dawn on Pebble: the kid on the moon from the first frame; the camera orbits, the sun rises behind the kid |
-| S2 | 10 | The joke in one take: a fast flat throw, the lap at 4x (its trail drawn, wide), the kid looks round, the ball comes back over the horizon behind them (0.5x, medium-wide on the back of the head); bonk, pratfall, RETURN TO SENDER |
+| S2 | 10 | The joke in one wide take, the whole moon in frame throughout: a fast flat throw, the lap at 4x (its trail drawn), the kid looks round, the ball comes back over the horizon behind them at 1x; bonk, pratfall, a small RETURN TO SENDER stamp. No slow motion, no close-up (those are S13's) |
 | S11 | 10 | A real duel with the HUD: drag to aim, the preview and the target ring on Mabel, release, the throw hits her from behind, 1:0, GO for round 2 |
 | S5 | 6 | Big Slow: Mabel's lazy lob across the aurora |
 | S6 | 4 | Spinner: the same throw twice from the same spot; one orbits, one drops |

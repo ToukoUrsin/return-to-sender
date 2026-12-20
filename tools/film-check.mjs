@@ -9,12 +9,12 @@
 // 2. The scripts hit their marks: each beat within ±2 frames of its scripted frame
 //    (S2's ball meets the back of the head, S11's and S13's throws meet Mabel, S8's halo
 //    rises on the hit, S12's card comes up on its frame, ...).
-// 3. Framing: what each shot is about is inside the picture (16:9) (S2: the kid's head
-//    always, the whole kid and the camera medium-wide on the return, the ball from the
-//    throw to the bonk; S13: both kids at the throw, then the tracking shot with the ball
+// 3. Framing: what each shot is about is inside the picture (16:9) (S2, one wide shot:
+//    the whole moon and the whole kid on every frame, no close-up, the ball from the
+//    throw to the bonk, the small stamp clear of the kid; S13: both kids at the throw, then the tracking shot with the ball
 //    within the middle third of the frame all through the lap, Mabel and the ball as it
 //    comes at her back, and after the hit the whole lap's ring), S13 is not S2's picture
-//    (angle, colour, stamp, the only slow motion under S2's 0.5x), the film's first frame
+//    (angle, colour, stamp, the film's only slow motion: S2 never under 1x), the film's first frame
 //    is the kid on the moon, and the dawn's sun starts behind the moon and rises past its rim.
 // 4. The soundtrack: every cut, S2's bonk, S8's hit and S13's hit on a downbeat at 120
 //    bpm, louder music, the shot's effects at the frames they happen.
@@ -31,7 +31,7 @@
 import * as THREE from '../vendor/three/three.module.js';
 import { SHOTS, Take, FPS, BPM, SUN_AT, MUSIC_LEVEL, audioPlan, FILM_SECONDS, speedLabel } from '../src/film.js';
 import { KID, MAX_RING, Game } from '../src/game.js';
-import { bottomUI } from '../src/render.js';
+import { bottomUI, stampBox } from '../src/render.js';
 import { CREW } from '../src/crew.js';
 
 let bad = 0;
@@ -82,18 +82,29 @@ const framing = {
     if (f >= 75) r.sunUp = !hidden;
     return r;
   },
-  // The joke in one take: the kid's head always; the ball from the throw to the bonk (the
-  // whole lap, sped up); the whole trail while the camera is wide; the whole kid except
-  // close on the back of the head round the bonk.
-  // Since #66 the return is medium-wide (the whole kid, the camera at least backDist from
-  // the head), not the close picture S13 saves for the peak.
+  // The joke in one wide take (#69): the whole moon (its rim all round) on every frame, the
+  // whole kid, the ball from the throw to the bonk, the whole trail as it draws until the
+  // push in (shot.homeAt); once the stamp is down, the kid clear of it (the stamp's box
+  // where it lands, 1920x1080).
   S2(take, f) {
-    const g = take.game, b = take.ball('ball'), h = g.headPos(g.player), sh = take.shot, r = { head: inFrame(h.x, h.y), kid: kidIn(g, g.player) };
-    const hit = sh.marks.hit, wideFrom = Math.round((sh.throwAt + 1.1) * FPS), wideTo = Math.round((sh.hitAt - 1.7) * FPS);
+    const g = take.game, b = take.ball('ball'), h = g.headPos(g.player), r = { head: inFrame(h.x, h.y), kid: kidIn(g, g.player) };
+    const R = g.level.bodies[0].r;
+    let rim = true;
+    for (let i = 0; i < 48; i++) rim &&= inFrame(R * Math.cos((i / 48) * 2 * Math.PI), R * Math.sin((i / 48) * 2 * Math.PI));
+    r.wholeMoon = rim;
+    r.noCloseUp = take.view.dist >= take.shot.home.dist - 0.5;      // never nearer than the push in's end (46)
     if (b && f > take.marks.throw + 2) r.ball = inFrame(b.x, b.y);
-    if (f >= Math.round((sh.hitAt - 0.8) * FPS) && f <= hit + 30) r.mediumWide = take.view.dist >= sh.backDist - 0.5;
     const tr = take.traces[0];
-    if (tr && f >= wideFrom && f <= wideTo) { let all = true; for (let i = 0; i < tr.pts.length; i += 2) all &&= inFrame(tr.pts[i], tr.pts[i + 1], 0, 0.99); r.trail = all; }
+    if (tr && f <= Math.round(take.shot.homeAt[0] * FPS)) { let all = true; for (let i = 0; i < tr.pts.length; i += 2) all &&= inFrame(tr.pts[i], tr.pts[i + 1], 0, 0.99); r.trail = all; }
+    const st = take.stamp;
+    if (st && f >= st.from) {
+      const bx = stampBox(1920, 1080, st.text, st.sub, st.kind), cy = (st.y / 100) * 1080;
+      r.stampClear = [0, KID.headY, 3.3].every((hh) => {
+        const q = g.kidPoint(g.player, hh), p = ndc(q.x, q.y), sx = ((p.x + 1) / 2) * 1920, sy = ((1 - p.y) / 2) * 1080;
+        return Math.abs(sx - 960) > bx.hw + 24 || Math.abs(sy - cy) > bx.hh + 24;      // and some air
+
+      });
+    }
     return r;
   },
   // The duel: both kids, the throw in flight and the aim preview while it is held.
@@ -234,10 +245,20 @@ for (const s of SHOTS) {
     // Knocked forward, the way the kid faces: hit from behind.
     ok(hit && hit.self && hit.ball === b && hit.trick === 'RETURN TO SENDER' && p.koDir === p.facing && hit.laps > 0.9 && b.outcome === 'orbit' && p.ko,
       `S2: the kid's own ball, all the way round (${hit?.laps.toFixed(2)} laps), into the back of the head (${hit?.trick}), pratfall`);
-    const fast = s2.speeds.filter((x) => x >= sh.fast - 0.01).length, slow = s2.speeds.filter((x) => x <= sh.slow + 0.01).length;
-    ok(fast >= 10 && slow >= 20 && hit?.f === sh.marks.hit && sh.start * FPS + hit.f === 10 * FPS,
-      `S2: ${fast} frames at ${sh.fast}x round the far side, ${slow} at ${sh.slow}x for the return; the bonk on frame ${hit?.f}, ${((sh.start * FPS + hit?.f) / FPS).toFixed(2)} s into the film`);
-    ok(s2.stamp?.text === 'RETURN TO SENDER' && s2.stamp.from - s2.marks.hit === Math.round(0.35 * FPS), 'S2: the stamp slams in 0.35 s after the bonk');
+    // #69: the joke at real speed (the lap sped up, labelled): no frame slower than 1x, and
+    // the return at 1x for the last second into the bonk.
+    const fast = s2.speeds.filter((x) => x >= sh.fast - 0.01).length, s2min = Math.min(...s2.speeds);
+    const real = s2.speeds.slice((hit?.f ?? 0) - FPS, (hit?.f ?? 0) + 1).every((x) => x === 1);
+    ok(fast >= 10 && s2min >= 1 && real && hit?.f === sh.marks.hit && sh.start * FPS + hit.f === 10 * FPS,
+      `S2: ${fast} frames at ${sh.fast}x round the far side, none slower than 1x (slowest ${s2min.toFixed(2)}x), the return at 1x; the bonk on frame ${hit?.f}, ${((sh.start * FPS + hit?.f) / FPS).toFixed(2)} s into the film`);
+    // The stamp: the small one (S13's AROUND THE WORLD is the big one), on the moon's face.
+    const s2box = stampBox(1920, 1080, s2.stamp?.text ?? '', '', s2.stamp?.kind), s13st = takes.S13.stamps[0];
+    const s13box = stampBox(1920, 1080, s13st?.text ?? '', s13st?.sub ?? '', s13st?.kind);
+    ok(s2.stamp?.text === 'RETURN TO SENDER' && s2.stamp.from - s2.marks.hit === Math.round(0.35 * FPS) && s2.stamp.kind === 'small' && s2box.hh < s13box.hh,
+      `S2: the small stamp (${s2.stamp?.kind}, ${Math.round(2 * s2box.hh)} px tall at 1080p; S13's ${s13st?.kind} ${Math.round(2 * s13box.hh)} px) slams in 0.35 s after the bonk, ${s2.stamp?.y}% down`);
+    // S13 is the film's only slow motion.
+    const slowShots = SHOTS.filter((s) => takes[s.id].speeds.some((x) => x < 1 - 1e-9)).map((s) => s.id);
+    ok(slowShots.join() === 'S13', `the film's only slow motion is S13's (shots with a frame under 1x: ${slowShots.join(', ') || 'none'})`);
   }
   {
     // The film's first frame (S1's) is the kid on the moon.
@@ -402,7 +423,7 @@ const ctx2d = new Proxy({}, {
 const el = () => {
   const cls = new Set(), kids = new Map();
   const e = {
-    style: { setProperty() {} }, dataset: {}, textContent: '', innerHTML: '', offsetWidth: 0,
+    style: { vars: {}, setProperty(k, v) { this.vars[k] = v; }, removeProperty(k) { delete this.vars[k]; } }, dataset: {}, textContent: '', innerHTML: '', offsetWidth: 0,
     get className() { return [...cls].join(' '); },
     set className(v) { cls.clear(); for (const c of String(v).split(/\s+/)) if (c) cls.add(c); },
     classList: {
@@ -487,6 +508,13 @@ for (const s of SHOTS) {
   try { for (let i = 0; i < F.frames; i++) { F.frame(i); probe(i); nameProbe(i); labelProbe(i); n++; } } catch (e) { err = e.message; }
   ok(!labelBad.length && (!s.scale || labelTexts.size > 0),
     `?film=${s.id}: the speed label ${labelTexts.size ? `on the page while the clock is off 1x (${[...labelTexts].join(' ')})` : 'never shown (1x throughout)'}${labelBad.length ? `; wrong on ${labelBad.length} frames (first ${labelBad[0]})` : ''}`);
+  if (s.stamps) {
+    // The stamp on the page as the take says: its kind (S2's small one) and, if the take
+    // places it, its height (--stamp-y); a stamp the take does not place keeps the CSS default.
+    const st = F.take.stamp, e = $('stamp'), y = e.style.vars['--stamp-y'];
+    ok(st && e.className === st.kind && y === (st.y === undefined ? undefined : `${st.y}%`),
+      `?film=${s.id}: the last stamp on the page is "${e.dataset.text}" (#stamp.${e.className}), ${y ?? 'at its CSS height'}`);
+  }
   if (s.name) {
     const hold = names.slice(F.frames - Math.round(2.5 * FPS));
     const lo = (k) => Math.min(...hold.map((x) => x?.[k] ?? 0));
