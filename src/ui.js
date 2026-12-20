@@ -6,6 +6,18 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 /** The orbit band as the nudge shows it: where the throw curve puts a flat throw's band. */
 const BAND_DEMO = BAND_U;
+export const RING_HINT_MS = 4500;
+/** #64: ms a stamp's spot follows the kids (it lands in 280); then it holds still. */
+export const STAMP_SETTLE = 350;
+
+/** True if this browser has seen `key` before; marks it seen (no storage: never seen). */
+function seen(key) {
+  try {
+    if (localStorage.getItem(key)) return true;
+    localStorage.setItem(key, '1');
+  } catch { /* private mode, node: show it */ }
+  return false;
+}
 
 /** "vs ● Mabel & ● Dex", each dot in that kid's parka colour. crew: [{ name, color }]. */
 export function vsLine(crew = []) {
@@ -59,8 +71,19 @@ export const TRICKS = {
   'MOON BANK': { cls: 't-bank', sub: 'OFF THE OTHER MOON' },
   'RETURN TO SENDER': { cls: 't-rts', sub: (i) => (i.isPlayer ? 'YOUR OWN BALL' : 'THEIR OWN BALL') },
   'DOUBLE RETURN': { cls: 't-double', sub: 'TWICE AROUND. TWICE.' },
-  'HALO DROP': { cls: 't-halo', sub: (i) => (i.isPlayer ? 'YOU JUMPED INTO THE HALO' : 'JUMPED INTO THE HALO') },
+  // #64: the halo deciding a knockout reads as the halo, and says on whom it came down.
+  'HALO DROP': { cls: 't-halo', text: 'THE HALO!', sub: (i) => (i.isPlayer ? 'IT CAME DOWN ON YOU' : `IT CAME DOWN ON ${String(i.name || 'THEM').toUpperCase()}`) },
 };
+
+/**
+ * The results card's points (#64): what won you each round, as rows that add up to your
+ * score (Game.stats.points: the knockout that ended each round you won). A won 2:1 with
+ * "Hits 1" read as a contradiction when a bot's own ball won the other round.
+ */
+export function pointRows(s) {
+  const p = s.points || { hits: 0, own: 0, halo: 0 };
+  return [['Your hits', p.hits, 'point-row'], ['Their own snowballs', p.own, 'point-row'], ['The halo', p.halo, 'point-row t-halo']];
+}
 
 /**
  * Trick rows for a results or finish card: [label, value, stamp class]. Around the
@@ -75,7 +98,15 @@ export function trickRows(s, multiBody = false) {
   return rows;
 }
 
-const statRow = ([k, v, cls]) => `<tr${cls ? ` class="trick-row ${cls}"` : ''}><td>${cls ? '<span class="mini-stamp"></span>' : ''}${k}</td><td>${v}</td></tr>`;
+const statRow = ([k, v, cls]) => (cls?.startsWith('point-row')
+  ? `<tr class="${cls}"><td>${k}</td><td>${v}</td></tr>`
+  : `<tr${cls ? ` class="trick-row ${cls}"` : ''}><td>${cls ? '<span class="mini-stamp"></span>' : ''}${k}</td><td>${v}</td></tr>`);
+
+/** The other side's points in one line (#64): "Their 1: 0 hits, 1 your own snowball, 0 halo". */
+export function theirLine(score, lost = { hits: 0, own: 0, halo: 0 }) {
+  const n = (v, one) => `${v} ${one}${v === 1 ? '' : 's'}`;
+  return `Their ${score.bot}: ${n(lost.hits, 'hit')}, ${n(lost.own, 'your own snowball')}, ${lost.halo} halo`;
+}
 
 export class UI {
   constructor() {
@@ -157,6 +188,20 @@ export class UI {
     el.className = `show ${kind}`;
     clearTimeout(this.stampTimer);
     this.stampTimer = setTimeout(() => el.classList.add('out'), ms);
+    // #64: main.js places it clear of the kids (render.js stampSpot) while it lands.
+    this.stampNow = { text, sub, kind, at: now, until: now + ms };
+  }
+
+  /** The stamp still landing (its spot follows the kids for its first STAMP_SETTLE ms), or null. */
+  stampLanding(now = performance.now()) {
+    const s = this.stampNow;
+    return s && !/\binfo\b/.test(s.kind) && now - s.at < STAMP_SETTLE ? s : null;
+  }
+
+  /** #64: the stamp's spot in px (style.css #stamp: left/top var(--stamp-x/y)). */
+  setStampSpot(x, y) {
+    this.stampEl.style.setProperty('--stamp-x', `${x.toFixed(1)}px`);
+    this.stampEl.style.setProperty('--stamp-y', `${y.toFixed(1)}px`);
   }
 
   /** ROUND N (over RING OF N) and GO! (#58): the small banner in the top-left corner, for ms. */
@@ -170,12 +215,19 @@ export class UI {
     this.bannerTimer = setTimeout(() => el.classList.remove('show'), ms);
   }
 
+  /** #64: the banner steps out of the way of the aim you hold (render.js bannerTucked). */
+  bannerTuck(on) {
+    if (on === this.bannerTucked) return;
+    this.bannerTucked = on;
+    (this.bannerEl ||= $('banner'))?.classList.toggle('tucked', on);
+  }
+
   /** A trick shot's stamp, in its own colour, with a short line under it. */
   trick(name, info = {}) {
     const t = TRICKS[name];
     if (!t) return;
     const sub = typeof t.sub === 'function' ? t.sub(info) : t.sub;
-    this.stamp(name, `big trick ${t.cls}`, 1900, sub, 2);
+    this.stamp(t.text || name, `big trick ${t.cls}`, 1900, sub, 2);
   }
 
   /** A short speech bubble; `place` moves its tail to a screen point every frame. */
@@ -191,15 +243,22 @@ export class UI {
     this.bubbleOn = true;
   }
 
-  placeBubble(x, y) {
+  /** The bubble's size in px (for render.js bubbleSpot). */
+  bubbleSize() {
+    const el = this.bubbleEl;
+    return { w: el?.offsetWidth || 120, h: el?.offsetHeight || 32 };
+  }
+
+  /**
+   * The bubble at s = { x, y, tail } (render.js bubbleSpot, #64: clear of every kid): x its
+   * centre, y its tail's tip, tail the tail's offset from the centre.
+   */
+  placeBubble(s) {
     const el = this.bubbleEl;
     if (!el || !this.bubbleOn) return;
-    // Keep it on screen; the tail stays over the kid.
-    const w = el.offsetWidth || 120, vw = window.innerWidth;
-    const left = Math.max(8 + w / 2, Math.min(vw - 8 - w / 2, x));
-    el.style.left = `${left}px`;
-    el.style.top = `${Math.max(56, y)}px`;
-    el.style.setProperty('--tail', `${Math.max(-w / 2 + 14, Math.min(w / 2 - 14, x - left))}px`);
+    el.style.left = `${s.x}px`;
+    el.style.top = `${s.y}px`;
+    el.style.setProperty('--tail', `${s.tail}px`);
   }
 
   hideBubble() {
@@ -216,14 +275,18 @@ export class UI {
   score(s, down = null) {
     const dots = down && down.length > 1 ? down.map((d) => `<span class="dot blue${d ? ' out' : ''}"></span>`).join('') : '<span class="dot blue"></span>';
     this.scoreEl.innerHTML = `<span class="dot red"></span>${s.player}<span class="sep">:</span>${s.bot}${dots}` +
-      `<span class="ring" title="Snowballs in orbit"><span class="ring-o"></span><span class="ring-n"></span></span>`;
+      `<span class="ring" title="Snowballs still in orbit: the halo"><span class="ring-o"></span><span class="ring-l">ring</span><span class="ring-n"></span></span>`;
     this.ringN = -1;
     this.scoreText = `${s.player}:${s.bot}`;
     this.scoreDown = down ? down.filter(Boolean).length : 0;
     this.scoreEl.classList.add('show');
   }
 
-  /** The faint ring readout next to the score: snowballs in orbit (touches the DOM only on change). */
+  /**
+   * The faint ring readout next to the score, "○ ring N": snowballs in orbit (touches the
+   * DOM only on change). #64: the first time it shows (once per browser), a line beside it
+   * says what it is for RING_HINT_MS.
+   */
   ring(n) {
     if (n === this.ringN) return;
     this.ringN = n;
@@ -231,6 +294,14 @@ export class UI {
     if (!el) return;
     el.querySelector('.ring-n').textContent = n;
     el.classList.toggle('on', n > 0);
+    const now = performance.now();
+    if (n > 0 && !this.ringHintUntil && !seen('rts-ring-hint')) this.ringHintUntil = now + RING_HINT_MS;
+    const hint = now < (this.ringHintUntil || 0);
+    el.classList.toggle('hint', hint);
+    if (hint) {
+      clearTimeout(this.ringHintTimer);
+      this.ringHintTimer = setTimeout(() => this.scoreEl.querySelector('.ring')?.classList.remove('hint'), this.ringHintUntil - now);
+    }
   }
 
   timer(t, visible) {
@@ -376,12 +447,13 @@ export class UI {
   }
 
   /** Where the name card sits (#58): a screen point from Renderer.cardSpot. Touches the DOM on change. */
-  setCardSpot(x, y) {
-    const k = `${x | 0},${y | 0}`;
+  setCardSpot(x, y, scale = 1) {
+    const k = `${x | 0},${y | 0},${scale}`;
     if (k === this.cardKey) return;
     this.cardKey = k;
     this.namecardEl.style.setProperty('--card-x', `${x | 0}px`);
     this.namecardEl.style.setProperty('--card-y', `${y | 0}px`);
+    this.namecardEl.style.setProperty('--card-scale', String(scale));   // #64: smaller to keep off the moon
   }
 
   /** The name card goes now (the card was skipped). */
@@ -412,7 +484,6 @@ export class UI {
   results(r, last, total) {
     const s = r.stats;
     const rows = [
-      ['Hits', s.hits],
       ['Ring', `${s.ring || 0} snowball${s.ring === 1 ? '' : 's'}`],
       ...trickRows(s, r.multiBody),
       ['Own returns taken', s.ownReturns],
@@ -423,6 +494,8 @@ export class UI {
       <div class="card-vs">${vsLine(r.crew)}</div>
       <div class="card-stamp ${r.won ? 'won' : 'lost'}">${r.won ? 'WON' : 'LOST'} ${r.score.player}:${r.score.bot}</div>
       ${r.mittens == null ? '' : `<div class="card-mittens${r.won ? '' : ' lost'}">${mittenRow(r.mittens)}<span>${r.won ? '' : 'Lost a mitten. '}${mittensText(r.mittens)} left</span></div>`}
+      <table class="stats points">${pointRows(s).map(statRow).join('')}</table>
+      <div class="card-their">${theirLine(r.score, s.lost)}</div>
       <table class="stats">${rows.map(statRow).join('')}</table>`,
     resultsButton(r, last), () => this.onNext?.());
   }

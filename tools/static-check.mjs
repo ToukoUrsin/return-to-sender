@@ -59,7 +59,7 @@ for (const [name, build] of [
   globalThis.window = { innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1 };
   globalThis.document.body = { classList: { contains: () => false } };
   const gl = { setPixelRatio() {}, getPixelRatio: () => 1, setSize() {}, render() {}, info: { render: {} }, domElement: {} };
-  const { Renderer } = await import(pathToFileURL(path.join(src, 'render.js')));
+  const { Renderer, KID_DEPTH } = await import(pathToFileURL(path.join(src, 'render.js')));
   const { LEVELS } = await import(pathToFileURL(path.join(src, 'levels.js')));
   const { Game } = await import(pathToFileURL(path.join(src, 'game.js')));
   const r = new Renderer({}, { gl });
@@ -74,6 +74,11 @@ for (const [name, build] of [
       const extras = r.skyExtras.map((o) => `${o.geometry.index.count / 3} tris`).join(', ');
       const want = (L.look?.aurora ? 1 : 0) + (L.look?.track ? 1 : 0);
       if (r.skyExtras.length !== want) { console.log(`${L.name}: ${r.skyExtras.length} sky extras, want ${want}`); bad++; }
+      // #64: every snowman's body's front (as placed, before the merge) behind a kid walking past.
+      const men = r.propSpots.filter((p) => p.kind === 'snowman');
+      if (!men.length) { console.log(`${L.name}: no snowman found among its props (every moon has one)`); bad++; }
+      for (const p of men) if (!(p.front <= -KID_DEPTH + 1e-6)) { console.log(`${L.name}: a snowman's front at z ${p.front.toFixed(2)}, in front of -${KID_DEPTH} (a kid walking past clips into it)`); bad++; }
+      if (men.length) console.log(`  ${L.name.padEnd(18)} snowmen's fronts at z ${men.map((p) => p.front.toFixed(2)).join(', ')} (behind a kid: <= -${KID_DEPTH})`);
       console.log(`  ${L.name.padEnd(18)} bodies=${r.bodyGroups.length} body children=${props} sky=${sky}${extras ? ` extras: ${extras}` : ''}`);
     } catch (e) { console.log(`${L.name}: ${e.stack}`); bad++; }
   }

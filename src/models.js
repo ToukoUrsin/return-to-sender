@@ -8,17 +8,20 @@ import { KID } from './game.js';
  * against both the dark sky and the white snow.
  */
 export function addRim(material, color, strength = 0.6, power = 2.5) {
-  material.onBeforeCompile = (shader) => {
+  // (A function, not an arrow: three calls it on the material it compiles, `this`, which
+  // for mergeInto's clones is the clone, and the hit flash sets that one's rimStrength.)
+  material.onBeforeCompile = function (shader) {
     shader.uniforms.rimColor = { value: new THREE.Color(color) };
-    shader.uniforms.rimStrength = { value: strength };
+    shader.uniforms.rimStrength = { value: this?.userData?.rimNow ?? strength };
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec3 rimColor;\nuniform float rimStrength;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float rimF = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), ${power.toFixed(2)});
         totalEmissiveRadiance += rimColor * rimF * rimStrength;`);
-    material.userData.shader = shader;
+    (this || material).userData.shader = shader;
   };
   material.customProgramCacheKey = () => `rim-${color}-${strength}-${power}`;
+  material.userData.rimBase = strength;     // (the hit flash pulses it: render.js flashLook)
   return material;
 }
 
@@ -226,24 +229,29 @@ export function buildKid(style) {
     ...arms.flatMap((sh) => mergeInto(sh, sh.children.filter((c) => c.isMesh && c !== held))),
     ...hips.flatMap((hip) => mergeInto(hip, hip.children.filter((c) => c.isMesh))),
   ];
-  // The hit flash lights every rim material: the merged ones now, plus skin and the tail.
-  const flashMats = [...new Set([...merged.map((m) => m.material).filter((m) => m.emissive), skin, accent])];
+  // The hit flash (render.js flashLook) tints the clothes, the merged materials now plus the
+  // tail, and lights the outline (the rim) of everything, the head too. #64: the skin is
+  // never tinted, so the face stays a face (it used to wash the kid to a white blob).
+  const flashMats = [...new Set([...merged.map((m) => m.material).filter((m) => m.emissive && m !== skin), accent])];
+  const rimMats = [...flashMats, skin];
 
   root.userData = {
     pose, lean, mirror, model, hips, arms, armF: arms[0], armB: arms[1], tailPivot, head, eyes,
-    held, stars, mats: flashMats, flash: 0, walkPhase: 0, blinkT: 2,
+    held, stars, mats: flashMats, rimMats, skin, flash: 0, walkPhase: 0, blinkT: 2,
   };
   return root;
 }
 
 // ------------------------------------------------------------------ props
 
+/** The snowman's base ball's radius, its widest (render.js stands it back by it, #64). */
+export const SNOWMAN_R = 1.0;
+
 export function buildSnowman() {
   const g = new THREE.Group();
   const snow = addRim(mat(0xf4f8ff, { roughness: 0.95 }), 0x9fd4ff, 0.5);
-  g.add(mesh(new THREE.IcosahedronGeometry(1.0, 2), snow, 0, 0.75, 0));
-  g.add(mesh(new THREE.IcosahedronGeometry(0.72, 2), snow, 0, 2.0, 0));
-  g.add(mesh(new THREE.IcosahedronGeometry(0.52, 2), snow, 0, 2.95, 0));
+  // (The three snowballs are its body: userData.body, what render.js keeps behind the kids.)
+  for (const [r, y] of [[SNOWMAN_R, 0.75], [0.72, 2.0], [0.52, 2.95]]) g.add(mesh(new THREE.IcosahedronGeometry(r, 2), snow, 0, y, 0)).children.at(-1).userData.body = true;
   const coal = new THREE.MeshBasicMaterial({ color: 0x22232e });
   for (const z of [-0.18, 0.18]) g.add(mesh(new THREE.SphereGeometry(0.07, 6, 4), coal, 0.45, 3.05, z));
   for (const y of [1.7, 2.05, 2.4]) g.add(mesh(new THREE.SphereGeometry(0.08, 6, 4), coal, 0.7, y, 0.15));

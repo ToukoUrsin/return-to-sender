@@ -16,7 +16,7 @@ A snowball fight on an ice moon so small that every throw goes into orbit: miss,
 
 ## The physics
 
-Each moon is a point mass with a solid surface. Snowballs feel the gravity of every moon and are stepped with velocity Verlet at a fixed 240 Hz, so an orbit stays closed lap after lap: in `tools/orbit-check.mjs` a circular orbit round Pebble keeps a 4.000 s lap over 50 laps with a relative energy drift of 2.1e-14. Every throw is also classified analytically (lands, orbits, escapes) for the aiming dots, and that agrees with the simulation in 300 of 300 test throws. Spinner turns under you (throw with the spin and it orbits, against it and it lands), Double Moon passes balls between two moons in figure-eights, and Newton's Mountain blocks low orbits except from the summit. Balls that get round once without hitting anyone rise into a halo above the moon.
+Each moon is a point mass with a solid surface. Snowballs feel the gravity of every moon and are stepped with velocity Verlet at a fixed 240 Hz, so an orbit stays closed lap after lap: in `tools/orbit-check.mjs` a circular orbit round Pebble keeps a 4.000 s lap over 50 laps with a relative energy drift of 2.14e-14. Every throw is also classified analytically (lands, orbits, escapes) for the aiming dots, and that agrees with the simulation in 300 of 300 test throws. Spinner turns under you (throw with the spin and it orbits, against it and it lands), Double Moon passes balls between two moons in figure-eights, and Newton's Mountain blocks low orbits except from the summit. Balls that get round once without hitting anyone rise into a halo above the moon.
 
 ## How it was built
 
@@ -24,22 +24,23 @@ Built by AI agents (Claude) run by Touko Ursin, recorded with pylon: the agent s
 
 | Check | What it proves |
 |---|---|
-| `static-check` | imports resolve, three.js names exist, the models build |
+| `static-check` | imports resolve, three.js names exist, the models build; every snowman stands behind a kid walking past |
 | `orbit-check` | lap times, energy conservation, orbit bands, classifier agrees with the simulation |
 | `levels-check` | spawns, each moon's demo throw (spin, figure-eight, summit) really does what it shows; it is gone by GO, and the card can be skipped |
-| `intro-check` | the scripted opening plays through to round 1; with no orbit after 8 s, Mabel shows the throw (and takes it back of the head), then it's your turn, and one more miss moves on |
-| `run-check` | the five-moon run, mittens, cards, saved best |
-| `trick-check` | trick shots are named and counted; a real Around the World |
-| `bot-check` | every duel finishes; a novice can win; a strong player gets a fight; the three bots play differently; a player who stands still loses ≥ 95% (first hit ≤ 10 s, bots' own returns in ≤ 1 duel in 10); one who repeats the same throw wins ≤ 20% on Pebble; bots keep apart, and Double Moon's own moon is yours |
+| `intro-check` | the scripted opening plays through to round 1; with no orbit after 8 s, Mabel shows the throw (and takes it back of the head), then it's your turn, and one more miss moves on; you can throw on every frame of it, and a throw ends her demo |
+| `run-check` | the five-moon run, mittens, cards, saved best; each results card's points add up to its score |
+| `trick-check` | trick shots are named and counted; each round is put down to a hit, the loser's own snowball or the halo; a real Around the World |
+| `bot-check` | every duel finishes; a novice can win; a strong player gets a fight; the three bots play differently; a player who stands still loses ≥ 95% (first hit ≤ 10 s, bots' own returns in ≤ 1 duel in 10); one who repeats the same throw wins ≤ 20% on Pebble; bots keep apart (and stay ≥ 5 units off a player who doesn't walk), and Double Moon's own moon is yours; the bots' own snowballs decide at most 1 round in 20 of a novice's duels |
 | `aim-check` | keyboard aiming reaches every throw; with the ring, a simulated novice hits in at least 11 of 12 duels per moon |
-| `drag-check` | the drag-to-throw curve gives a usable orbit window on phone and desktop; a burst of releases throws at most two balls |
+| `drag-check` | the drag-to-throw curve gives a usable orbit window on a phone, and every 80–140 px mouse flick orbits on a 1280x720 desktop; a burst of releases throws at most two balls |
 | `ring-check` | the halo builds (median ≥ 3 at round 2, ≥ 5 at round 3), never passes 12 balls; jumping into it gets riskier as it grows, standing never; no hits during a round banner or from a leftover ball in the first 1.5 s |
-| `crew-check`, `music-check`, `motion-check`, `ui-check` | bot looks and lines, music per moon, reduced motion, title gone on the start frame, banners; the opening's nudge, the reload on the meter, the score on the hit's frame; a press or F skips the name card into an aim; pause |
-| `camera-check` | the camera is never NaN and keeps every kid in view, both orientations; the hint line, the corner round banner and the name card never cover a kid or your aim; name tags stay pinned to fast kids; your chevron never sits on the score |
+| `crew-check`, `music-check`, `motion-check`, `ui-check` | bot looks and lines, music per moon, reduced motion, a hit flash that keeps the face, title gone on the start frame, banners; the opening's nudge, the reload on the meter, the score on the hit's frame; a press or F skips the name card into an aim; pause |
+| `camera-check` | the camera is never NaN and keeps every kid in view, both orientations; the first frame is the settled title shot; the hint line, the corner round banner, the name card, stamps and speech bubbles never cover a kid or your aim, and the card keeps off the middle of your moon; name tags stay pinned to fast kids; your chevron never sits on the score |
 | `perf-check` | frame budget on every moon: CPU avg ≤ 2.5 ms, p95 ≤ 5 ms, ≤ 100 draw calls |
 | `film-check` | the trailer shots (`?film=S1`…`S13`) hit their marks and lengths |
+| `docs-check` | every number in this README and SUBMISSION.md is in [CHECKS.md](CHECKS.md), the output of `sh tools/check-all.sh --write` on this code |
 
-Last run on this branch: all pass. In `aim-check`, a simulated novice aiming with the ring hits 3.1–4.7 times per 10 throws, against 1.1–1.6 without it. In `bot-check` (2 duels per moon per bot) a strong bot player won 34 of 100 duels, a simulated novice lost 0:2 in 93 of 300, a player standing still lost all 100 (first hit at a median 8.9 s, bots' own returns in 8 duels), and one repeating the same drag won 13% on Pebble. In `ring-check` a halo of 8 brings down 44–49% of jumps on the single moons, and rounds with a halo of 8+ end in a median 21 s.
+Last run on this branch: all pass ([CHECKS.md](CHECKS.md) has the whole output). In `aim-check`, a simulated novice aiming with the ring hits 3.3–4.6 times per 10 throws, against 0.9–1.7 without it. In `bot-check` (2 duels per moon per bot) a strong bot player won 30 of 100 duels, a simulated novice lost 0:2 in 97 of 300 (the bots' own snowballs won it a round in 15 of the 300), a player standing still lost all 100 (first hit at a median 8.8 s, bots' own returns in 5 duels), and one repeating the same drag won 10% on Pebble. In `ring-check` a halo of 8 brings down 44–49% of jumps on the single moons, and rounds with a halo of 8+ end in a median 21 s.
 
 To run it locally: `python3 -m http.server 8000` in this folder and open http://localhost:8000 (no build step). Design and numbers: [DESIGN.md](DESIGN.md).
 
@@ -50,7 +51,7 @@ To run it locally: `python3 -m http.server 8000` in this folder and open http://
 - On phones (touch screens) there is no duck button.
 - The halo holds at most 12 balls; the oldest puffs away.
 - The checks run in node, not in a real browser; visuals were checked by projecting the scene, not by screenshots.
-- A beginner still loses some duels outright (the simulated novice above loses 0:2 in 92 of 300).
+- A beginner still loses some duels outright (the simulated novice above loses 0:2 in 97 of 300).
 
 ## Film mode (the trailer)
 

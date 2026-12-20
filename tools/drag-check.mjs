@@ -1,8 +1,11 @@
 // Drag throwing under node:  node tools/drag-check.mjs
-// 1. The power curve: monotonic, invertible, full power at REACH x the short side.
+// 1. The power curve: monotonic, invertible, full power at REACH x the short side, never
+//    more than MAX_DRAG px (#64).
 // 2. Orbit window: on a 390x844 phone and a 1280x720 desktop, on every moon, the range of
-//    drag lengths (px) whose flat throw goes all the way round is >= 60 px (phone) and
-//    >= 120 px (desktop). Printed next to the old linear power (len / 0.3 min(w, h)).
+//    drag lengths (px) whose flat throw goes all the way round is >= 60 px (phone, as
+//    before #64) and covers every ordinary mouse flick of 80-140 px (desktop, #64: a
+//    tester's 60-95 px flicks never orbited when full power was 324 px there). Printed
+//    next to the old linear power (len / 0.3 min(w, h)).
 // 3. No silent releases: release sequences (during the cooldown, during the round banner,
 //    while ducking, with a snowball in flight in the opening, and random ones at 9 fps)
 //    go through the same ReleaseQueue main.js uses; each ends in a throw or a reason.
@@ -12,7 +15,7 @@ import { Game, MAX_IN_AIR } from '../src/game.js';
 import { LEVELS } from '../src/levels.js';
 import { DEAD_ZONE } from '../src/input.js';
 import {
-  REACH, BAND_U, BUFFER, dragFrac, fullDrag, curveFor, curveSpeed, curveFrac, throwFor, orbitBandFor, whyNot, ReleaseQueue,
+  REACH, MAX_DRAG, BAND_U, BUFFER, dragFrac, fullDrag, curveFor, curveSpeed, curveFrac, throwFor, orbitBandFor, whyNot, ReleaseQueue,
 } from '../src/throwcurve.js';
 
 let bad = 0;
@@ -33,13 +36,17 @@ const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) bad++
   ok(Math.abs(curveSpeed(BAND_U[0], c) - L.vCirc) < 1e-9 && Math.abs(curveSpeed(BAND_U[1], c) - 1.3 * L.vCirc) < 1e-9,
     `the band sits at ${BAND_U[0]}..${BAND_U[1]} of the drag`);
   ok(curveSpeed(0, c) === L.vMin && curveSpeed(1, c) === L.vMax, 'the full range is still vMin..vMax');
-  ok(dragFrac(REACH * 390, 390, 844) === 1 && dragFrac(REACH * 720 * 2, 1280, 720) === 1, `full power at ${REACH} x the short side`);
+  ok(dragFrac(REACH * 390, 390, 844) === 1 && fullDrag(390, 844) === REACH * 390 && fullDrag(1280, 720) === MAX_DRAG && dragFrac(MAX_DRAG, 1280, 720) === 1,
+    `full power at ${REACH} x the short side (phone ${fullDrag(390, 844).toFixed(1)} px), at most ${MAX_DRAG} px (desktop; was ${(REACH * 720).toFixed(0)})`);
   const wide = curveFor(L, [L.vMin, L.vMax]);
   ok(wide.every((v, i) => i === 0 || v > wide[i - 1]), 'a band as wide as the whole range still gives a rising curve');
 }
 
 // 2. Orbit windows.
-const SCREENS = [{ name: 'phone 390x844', w: 390, h: 844, need: 60 }, { name: 'desktop 1280x720', w: 1280, h: 720, need: 120 }];
+const SCREENS = [
+  { name: 'phone 390x844', w: 390, h: 844, need: 60 },
+  { name: 'desktop 1280x720', w: 1280, h: 720, need: 60, flick: [80, 140] },
+];
 
 /** Spots to throw from on a moon: the spawn, and the summit where there is one. */
 function spots(i, L) {
@@ -66,14 +73,18 @@ for (const S of SCREENS) {
           console.log(`  -   ${S.name} ${L.name} (${spot.label}, side ${side > 0 ? '+' : '-'}): no flat orbit at any speed`);
           continue;
         }
-        let now = 0, old = 0;
+        let now = 0, old = 0, flick = 0;
         const full = fullDrag(S.w, S.h);
         for (let len = DEAD_ZONE; len <= full; len++) {
-          if (orbits(g, dx, dy, throwFor(g, g.player, dx, dy, dragFrac(len, S.w, S.h)).speed)) now++;
+          if (orbits(g, dx, dy, throwFor(g, g.player, dx, dy, dragFrac(len, S.w, S.h)).speed)) {
+            now++;
+            if (S.flick && len >= S.flick[0] && len <= S.flick[1]) flick++;
+          }
           const u0 = Math.min(1, len / (0.3 * Math.min(S.w, S.h)));
           if (orbits(g, dx, dy, L.vMin + u0 * (L.vMax - L.vMin))) old++;
         }
-        ok(now >= S.need, `${S.name} ${L.name} (${spot.label}, side ${side > 0 ? '+' : '-'}): orbit window ${now} px of ${full.toFixed(0)} (need ${S.need}; linear power gave ${old} px)`);
+        const nf = S.flick ? S.flick[1] - S.flick[0] + 1 : 0;
+        ok(now >= S.need && flick === nf, `${S.name} ${L.name} (${spot.label}, side ${side > 0 ? '+' : '-'}): orbit window ${now} px of ${full.toFixed(0)} (need ${S.need}${S.flick ? `; flicks of ${S.flick[0]}-${S.flick[1]} px orbit: ${flick}/${nf}` : ''}; linear power gave ${old} px)`);
       }
     }
   }

@@ -64,6 +64,10 @@ ok(!!mem.get('rts-best') && !!mem.get('rts-intro-done'), 'best result and intro 
   ok(['hits', 'atw', 'bank', 'ownReturns', 'doubleReturns', 'botReturns'].every((k) => t[k] === sum(k)),
     `totals add up every moon's counts, tricks included (${JSON.stringify(t)})`);
   ok(run.results.every((r) => r.multiBody === (r.name === 'Double Moon')), 'results know which duel had two moons (Moon Bank row)');
+  // #64: the card's points (your hits, their own snowballs, the halo) add up to the score.
+  const add = (p) => (p ? p.hits + p.own + p.halo : NaN);
+  const bad = run.results.filter((r) => add(r.stats.points) !== r.score.player || add(r.stats.lost) !== r.score.bot);
+  ok(!bad.length, `every results card's points add up to its score (${run.results.map((r) => `${r.score.player}:${r.score.bot} = ${JSON.stringify(r.stats.points)}`).join('; ')})`);
 }
 run.start();
 const b = play(run, 'play again');

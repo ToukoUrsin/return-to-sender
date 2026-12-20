@@ -95,10 +95,22 @@ export const NOVICE_TARGETS = {
 export const IDLE = { lose: 0.95, firstHit: 10, ownDuels: 0.1 };
 export const SPAM_WIN = { pebble: 0.2 };
 /**
+ * #64: rounds a novice (or an idle player) wins because a bot's own side's snowball knocked
+ * the last bot out (Game.stats.points.own: a halo drop, a carried ball or a knock by another
+ * ball within KNOCK_CREDIT s is not one), at most this many per duel over every moon.
+ */
+export const OWN_ROUNDS = 1 / 20;
+/**
  * #58: a bot (not knocked out) never comes nearer the player than this (surface units): two
  * kids' bodies are 1.4 wide, so nobody stands on anybody's spot (bots stop 2.5 short).
  */
 const APART = 1.5;
+/**
+ * #64: ...and where the player doesn't walk (idle, novice, spam), no bot walks up to it
+ * either: never nearer than this (bots.js KEEP_FAR is 6; a tester saw Mabel at point blank
+ * on Newton's Mountain). With the strong player's bot, which walks, APART holds.
+ */
+const APART_STILL = 5;
 
 // Personalities are measured where the player plays (bots and novice modes): against an idle
 // player or a spammer the bots play it straight (#58), out of style on purpose.
@@ -185,6 +197,8 @@ function duel(level, mode) {
     }
     g.events.length = 0;
   }
+  // #64: rounds the player won because a bot's own side's snowball knocked the last bot out.
+  s.ownRounds = g.stats.points?.own ?? 0;
   return { won: g.score.player > g.score.bot, rounds: g.round, done: g.state === 'done', stats: g.stats, score: { ...g.score }, ...s };
 }
 
@@ -199,7 +213,7 @@ let bad = 0;
 const must = (cond, msg) => { if (!cond) { console.log(`FAIL ${msg}`); bad++; } };
 const pct = (x) => `${Math.round(x * 100)}%`;
 const secs = (rs) => (rs.length ? `${median(rs.map((r) => r.t)).toFixed(0)}s` : '-');   // median duel length
-const all = { throws: 0, hits: 0, lost02: 0, duels: 0 };
+const all = { throws: 0, hits: 0, lost02: 0, duels: 0, ownRounds: 0 };
 const strong = { won: 0, duels: 0, t: [] };
 const idle = { hitAt: [], own: 0, duels: 0 };
 let early3 = 0;
@@ -225,8 +239,8 @@ for (let li = 0; li < LEVELS.length; li++) {
     if (mode === 'bots') { strong.won += won; strong.duels += n; strong.t.push(+avg((r) => r.t)); }
     // #58: no bot ever stands on your spot; on Double Moon your moon is your own.
     if (!AT) {
-      const near = Math.min(...rs.map((r) => r.minSep));
-      must(near >= APART, `${L.name} ${mode}: a bot came within ${near.toFixed(2)} units of the player on its moon (need >= ${APART})`);
+      const near = Math.min(...rs.map((r) => r.minSep)), need = mode === 'bots' ? APART : APART_STILL;
+      must(near >= need, `${L.name} ${mode}: a bot came within ${near.toFixed(2)} units of the player on its moon (need >= ${need})`);
       if (L.id === 'double') must(!rs.some((r) => r.sharedMoon), `Double Moon: a bot shares the player's moon`);
     }
     if (mode === 'idle') {
@@ -241,7 +255,9 @@ for (let li = 0; li < LEVELS.length; li++) {
     }
     if (mode === 'spam') {
       const ph = rs.reduce((a, r) => a + r.hits, 0), pt = rs.reduce((a, r) => a + r.throws, 0);
-      console.log(`${head} one drag repeated: won ${won}/${n} (${pct(won / n)}), hits ${ph}/${pt} throws, bots by their own ${rs.reduce((a, r) => a + r.botOwn, 0)}, duel ${avg((r) => r.t)}s` +
+      const pts = (key) => rs.reduce((a, r) => a + (r.stats.points?.[key] || 0), 0);
+      console.log(`${head} one drag repeated: won ${won}/${n} (${pct(won / n)}), hits ${ph}/${pt} throws, bots by their own ${rs.reduce((a, r) => a + r.botOwn, 0)}, ` +
+        `rounds won by hits ${pts('hits')}, their own ${pts('own')}, the halo ${pts('halo')}, duel ${avg((r) => r.t)}s` +
         (unfinished ? `  UNFINISHED ${unfinished}` : ''));
       if (!AT && SPAM_WIN[L.id] !== undefined) must(won / n <= SPAM_WIN[L.id], `a spammer on ${L.name} wins ${pct(won / n)} (most ${pct(SPAM_WIN[L.id])})`);
       continue;
@@ -257,6 +273,7 @@ for (let li = 0; li < LEVELS.length; li++) {
     const throws = rs.reduce((a, r) => a + r.throws, 0), hits = rs.reduce((a, r) => a + r.hits, 0);
     const lost02 = rs.filter((r) => r.score.player === 0 && r.score.bot >= 2).length;
     all.throws += throws; all.hits += hits; all.lost02 += lost02; all.duels += n;
+    all.ownRounds += rs.reduce((a, r) => a + r.ownRounds, 0);
     const oneRound = rs.filter((r) => r.roundsWon >= 1).length / n, duelWin = won / n;
     // Round 1's first hit on the novice by a bot: "median >= FH s" means a bot hit it before FH
     // in at most half the duels. Round 1s that ended another way before FH (the novice's own
@@ -269,7 +286,7 @@ for (let li = 0; li < LEVELS.length; li++) {
     const sum = (f) => rs.reduce((a, r) => a + f(r), 0);
     console.log(`${head} won a round in ${pct(oneRound)}, won the duel ${won}/${n} (${pct(duelWin)}), lost 0:2 in ${lost02}/${n}, ` +
       `hits ${hits}/${throws} throws (${(hits / Math.max(1, throws) * 10).toFixed(1)} per 10), ` +
-      `knocked out by bots ${sum((r) => r.byBot)}, by own returns ${sum((r) => r.byOwn)}, bots by their own ${sum((r) => r.botOwn)}, ` +
+      `knocked out by bots ${sum((r) => r.byBot)}, by own returns ${sum((r) => r.byOwn)}, bots by their own ${sum((r) => r.botOwn)} (rounds decided ${sum((r) => r.ownRounds)}), ` +
       `duel median ${md.toFixed(0)}s (lost ${secs(rs.filter((r) => !r.won))}, won ${secs(rs.filter((r) => r.won))}), round 1: a bot hit the novice before ${FH}s in ${early}/${known} ` +
       `(${n - known} ended otherwise sooner; bot first hits median ${median(fhKnown).toFixed(1)}s)` + (unfinished ? `  UNFINISHED ${unfinished}` : ''));
     if (AT) continue;
@@ -298,7 +315,12 @@ if (idle.duels) {
   }
 }
 if (!AT) must(early3 === 0, `bots never throw at anyone in a round's first 3 s: ${early3} did`);
-if (all.duels) console.log(`novice overall: ${all.hits}/${all.throws} hits (${(all.hits / Math.max(1, all.throws) * 10).toFixed(1)} per 10 throws), lost 0:2 in ${all.lost02}/${all.duels}`);
+if (all.duels) {
+  console.log(`novice overall: ${all.hits}/${all.throws} hits (${(all.hits / Math.max(1, all.throws) * 10).toFixed(1)} per 10 throws), lost 0:2 in ${all.lost02}/${all.duels}, ` +
+    `rounds won by the bots' own snowballs ${all.ownRounds}/${all.duels} duels`);
+  // #64: unearned wins stay rare: the last bot standing dodges its own side's balls.
+  if (!AT && !ONLY) must(all.ownRounds <= OWN_ROUNDS * all.duels, `novice: ${all.ownRounds} rounds won by the bots' own snowballs in ${all.duels} duels (most 1 in ${1 / OWN_ROUNDS})`);
+}
 
 const row = {};
 for (const [p, c] of Object.entries(crew)) {

@@ -179,7 +179,9 @@ export const LEVELS = [
       { role: 'bot', body: 0, a: UP + Math.PI },
     ],
     bots: 2, props: 'mountain',
-    diff: -0.1, lobs: 3,
+    // #64: -0.1 -> -0.25: the novice's free rounds (the bots' own returns) are gone; it wins
+    // its rounds by hitting now, so the bots aim a little looser here.
+    diff: -0.25, lobs: 3,
     // Early morning: a warm-lit peak against a dawn gradient, Newton's cannon on top.
     look: {
       snow: [0xfff4e8], rim: 0xffc08a, glow: 0xd9824f,

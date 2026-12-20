@@ -15,6 +15,7 @@
 //    bot as a hollow dot at once).
 // 5. #58: a press or F on the name card skips it and the aim goes on through the banner;
 //    pause on P / Esc, with a button on phones.
+// 6. #64: the ring counter says "ring N", and explains itself the first time it shows.
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -235,6 +236,33 @@ function transitionEnds(t = '') {
     'P, or Esc when not key-aiming, pauses; a paused frame updates nothing');
   const pb = Object.assign({}, ...rules('body.touch #pause'));
   ok(/<button id="pause"/.test(read('index.html')) && pb.display === 'grid' && /id="pause-ui"/.test(read('index.html')), 'phones get a pause button beside mute, and a paused overlay');
+}
+
+// 6. #64: the ring counter is labelled ("○ ring N"), and the first time it shows in this
+//    browser a line beside it says what it is, for RING_HINT_MS; never again after that.
+{
+  const { UI, RING_HINT_MS } = await import(pathToFileURL(path.join(root, 'src/ui.js')));
+  const mem = new Map();
+  globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const ui = new UI();
+  ui.score({ player: 0, bot: 0 });
+  const labelled = /<span class="ring-l">ring<\/span><span class="ring-n">/.test(ui.scoreEl.innerHTML);
+  const ring = ui.scoreEl.querySelector('.ring');
+  ui.ring(0);
+  const quiet = !ring.classList.contains('hint');
+  ui.ring(2);
+  const first = ring.classList.contains('hint') && ring.classList.contains('on');
+  clearTimeout(ui.ringHintTimer);
+  const ui2 = new UI();
+  ui2.score({ player: 0, bot: 0 });
+  const ring2 = ui2.scoreEl.querySelector('.ring');
+  ring2.classList.remove('hint');
+  ui2.ring(1);
+  const again = ring2.classList.contains('hint');
+  const css2 = Object.assign({}, ...rules('#score .ring.hint::after'));
+  ok(labelled && quiet && first && !again && /orbit/.test(css2.content || ''),
+    `the ring reads "ring N" (${labelled}); its first showing explains it for ${RING_HINT_MS / 1000} s (${first}, ${css2.content}), not before (${quiet}) nor in a later session (${!again})`);
+  delete globalThis.localStorage;
 }
 
 console.log(fails ? `FAIL: ${fails}` : 'ui checks ok');

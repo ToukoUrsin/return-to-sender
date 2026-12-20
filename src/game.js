@@ -27,6 +27,8 @@ export const KID = {
   playerCd: 0.8,
 };
 export const MAX_IN_AIR = 2;
+// #64: a knockout within this many s of a bump is the knocking ball's doing (the point's cause).
+export const KNOCK_CREDIT = 1.0;
 // Two of the player's throws are "the same throw" (#58: one tester won by repeating a drag)
 // within this many degrees, this share of speed, and this far round the moon (rad).
 export const REPEAT = { deg: 6, speed: 0.06, at: 0.15 };
@@ -141,6 +143,11 @@ export class Game {
     this.round = 0;
     this.score = { player: 0, bot: 0 };
     this.stats = { hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0, throws: 0, ring: 0, haloDrops: 0 };
+    // What decided each round (#64), so the results card's points add up to the score:
+    // points = your rounds, lost = theirs; each by the knockout that ended the round:
+    // hits (the other side's ball), own (the loser's side's own ball), halo (a halo drop).
+    this.stats.points = { hits: 0, own: 0, halo: 0 };
+    this.stats.lost = { hits: 0, own: 0, halo: 0 };
     this.haloTier = 0;
     this.playTier = null;       // this round's lane for balls that rise mid-round (liftSurvivor)
     this.graceT = 0;
@@ -622,13 +629,14 @@ export class Game {
   }
 
   /** won: true if the player won the round, false if lost, null for a time-out. */
-  endRound(won, reason) {
+  endRound(won, reason, cause = null) {
     if (this.state !== 'play') return;
     if (won === true) this.score.player++;
     else if (won === false) this.score.bot++;
+    if (won !== null && cause) this.stats[won ? 'points' : 'lost'][cause]++;
     this.setState('roundEnd', reason === 'time' ? 2.2 : 2.8);
     if (reason !== 'time') { this.timeScale = 0.25; this.targetScale = 1; }
-    this.emit('roundEnd', { won, reason, score: { ...this.score } });
+    this.emit('roundEnd', { won, reason, cause, score: { ...this.score } });
   }
 
   afterRound() {
@@ -637,7 +645,7 @@ export class Game {
       this.setState('done');
       this.liftRing();
       this.stats.ring = this.ringCount();
-      this.emit('duelEnd', { won: s.player > s.bot, score: { ...s }, stats: { ...this.stats } });
+      this.emit('duelEnd', { won: s.player > s.bot, score: { ...s }, stats: { ...this.stats, points: { ...this.stats.points }, lost: { ...this.stats.lost } } });
     } else {
       this.startRound();
     }
@@ -714,6 +722,7 @@ export class Game {
 
   onIntroThrow(ball) {
     const I = this.intro;
+    if (I.demo) this.endIntroDemo(true);     // #64: your throw ends the bot's demo
     I.ball = ball;
     I.path = [ball.x, ball.y];
     I.idleT = 0;
@@ -746,24 +755,23 @@ export class Game {
   }
 
   /**
-   * The bot shows the throw (#58): you duck and wait; it winds up and throws a flat orbit
-   * from its head at the circular speed, which comes round over you and bonks it (RETURN TO
-   * SENDER, its own). Emits 'introDemo' { on }.
+   * The bot shows the throw (#58): it winds up and throws a flat orbit from its head at the
+   * circular speed, which comes round and bonks it (RETURN TO SENDER, its own). Emits
+   * 'introDemo' { on }. #64: you are free all the while (the demo ball passes through you),
+   * and a throw of yours ends the demo at once (onIntroThrow); the hint says so.
    */
   startIntroDemo() {
-    const I = this.intro, m = this.bot, p = this.player;
+    const I = this.intro, m = this.bot;
     if (I.nudging) { I.nudging = false; this.emit('nudge', { on: false }); }
     I.demo = { t: 0, ball: null, hitT: null };
-    p.locked = true; p.vTheta = 0; p.duck = true;
     m.ghost = false; m.duck = false;
-    this.emit('hint', { text: `Watch ${m.name}` });
+    this.emit('hint', { text: `Watch ${m.name}, or throw to skip`, skip: true });
     this.emit('introDemo', { on: true });
   }
 
   updateIntroDemo(dt) {
-    const I = this.intro, D = I.demo, m = this.bot, p = this.player;
+    const I = this.intro, D = I.demo, m = this.bot;
     D.t += dt;
-    p.duck = true;
     if (!D.ball && D.hitT === null) {
       m.windup = Math.min(1, D.t / DEMO_WINDUP);
       if (D.t >= DEMO_WINDUP) D.ball = this.demoThrow(m);
@@ -795,18 +803,17 @@ export class Game {
     return ball;
   }
 
-  /** The bot gets up where it stood; your turn. */
-  endIntroDemo() {
-    const I = this.intro, m = this.bot, p = this.player;
+  /** The bot gets up where it stood; your turn. skipped: your throw ended it (#64). */
+  endIntroDemo(skipped = false) {
+    const I = this.intro, m = this.bot;
     if (I.demo?.ball && this.balls.includes(I.demo.ball)) this.removeBall(I.demo.ball, 'demo');
     I.demo = null; I.demoDone = true; I.idleT = 0;
     this.targetScale = 1;
     m.ko = false; m.koT = 0; m.alt = 0; m.vAlt = 0; m.vTheta = 0; m.windup = 0; m.duck = false;
     m.theta = (typeof m.spawn.a === 'function' ? m.spawn.a(this.up) : m.spawn.a) - this.bodyOf(m).rot; m.facing = 1;
     m.ghost = true; m.locked = true;
-    p.locked = false; p.duck = false;
-    this.emit('introDemo', { on: false });
-    this.emit('hint', { text: 'Your turn', showBand: true });
+    this.emit('introDemo', { on: false, skipped });
+    if (!skipped) this.emit('hint', { text: 'Your turn', showBand: true });
   }
 
   updateIntro() {
@@ -999,6 +1006,9 @@ export class Game {
     const push = (a.r + c.r - d) / 2 + 1e-3;
     a.x += nx * push; a.y += ny * push;
     c.x -= nx * push; c.y -= ny * push;
+    // #64: who knocked whom, for the point's cause if it hits someone soon after (onHit).
+    a.knock = { t: this.time, halo: !!(c.halo || c.carried), player: !!c.owner?.isPlayer };
+    c.knock = { t: this.time, halo: !!(a.halo || a.carried), player: !!a.owner?.isPlayer };
     for (const b of [a, c]) {
       gravity(this.bodies, b.x, b.y, b);      // verlet needs the acceleration at the new spot
       const k = this.classify(b.x, b.y, b.vx, b.vy);
@@ -1014,6 +1024,7 @@ export class Game {
     for (const k of this.kids) {
       if (k.ko || k.ghost) continue;
       if (k === b.owner && !b.cleared) continue;
+      if (b.demoThrow && k.isPlayer) continue;   // #64: the opening's demo ball passes through you
       if (this.touchesKid(k, b.x, b.y, b.r)) {
         this.onHit(b, k);
         return true;
@@ -1061,8 +1072,15 @@ export class Game {
       if (kid.isPlayer && trick === 'DOUBLE RETURN') this.stats.doubleReturns++;
       if (!kid.isPlayer && self) this.stats.botReturns++;
     }
-    if (kid.isPlayer) this.endRound(false, trick);
-    else if (this.bots.every((b) => b.ko)) this.endRound(true, trick);
+    // The point's cause (#64): a halo drop, a ball from the knocked-out kid's own side, or a
+    // hit. A ball carried over from an earlier round has been in the halo: its hit is the
+    // halo's. A ball another one knocked into the kid within KNOCK_CREDIT s is put down to the
+    // knocker: a halo or carried ball (the halo), or that ball's side.
+    const kn = ball.knock && this.time - ball.knock.t < KNOCK_CREDIT ? ball.knock : null;
+    const side = kn ? kn.player : ball.owner.isPlayer;
+    const cause = drop || ball.carried || kn?.halo ? 'halo' : side === kid.isPlayer ? 'own' : 'hits';
+    if (kid.isPlayer) this.endRound(false, trick, cause);
+    else if (this.bots.every((b) => b.ko)) this.endRound(true, trick, cause);
   }
 
   /** Advance by real time `realDt` (seconds). */
