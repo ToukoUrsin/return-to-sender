@@ -316,8 +316,9 @@ export const SHOTS = [
     hitAt: 6,            // s: the ball meets the back of the head (10 s into the film: a downbeat)
     v: 1.15,             // x the circular speed at the hand: a fast flat throw, a 7 s lap
     fast: 4,             // the lap's fast-forward
-    slow: 0.35,          // the return's slow motion
+    slow: 0.5,           // the return's slow motion (no slower: S13's 0.3x close-up is the peak, #66)
     lookAt: [2.6, 3.9],  // s: the kid turns round to look for it, and back
+    backDist: 16,        // the return's camera: never closer than this (medium-wide, the whole kid)
     setup(take) {
       const build = () => {
         const g = stage('pebble', { keep: (k) => k.isPlayer });
@@ -356,17 +357,18 @@ export const SHOTS = [
       take.stampAt('RETURN TO SENDER', 'big', take.f + Math.round(0.35 * FPS), 99, true);
     },
     // Close on the kid for the wind-up; wide on the whole lap while the ball goes round
-    // (its trail drawing); then in on the back of the head with the ball coming up over
-    // the curve of the moon behind it; after the bonk, out a little for the pratfall.
+    // (its trail drawing); then medium-wide on the back of the head (the whole kid) with
+    // the ball coming up over the curve of the moon behind it; after the bonk, out a little
+    // for the pratfall. (The close slow-motion picture is S13's, #66.)
     camera(take, t) {
       const g = take.game, p = g.player, feet = g.feetPos(p), head = headOf(g, p), b = take.ball('ball');
       const T = this.throwAt, H = this.hitAt, hit = take.marks.hit;
       const close = { x: head.x + 0.8, y: head.y - 0.6, dist: 14, yaw: 0.3 };
       const wide = { x: 0, y: -5.6, dist: 72, yaw: 0.02 };
-      let back = { x: head.x - 1.3, y: head.y + 0.1, dist: 9, yaw: -0.3 };
+      let back = { x: head.x - 1.3, y: head.y - 0.4, dist: this.backDist, yaw: -0.24 };
       if (b && hit === undefined) {
         const gap = Math.hypot(b.x - head.x, b.y - head.y);
-        back = { x: lerp(head.x, b.x, 0.45), y: lerp(head.y, b.y, 0.45) + 0.3, dist: Math.max(9, gap * 1.25 + 4.5), yaw: -0.3 };
+        back = { x: lerp(head.x, b.x, 0.45), y: lerp(head.y, b.y, 0.45) - 0.4, dist: Math.max(this.backDist, gap * 1.25 + 8), yaw: -0.24 };
       }
       const after = hit === undefined ? 0 : ramp(take.f, hit + 3, hit + 45);
       back = { x: lerp(back.x, feet.x, after), y: lerp(back.y, feet.y + 1.4, after), dist: lerp(back.dist, 17, after), yaw: lerp(back.yaw, -0.14, after) };
@@ -590,11 +592,14 @@ export const SHOTS = [
     marks: { peak: 120 },
   },
   {
-    // The retold moment, made for it: a real seeded duel on Pebble (the game's rules, Mabel's
-    // bot, the player played by a bot, nothing scripted) in which the player's flat throw goes
-    // all the way round the moon and takes Mabel from behind: AROUND THE WORLD. The film only
-    // runs its clock: the throw at 1x, the far side at 4x, then slow motion close on Mabel as
-    // the ball comes over the horizon behind her; the hit on the music hit (52 s in).
+    // The film's peak, bigger than S2's opening joke and a different picture (#66): a real
+    // seeded duel on Pebble (the game's rules, Mabel's bot, the player played by a bot,
+    // nothing scripted) in which the player's flat throw goes all the way round the moon and
+    // takes Mabel from behind: AROUND THE WORLD. The camera rides with the ball round the
+    // moon (S2 watches from behind the thrower's head); the film only runs its clock: the
+    // throw at 1x, the far side at 4x, then 0.3x (the film's only slow motion under S2's
+    // 0.5x) as the ball comes over the horizon behind Mabel; the hit on the music hit (52 s
+    // in), a burst of snow, and wide on the lap drawn round the moon in Mabel's green.
     // The seed is the first of 0..0x95f (with the bots of #64) whose duel has the player's
     // flat throw (1 deg, 1.08x the circular speed) hit Mabel from behind after most of a lap
     // (0.88 to 1.2 laps: 0x83's went 1.51, too long for the shot's clock), in round 1.
@@ -632,33 +637,42 @@ export const SHOTS = [
     scale(t) { return this.scaleWith(t, this.fastEnd); },
     // The game's stamps and sounds for the game's events, as in S11 (main.js): AROUND THE
     // WORLD on the hit (a trick ends the round without GOTCHA).
+    ring: 0x3fbf7f,      // the lap's trail: Mabel's green (crew.js parka), not S2's blue
+    burst: { n: 110, speed: 8 },     // the snow off Mabel on the hit, on top of the game's own puff
+    rideFrom: 1.1,       // s: the camera is riding with the ball from here...
+    rideTo: 2.6,         // ...to the slow motion (hitAt - 1.4), the ball held in the middle of the frame
     onEvent(take, e) {
-      if (e.type === 'throw' && e.kid.isPlayer && !take.tracked.throw) take.track('throw', e.ball);
+      if (e.type === 'throw' && e.kid.isPlayer && !take.tracked.throw) take.trace('throw', e.ball, this.ring);
       shotById('S11').onEvent.call(this, take, e);
     },
-    // Both kids for the throw (they stand near each other, a sixth of the moon apart); then
-    // in on Mabel, close, from behind her, with the ball coming up over the curve of the moon
-    // at her back in slow motion; after the hit, out a little for the knock-down.
+    // A tracking shot, not S2's picture: both kids for the throw, then the camera flies with
+    // the ball, a little behind and above it, the ball in the middle of the frame and the
+    // moon turning under it (roll follows the ball round), sped up through the far side.
+    // In the slow motion it eases over to Mabel as the ball comes over the horizon at her
+    // back; after the hit it settles wide on the whole moon, the lap drawn round it in green.
     camera(take, t) {
       const g = take.game, m = take.mabel, p = g.player, hm = headOf(g, m), hp = headOf(g, p), b = take.ball('throw');
-      const H = this.hitAt, hit = take.marks.hit;
+      const H = this.hitAt, hit = take.marks.hit, ma = Math.atan2(hm.y, hm.x);
       const mid = { x: (hm.x + hp.x) / 2, y: (hm.y + hp.y) / 2 };
-      const both = { x: mid.x, y: mid.y, dist: Math.hypot(hm.x - hp.x, hm.y - hp.y) * 1.6 + 16, yaw: 0, roll: Math.atan2(mid.y, mid.x) };
-      const side = m.facing || 1;
-      let close = { x: hm.x, y: hm.y, dist: 8, yaw: 0.32 * side, roll: Math.atan2(hm.y, hm.x) };
+      const both = { x: mid.x, y: mid.y, dist: Math.hypot(hm.x - hp.x, hm.y - hp.y) * 1.6 + 16, yaw: 0, pitch: -0.04, roll: Math.atan2(mid.y, mid.x) };
       if (b && hit === undefined) {
-        const gap = Math.hypot(b.x - hm.x, b.y - hm.y);
-        close = { ...close, x: lerp(hm.x, b.x, 0.45), y: lerp(hm.y, b.y, 0.45), dist: Math.max(8, gap * 1.25 + 4.5) };
+        const a = Math.atan2(b.y, b.x), r = Math.hypot(b.x, b.y);
+        const dir = b.x * b.vy - b.y * b.vx >= 0 ? 1 : -1;      // yaw puts the camera behind the ball
+        const w = ramp(t, this.rideTo, H - 0.5);                 // over to Mabel in the slow motion
+        take.ride = {
+          x: lerp(b.x, hm.x, 0.4 * w), y: lerp(b.y, hm.y, 0.4 * w),
+          dist: lerp(14 + 1.6 * (r - 10), 11, w), yaw: 0.35 * dir, pitch: lerp(0.28, 0.12, w),
+          roll: angLerp(a, ma, 0.5 * w),
+        };
       }
-      const after = hit === undefined ? 0 : ramp(take.f, hit + 3, hit + 40);
-      const feet = g.feetPos(m);
-      close = { ...close, x: lerp(close.x, feet.x, after), y: lerp(close.y, feet.y, after), dist: lerp(close.dist, 18, after), yaw: lerp(close.yaw, 0.12 * side, after) };
-      const u = ramp(t, H - 2.2, H - 1.4);
-      const n = (k) => lerp(both[k], close[k], u);
-      const c = take.chase('cam', { x: n('x'), y: n('y'), dist: n('dist'), yaw: n('yaw') }, 7);
-      const roll = take.chaseAng('roll', angLerp(both.roll, close.roll, u), 4);
+      const ride = take.ride ?? both;
+      const wide = { x: 0, y: 0, dist: 66, yaw: 0.05, pitch: 0.04, roll: ma };
+      const u1 = ramp(t, this.throwAt + 0.1, this.rideFrom - 0.05);
+      const u2 = hit === undefined ? 0 : ramp(take.f, hit + 8, hit + 45);
+      const n = (k) => lerp(lerp(both[k], ride[k], u1), wide[k], u2);
+      const roll = angLerp(angLerp(both.roll, ride.roll, u1), wide.roll, u2);
       take.shake *= Math.exp(-6 / FPS);
-      return shotView({ x: c.x, y: c.y, dist: c.dist, roll, yaw: c.yaw, pitch: -0.04 }, take.shake, t);
+      return shotView({ x: n('x'), y: n('y'), dist: n('dist'), roll, yaw: n('yaw'), pitch: n('pitch') }, take.shake, t);
     },
     marks: { hit: 120 },
   },
@@ -1110,7 +1124,11 @@ export async function boot(id, opts = {}) {
         case 'splat': renderer.splat(e, game); break;
         case 'knockDown': renderer.puff(e.x, e.y, 6, 1.2); break;
         case 'puff': renderer.puff(e.x, e.y, e.collide ? 22 : 8, e.collide ? 4 : 1.5); break;
-        case 'hit': renderer.puff(e.x, e.y, 34, 5); renderer.flash(e.kid); break;
+        case 'hit':
+          renderer.puff(e.x, e.y, 34, 5);
+          if (shot.burst) renderer.puff(e.x, e.y, shot.burst.n, shot.burst.speed);
+          renderer.flash(e.kid);
+          break;
         case 'roundEnd': if (shot.hud) ui.score(e.score); break;
         case 'round': if (shot.hud) ui.score(game.score); break;
       }

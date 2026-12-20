@@ -10,9 +10,12 @@
 //    (S2's ball meets the back of the head, S11's and S13's throws meet Mabel, S8's halo
 //    rises on the hit, S12's card comes up on its frame, ...).
 // 3. Framing: what each shot is about is inside the picture (16:9) (S2: the kid's head
-//    always, the ball from the throw to the bonk; S13: Mabel, and the ball coming at her
-//    back), the film's first frame is the kid on the moon, and the dawn's sun starts
-//    behind the moon and rises past its rim.
+//    always, the whole kid and the camera medium-wide on the return, the ball from the
+//    throw to the bonk; S13: both kids at the throw, then the tracking shot with the ball
+//    within the middle third of the frame all through the lap, Mabel and the ball as it
+//    comes at her back, and after the hit the whole lap's ring), S13 is not S2's picture
+//    (angle, colour, stamp, the only slow motion under S2's 0.5x), the film's first frame
+//    is the kid on the moon, and the dawn's sun starts behind the moon and rises past its rim.
 // 4. The soundtrack: every cut, S2's bonk, S8's hit and S13's hit on a downbeat at 120
 //    bpm, louder music, the shot's effects at the frames they happen.
 // 5. ?film=S1..S13 through film.js's boot() with a stand-in for WebGL and the DOM:
@@ -29,6 +32,7 @@ import * as THREE from '../vendor/three/three.module.js';
 import { SHOTS, Take, FPS, BPM, SUN_AT, MUSIC_LEVEL, audioPlan, FILM_SECONDS, speedLabel } from '../src/film.js';
 import { KID, MAX_RING, Game } from '../src/game.js';
 import { bottomUI } from '../src/render.js';
+import { CREW } from '../src/crew.js';
 
 let bad = 0;
 const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) bad++; };
@@ -81,11 +85,13 @@ const framing = {
   // The joke in one take: the kid's head always; the ball from the throw to the bonk (the
   // whole lap, sped up); the whole trail while the camera is wide; the whole kid except
   // close on the back of the head round the bonk.
+  // Since #66 the return is medium-wide (the whole kid, the camera at least backDist from
+  // the head), not the close picture S13 saves for the peak.
   S2(take, f) {
-    const g = take.game, b = take.ball('ball'), h = g.headPos(g.player), sh = take.shot, r = { head: inFrame(h.x, h.y) };
+    const g = take.game, b = take.ball('ball'), h = g.headPos(g.player), sh = take.shot, r = { head: inFrame(h.x, h.y), kid: kidIn(g, g.player) };
     const hit = sh.marks.hit, wideFrom = Math.round((sh.throwAt + 1.1) * FPS), wideTo = Math.round((sh.hitAt - 1.7) * FPS);
     if (b && f > take.marks.throw + 2) r.ball = inFrame(b.x, b.y);
-    if (f < Math.round((sh.hitAt - 1.3) * FPS) || f > hit + 30) r.kid = kidIn(g, g.player);
+    if (f >= Math.round((sh.hitAt - 0.8) * FPS) && f <= hit + 30) r.mediumWide = take.view.dist >= sh.backDist - 0.5;
     const tr = take.traces[0];
     if (tr && f >= wideFrom && f <= wideTo) { let all = true; for (let i = 0; i < tr.pts.length; i += 2) all &&= inFrame(tr.pts[i], tr.pts[i + 1], 0, 0.99); r.trail = all; }
     return r;
@@ -124,12 +130,21 @@ const framing = {
     if (f >= 170) { let all = true; for (const b of g.balls) if (b.halo) all &&= inFrame(b.x, b.y, 0, 0.99); r.halo = all; }
     return r;
   },
-  // The retold moment: both kids for the throw; then close on Mabel, the ball in the
-  // picture as it comes over the horizon at her back, until it hits.
+  // The peak (#66): both kids for the throw; the tracking shot, the ball within the middle
+  // third of the frame (|NDC| <= 1/3 both ways) all through the lap; the ball in the
+  // picture and Mabel as it comes over the horizon at her back; after the hit, Mabel and
+  // the ball's whole lap (its trail) in the picture.
   S13(take, f) {
-    const g = take.game, m = take.mabel, b = take.ball('throw'), sh = take.shot, r = { mabel: kidIn(g, m) };
-    if (f < Math.round((sh.hitAt - 2.4) * FPS)) r.player = kidIn(g, g.player);
-    if (b && f >= Math.round((sh.hitAt - 1.2) * FPS)) r.ball = inFrame(b.x, b.y);
+    const g = take.game, m = take.mabel, b = take.ball('throw'), sh = take.shot, r = {}, hit = sh.marks.hit;
+    if (f <= Math.round(sh.throwAt * FPS) + 3) { r.player = kidIn(g, g.player); r.mabel = kidIn(g, m); }
+    if (f >= Math.round(sh.rideFrom * FPS) && f <= Math.round(sh.rideTo * FPS)) {
+      const q = b && ndc(b.x, b.y);
+      r.rideMiddleThird = !!b && Math.abs(q.x) <= 1 / 3 && Math.abs(q.y) <= 1 / 3;
+    }
+    if (f > Math.round(sh.rideTo * FPS) && f < hit) r.ball = !!b && inFrame(b.x, b.y);
+    if (f >= Math.round((sh.hitAt - 0.6) * FPS)) r.mabel = kidIn(g, m);
+    const tr = take.traces[0];
+    if (f >= hit + 50) { let all = !!tr; for (let i = 0; tr && i < tr.pts.length; i += 2) all &&= inFrame(tr.pts[i], tr.pts[i + 1], 0, 0.99); r.ring = all; }
     return r;
   },
   // The results card over the moon and its whole halo.
@@ -297,6 +312,26 @@ for (const s of SHOTS) {
     const duelT = t.duelFrom / FPS + t.speeds.slice(0, h.f + 1).reduce((a, x) => a + x / FPS, 0);
     ok(at1 && duelT > (at1 - 1) / FPS - 1e-6 && duelT < (at1 + sh.slow) / FPS + 1e-6,
       `S13: the clock only changes how fast it plays: at 1x the same duel has the same hit, ${(at1 / FPS).toFixed(2)} s in (the take's at ${duelT.toFixed(3)} s of it)`);
+    // The tracking shot (#66): the camera rides with the ball, the moon turning under it
+    // (the camera's roll follows the ball round), from behind and above it.
+    const rt = new Take('S13'), from = Math.round(sh.rideFrom * FPS), to = Math.round(sh.rideTo * FPS);
+    let turned = 0, prev = null, behind = 0, n2 = 0;
+    while (rt.step()) {
+      const f = rt.f - 1, b = rt.ball('throw'), v = rt.view;
+      if (f < from || f > to || !b) continue;
+      if (prev !== null) turned += Math.atan2(Math.sin(v.roll - prev), Math.cos(v.roll - prev));
+      prev = v.roll;
+      n2++;
+      if ((b.x - v.pos[0]) * b.vx + (b.y - v.pos[1]) * b.vy > 0) behind++;
+    }
+    ok(n2 === to - from + 1 && Math.abs(turned) > 3 && behind === n2,
+      `S13: the camera rides with the ball for ${n2} frames (${sh.rideFrom}-${sh.rideTo} s), from behind it, the moon turning ${Math.abs(turned).toFixed(2)} rad under it`);
+    // Not S2's picture: another angle (above), another colour, another stamp, the only slow motion under S2's.
+    const s2 = takes.S2, s2min = Math.min(...s2.speeds), s13min = Math.min(...t.speeds);
+    ok(s2min >= 0.5 - 1e-9 && s13min < s2min && t.traces[0]?.color === CREW.mabel.style.parka && s2.traces[0]?.color !== t.traces[0]?.color &&
+      t.stamps[0]?.text !== s2.stamp?.text && sh.burst?.n > 34,
+      `S13 is not S2's picture: slowest ${s13min.toFixed(2)}x (S2 no slower than ${s2min.toFixed(2)}x), the lap in Mabel's green ` +
+      `(#${t.traces[0]?.color.toString(16)}, S2's #${s2.traces[0]?.color.toString(16)}), ${t.stamps[0]?.text} (S2 ${s2.stamp?.text}), a burst of ${sh.burst?.n} on the hit`);
   }
   const s9 = takes.S9;
   ok(s9.marks.pip !== undefined && s9.marks.summit !== undefined && s9.marks.summit > s9.marks.pip,
