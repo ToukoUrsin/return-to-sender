@@ -40,7 +40,7 @@ Built by AI agents (Claude) run by Touko Ursin, recorded with pylon: the agent s
 | `film-check` | the trailer shots (`?film=S1`…`S13`) hit their marks and lengths |
 | `docs-check` | every number in this README and SUBMISSION.md is in [CHECKS.md](CHECKS.md), the output of `sh tools/check-all.sh --write` on this code, and each measured claim below says what its own line there says; `--write` runs it on the CHECKS.md it has just written, and fails the run if it fails |
 
-Last run on this branch: every check passes ([CHECKS.md](CHECKS.md) has the whole output). In `aim-check`, a simulated novice aiming with the ring hits 3.5–5.1 times per 10 throws, against 1.0–1.8 without it. In `bot-check` (2 duels per moon per bot) a strong bot player won 40 of 100 duels, a simulated novice lost 0:2 in 84 of 300 and won 28%–53% of duels per moon (Spinner 45%, was 63%), a player standing still lost all 100 (first hit at a median 8.7 s, bots' own returns in 8 duels), and one repeating the same drag won 13% on Pebble. The bots' own snowballs won the novice a round in 5, 8 and 5 of 300 duels on seeds 1, 2 and 3, a mean of 6.0 against a limit of 15 (main counted 27, 22 and 23). In `ring-check` a halo of 8 brings down 44–49% of jumps on the single moons, rounds with a halo of 8+ end in a median 17 s, and 45% of a novice's duels that reach round 3 have a halo drop.
+Last run on this branch: every check passes ([CHECKS.md](CHECKS.md) has the whole output). In `intro-check` the first GO comes 13.0–19.0 s after the start over 10 scripted first runs. In `aim-check`, a simulated novice aiming with the ring hits 3.1–4.8 times per 10 throws, against 1.2–1.6 without it. In `bot-check` (2 duels per moon per bot) a strong bot player won 33 of 100 duels, a simulated novice lost 0:2 in 94 of 300 and won 28%–48% of duels per moon, a player standing still lost all 100 (first hit at a median 8.4 s, bots' own returns in 3 duels), and one repeating the same drag won 7% on Pebble. The bots' own snowballs won the novice a round in 5, 4 and 7 of 300 duels on seeds 1, 2 and 3, a mean of 5.3 against a limit of 15 (main counted 27, 22 and 23). In `ring-check` a halo of 8 brings down 44–49% of jumps on the single moons, rounds with a halo of 8+ end in a median 17 s, and 40% of a novice's duels that reach round 3 have a halo drop.
 
 To run it locally: `python3 -m http.server 8000` in this folder and open http://localhost:8000 (no build step). Design and numbers: [DESIGN.md](DESIGN.md).
 
@@ -50,7 +50,7 @@ To run it locally: `python3 -m http.server 8000` in this folder and open http://
 - The game is 2D physics in a plane, drawn in 3D.
 - The halo holds at most 12 balls; the oldest puffs away.
 - The checks run in node, not in a real browser; visuals were checked by projecting the scene, not by screenshots.
-- A beginner still loses some duels outright (the simulated novice above loses 0:2 in 97 of 300).
+- A beginner still loses some duels outright (the simulated novice above loses 0:2 in 94 of 300).
 
 ## Film mode (the trailer)
 
