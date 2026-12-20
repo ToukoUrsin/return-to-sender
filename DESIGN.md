@@ -870,8 +870,8 @@ WebGL and plays bot duels on every moon at 1280×720 and 390×844):
 | | Budget | Measured |
 |---|---|---|
 | JS per frame (a desktop CPU; phones ~4–6× slower) | avg ≤ 2.5 ms, p95 ≤ 5 ms | avg 0.1–0.6 ms (the storm the most), p95 ≤ 1.6 ms |
-| Draw calls | ≤ 100 | averages 43–70, at most 81 (was 137–227) |
-| Allocation per frame | ≤ 128 KB (a 16 MB young generation fills every ~2 s, each scavenge < 1 ms) | ~30–75 KB in duels, ~115–125 KB in the storm's 40-ball halo |
+| Draw calls | ≤ 100 | averages 48–70, at most 81 (was 137–227; Pebble 51 since its dawn look, #97) |
+| Allocation per frame | ≤ 128 KB (a 16 MB young generation fills every ~2 s, each scavenge < 1 ms) | ~30–75 KB in duels, ~115–127 KB in the storm's 40-ball halo (#97: the props shift the seeded storm; see below) |
 | Pixel ratio | ≤ 1.5 on touch screens, ≤ 2 elsewhere | |
 
 How: kids merge their rigid parts into vertex-coloured meshes (28 → 14
@@ -883,6 +883,16 @@ objects. The name tags' spot search (81 candidates per tag, every frame) runs
 over one flat array of boxes: when it read objects of many shapes, V8 kept
 dropping its optimized code, and the unoptimized loop boxed every number,
 50–95 KB a frame on a phone by itself (#88).
+
+**#97: the storm's row moves with Pebble's props.** perf-check seeds Math.random
+and then builds the moon, and three.js draws a random id for every material
+and geometry, so more props on Pebble mean a different seeded storm (the halo's
+low point went 34 → 35). With Pebble's sled, fence and lantern the storm
+measures ~127 KB a frame (main: 111–120); without them, the same code measures
+main's numbers again, and none of the new code appears among the allocators.
+The props cost nothing per frame, but the storm now sits 1 KB under budget:
+cutting its allocation (updateCamera and the bots' scoring lead) is its own
+issue.
 
 At run time a frame meter (`src/perf.js`) watches 5 s windows; if a whole
 window averages over 20 ms a frame, quality steps down once: pixel ratio 1,
