@@ -45,7 +45,7 @@ export const STORM_LEVEL = {
   spawns: [{ role: 'player', body: 0, a: UP }],
   diff: STORM.diff,
   gentle: 0,          // #78: Pebble's gentle opening is a duel's: a storm's waves play straight
-  freeReturns: null,  // #96: ...and so are its free own returns: in a storm every hit costs a mitten
+  freeReturns: 'first',  // #102: as on the moons, the storm's first own return is free (Game.freeReturn)
   look: {
     snow: [0xe9effb], rim: 0x8fb4ff, glow: 0x2a4f9a,
     sky: [0x01030a, 0x060c22],
@@ -70,8 +70,9 @@ export function readStormBest(storage) {
   } catch { return null; }
 }
 
-/** Saves `result` as the storm best if it beats the saved one; true if it did. */
+/** Saves `result` as the storm best if it scored and beats the saved one; true if it did (#102: never a 0). */
 export function saveStormBest(storage, result) {
+  if (!(result.points > 0)) return false;
   const best = readStormBest(storage);
   if (best && best.points >= result.points) return false;
   try { storage?.setItem(BEST_KEY, JSON.stringify({ ...result, at: Date.now() })); } catch { /* private mode */ }
@@ -175,8 +176,10 @@ export class Storm extends Game {
 
   afterRound() {
     if (this.mittens <= 0) {
+      // #102: no liftRing here (a duel's end does): the halo the card reports is the one you
+      // played under, and it doesn't grow on the HUD after the storm is over.
+      this.notePeak();
       this.setState('done');
-      this.liftRing();
       this.stats.ring = this.ringCount();
       this.emit('stormEnd', { result: this.result() });
       return;
@@ -200,6 +203,11 @@ export class Storm extends Game {
     if (this.state === 'done') return;
     this.clock += dt;
     if (this.state === 'play') this.waveT += dt * this.timeScale;
+    this.notePeak();
+  }
+
+  /** The halo's biggest yet (#102: also taken on the frame the storm ends). */
+  notePeak() {
     const h = this.haloCount();
     if (h > this.haloPeak) this.haloPeak = h;
   }

@@ -1,7 +1,9 @@
 // Snowball Storm (#79), headless:  node tools/storm-check.mjs [storms per player (default 30)] [--seed n]
 // 1. The mode: waves of Mabel, Dex, Pip and round again (new hats from the second go), three
 //    mittens, the halo never cleared between waves or lives and capped at STORM.ringMax (40),
-//    every bot down worth the combo, Around the World raising it, a lost mitten resetting it.
+//    every bot down worth the combo, Around the World raising it, a lost mitten resetting it;
+//    #102: the storm's first own return free, the end card's halo the biggest the HUD showed
+//    (and no growth after the end), a 0 never a new best.
 // 2. Seeded storms with a novice (tools/novice.mjs: the first playtest's player) and with the
 //    strong player (bot-check's: a bot at a fixed effort of 0.6) as you:
 //    - a novice survives SURVIVE s or more (median): the storm is a long loop, not a duel;
@@ -73,6 +75,19 @@ const pct = (x) => `${Math.round(x * 100)}%`;
   g.onHit({ owner: g.bots[0], swept: 0, banked: false, dropped: false, x: 0, y: 0, vx: 1, vy: 0, carried: false, knock: null }, g.player);
   ok(g.mittens === STORM.mittens - 1 && g.combo === 1, `a snowball on you costs a mitten (${g.mittens} left) and the combo (x${g.combo})`);
 }
+{
+  // #102 (playtest 11: a beginner's first two mittens went to their own returns at 0 points):
+  // as on the moons, the storm's first own return is free; the next costs a mitten.
+  seed(SEED + 2);
+  const g = new Storm();
+  while (g.state !== 'play') g.update(DT);
+  const own = () => { g.events.length = 0; g.onHit({ owner: g.player, swept: 2 * Math.PI, banked: false, dropped: false, x: 0, y: 0, vx: 1, vy: 0, carried: false, knock: null }, g.player); return g.events.find((e) => e.type === 'hit')?.free ?? null; };
+  const a = own(), downA = g.player.ko, mA = g.mittens, stA = g.state;
+  for (let i = 0; i < 60 * 5 && g.player.ko; i++) g.update(DT);
+  const b = own();
+  ok(a === 'first' && downA && mA === STORM.mittens && stA === 'play' && b === null && g.mittens === STORM.mittens - 1,
+    `the storm's first own return is free (${a}: knocked down, ${mA} mittens, ${stA}), the next costs a mitten (${b}, ${g.mittens} left)`);
+}
 
 // ------------------------------------------------------------------ 2. storms with players
 /** One storm with `who` ('novice' | 'strong') as the player: its numbers. */
@@ -81,7 +96,7 @@ function storm(who) {
   const brains = g.bots.map((k, i) => new Bot(g, k, g.player, i));
   const target = () => g.bots.find((b) => !b.ko);
   const me = who === 'strong' ? new Bot(g, g.player, target, 0, STRONG) : new Novice(g, g.player, target);
-  let t = 0, firstKo = null, haloMax = 0, dropAtWave = 0, haloKept = true, lastHalo = 0;
+  let t = 0, firstKo = null, haloMax = 0, dropAtWave = 0, haloKept = true, lastHalo = 0, haloSeen = 0;
   g.events.length = 0;
   while (g.state !== 'done' && t < MAX_T) {
     for (const b of brains) b.update(DT);
@@ -98,8 +113,15 @@ function storm(who) {
     g.events.length = 0;
     lastHalo = g.haloCount();
     haloMax = Math.max(haloMax, g.ringCount());
+    haloSeen = Math.max(haloSeen, g.haloCount());
   }
-  return { t, points: g.points, knocked: g.knocked, wave: g.wave, firstKo, halo: g.haloPeak, ring: haloMax, haloKept, combo: g.bestCombo, done: g.state === 'done' };
+  // #102: the card's "Halo at its biggest" is the biggest the HUD showed, and the HUD's halo
+  // doesn't grow once the storm is over (it read 11 over a card saying 8).
+  let after = g.haloCount();
+  for (let i = 0; i < 60 * 3 && g.state === 'done'; i++) { g.update(DT); after = Math.max(after, g.haloCount()); }
+  const card = g.result().halo;
+  return { t, points: g.points, knocked: g.knocked, wave: g.wave, firstKo, halo: g.haloPeak, ring: haloMax, haloKept, combo: g.bestCombo, done: g.state === 'done',
+    peakOk: g.state !== 'done' || (card === haloSeen && after <= card), peak: `card ${card}, HUD most ${haloSeen}, after the end ${after}` };
 }
 
 const runs = {};
@@ -125,6 +147,8 @@ for (const [i, who] of ['novice', 'strong'].entries()) {
   ok(st.some((r) => r.halo > MAX_RING), `the halo grows past a duel's cap of ${MAX_RING} (strong player's most ${Math.max(...st.map((r) => r.halo))})`);
   ok(all.every((r) => r.haloKept), `no wave or life starts with a smaller halo than the last one ended with (${all.filter((r) => !r.haloKept).length} storms did)`);
   ok(all.every((r) => r.done || r.t >= MAX_T), 'every storm ends (or reaches the time limit)');
+  const offPeak = all.filter((r) => !r.peakOk);
+  ok(!offPeak.length, `the end card's halo is the biggest the HUD showed, and it doesn't grow after the end (${offPeak.length} storms off${offPeak.length ? `: ${offPeak[0].peak}` : ''})`);
 }
 
 // ------------------------------------------------------------------ 3. the music
@@ -146,8 +170,25 @@ for (const [i, who] of ['novice', 'strong'].entries()) {
 {
   const store = new Map();
   const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
-  ok(readStormBest(storage) === null && saveStormBest(storage, { points: 5 }) && !saveStormBest(storage, { points: 3 }) && readStormBest(storage).points === 5,
-    'the storm best is saved locally and only a higher score replaces it');
+  // #102: a storm that scored 0 is never a "New best!" (nor saved), even with no best yet.
+  const zero = !saveStormBest(storage, { points: 0 }) && readStormBest(storage) === null;
+  ok(zero && readStormBest(storage) === null && saveStormBest(storage, { points: 5 }) && !saveStormBest(storage, { points: 3 }) && readStormBest(storage).points === 5,
+    `the storm best is saved locally and only a higher score replaces it; a 0 never is (${zero})`);
+  {
+    // Through the run, from an empty store: a storm that ends at 0 points says no "New best!".
+    const s0 = new Map(), st0 = { getItem: (k) => s0.get(k) ?? null, setItem: (k, v) => s0.set(k, String(v)) };
+    const run0 = new Run({ storage: st0 });
+    run0.startStorm();
+    let end = null;
+    for (let i = 0; i < 60 * 30 && !end; i++) {
+      if (run0.game.state === 'play') { run0.game.freeUsed = true; run0.game.mittens = 1; run0.game.onHit({ owner: run0.game.bots[0], swept: 0, banked: false, dropped: false, x: 0, y: 0, vx: 1, vy: 0, carried: false, knock: null }, run0.game.player); }
+      run0.update(DT);
+      end = run0.events.find((e) => e.type === 'stormOver');
+      run0.events.length = 0;
+    }
+    ok(!!end && end.result.points === 0 && end.isBest === false && readStormBest(st0) === null,
+      `a first storm that scores 0 is no new best (${end ? `${end.result.points} points, isBest ${end.isBest}` : 'never ended'})`);
+  }
   // Through the run: one click from the title, and the end saves it.
   const run = new Run({ storage });
   run.startStorm();

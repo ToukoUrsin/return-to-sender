@@ -364,11 +364,11 @@ export class Game {
    * #96: whether kid k's own return (its own ball, nobody else's knock) costs it nothing:
    * 'pebble' on a moon whose own returns are all free (levels.js freeReturns: 'all'), 'first'
    * for a duel's first one on the others, else null. The knockdown and its stamp stay (the
-   * joke); the kid gets up after GET_UP s and the round goes on. Duels against the bots only:
-   * not a storm (whose level sets freeReturns: null), not a duel of two players.
+   * joke); the kid gets up after GET_UP s and the round goes on. Against the bots only, not a
+   * duel of two players. #102: a storm's is 'first' too (its one Game: the first of the storm).
    */
   freeReturn(k) {
-    if (this.state !== 'play' || !k.isPlayer || this.storm || this.versus) return null;
+    if (this.state !== 'play' || !k.isPlayer || this.versus) return null;
     const rule = this.level.freeReturns === undefined ? 'first' : this.level.freeReturns;
     if (rule === 'all') return 'pebble';
     return rule === 'first' && !this.freeUsed ? 'first' : null;
