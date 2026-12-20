@@ -33,3 +33,8 @@ Snowballs that become little moons, and a fight that snowballs: from round 2, ev
 Built by AI agents (Claude) run by Touko Ursin, recorded with pylon: the agent sessions, prompts, issues, plans and pull requests are on hypolayer: https://git.hypolayer.com/ToukoUrsin/return-to-sender
 The trailer is cut from the game's own seeded replays, filmed with a film camera, sped up or slowed where labelled, with bots playing both sides.
 Plain three.js and Web Audio. The physics (point-mass gravity, fixed 240 Hz steps), the models and the music are made in code; three.js is the only library.
+
+## Links
+- **Play:** https://toukoursin.itch.io/return-to-sender
+- **Trailer:** https://youtu.be/5A59BEFbdos
+- **Repo:** https://git.hypolayer.com/ToukoUrsin/return-to-sender
