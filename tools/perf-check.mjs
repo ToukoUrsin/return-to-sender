@@ -41,6 +41,27 @@ const { Renderer } = await imp('src/render.js');
 const { Game, FULL_PREVIEW: FULL } = await imp('src/game.js');
 const { Bot } = await imp('src/bots.js');
 const { LEVELS } = await imp('src/levels.js');
+const { Storm, STORM, STORM_LEVEL } = await imp('src/storm.js');
+const { makeParticle, BALL_R } = await imp('src/physics.js');
+
+/**
+ * #79: tops a storm's halo up until `n` balls are in orbit (the storm's cap): new balls as a
+ * throw makes them (Game.throwBall's shape), lifted into the lanes as a lap would lift them.
+ */
+let fillId = 1e7;
+function fillHalo(g, n) {
+  const b0 = g.bodies[0];
+  while (g.ringCount() < n) {
+    const a = Math.random() * Math.PI * 2, r = g.R + 3, v = Math.sqrt(b0.gm / r), i = g.haloCount();
+    const x = b0.x + Math.cos(a) * r, y = b0.y + Math.sin(a) * r;
+    const ball = {
+      id: fillId++, ...makeParticle(x, y, -Math.sin(a) * v, Math.cos(a) * v, g.bodies), r: BALL_R, owner: i % 2 || !g.bots[0] ? g.player : g.bots[0],
+      age: 0, cleared: true, swept: 0, prevAng: a, outcome: 'orbit', apo: r, banked: false, ring: false, moonSwept: null, moonAng: null, dropped: false,
+    };
+    g.balls.push(ball);
+    g.liftBall(ball, i % 4, i);
+  }
+}
 
 /** Stand-in for WebGLRenderer: counts what a real render() would draw. */
 class FakeGL {
@@ -107,22 +128,32 @@ for (const [w, h, label] of [[1280, 720, 'desktop'], [390, 844, 'phone']]) {
       wg.update(1 / 60); r.frame(wg, 1 / 60, i / 60);
     }
   }
-  for (let li = 0; li < LEVELS.length; li++) {
-    const L = LEVELS[li];
+  // Every moon's duel, then (#79) Snowball Storm with its halo at the storm's cap: 40 balls in
+  // orbit, topped up every frame (fillHalo), with the storm's bots and a strong player.
+  const SCENES = [
+    ...LEVELS.map((L, li) => ({ L, make: () => new Game({ level: li, up: L.up ? L.up(touch) : Math.PI / 2 }) })),
+    { L: { ...STORM_LEVEL, name: `Storm, halo ${STORM.ringMax}` }, make: () => new Storm(), halo: STORM.ringMax },
+  ];
+  for (const { L, make, halo } of SCENES) {
     const duel = () => {
-      const g = new Game({ level: li, up: L.up ? L.up(touch) : Math.PI / 2 });
-      r.setLevel(L, g);
+      const g = make();
+      r.setLevel(g.level, g);
       const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
       bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
+      if (halo) fillHalo(g, halo);
       return { g, bots };
     };
-    let d = duel(), t = 0;
+    let d = duel(), t = 0, haloMin = Infinity;
     /** One frame of the duel; returns its CPU time (ms). */
     const step = () => {
       const { g, bots } = d;
       const c0 = performance.now();
+      if (halo) { fillHalo(g, halo); haloMin = Math.min(haloMin, g.haloCount()); }
       for (const b of bots) b.update(1 / 60);
       for (const e of g.events) {
+        // A storm's bots join and leave between waves (run.js does this in the game).
+        if (e.type === 'join') bots.unshift(new Bot(g, e.kid, g.player, g.bots.indexOf(e.kid)));
+        if (e.type === 'leave') bots.splice(bots.findIndex((b) => b.kid === e.kid), 1);
         if (e.type === 'round') bots.forEach((b) => b.reset());
         if (e.type === 'splat') r.splat(e, g);
         if (e.type === 'puff') r.puff(e.x, e.y, e.collide ? 22 : 8, e.collide ? 4 : 1.5);
@@ -173,7 +204,8 @@ for (const [w, h, label] of [[1280, 720, 'desktop'], [390, 844, 'phone']]) {
     const avg = cpu.reduce((a, b) => a + b, 0) / cpu.length, p95 = cpu[Math.floor(cpu.length * 0.95)];
     const dMax = Math.max(...draws), dAvg = draws.reduce((a, b) => a + b, 0) / draws.length;
     console.log(`${label.padEnd(7)} ${L.name.padEnd(18)} cpu avg ${avg.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms · draws avg ${dAvg.toFixed(0)}, max ${dMax} · ` +
-      `alloc/frame game ${(aG / 1024).toFixed(1)} KB, render ${(aR / 1024).toFixed(1)} KB`);
+      `alloc/frame game ${(aG / 1024).toFixed(1)} KB, render ${(aR / 1024).toFixed(1)} KB${halo ? ` · halo never under ${haloMin} balls` : ''}`);
+    if (halo) must(haloMin >= halo - 6, `${label} ${L.name}: the halo stayed near its cap (at least ${haloMin} of ${halo} balls)`);
     must(avg <= BUDGET.cpuAvg, `${label} ${L.name}: cpu avg ${avg.toFixed(2)} > ${BUDGET.cpuAvg} ms`);
     must(p95 <= BUDGET.cpuP95, `${label} ${L.name}: cpu p95 ${p95.toFixed(2)} > ${BUDGET.cpuP95} ms`);
     must(dMax <= BUDGET.drawsMax, `${label} ${L.name}: ${dMax} draw calls > ${BUDGET.drawsMax}`);

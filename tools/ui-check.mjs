@@ -213,7 +213,10 @@ function transitionEnds(t = '') {
     ui.score(g2.score, g2.bots.map((x) => x.ko));
     const html = els('score').innerHTML;
     const hollow = (html.match(/dot blue out/g) || []).length === 1 && (html.match(/dot blue/g) || []).length === 2 && g2.state === 'play';
-    ok(same && hollow && /sound\.bonk\(\);[^]*?ui\.score\(game\.score, game\.bots\.map\(\(b\) => b\.ko\)\)/.test(main),
+    // (#79: through showScore(), which draws a duel's score so, or the storm's row.)
+    const redraw = /sound\.bonk\(\);[^]*?ui\.score\(game\.score, game\.bots\.map\(\(b\) => b\.ko\)\)/.test(main) ||
+      (/sound\.bonk\(\);\s*\n[^\n]*\n\s*showScore\(\);/.test(main) && /function showScore\(g = game\) \{[^\n]*\n[^\n]*\n\s*else ui\.score\(g\.score, g\.bots\.map\(\(b\) => b\.ko\)\)/.test(main));
+    ok(same && hollow && redraw,
       `score on the hit frame: own return ends the round in the same update (${batch.join(' ')}); a bot's own return on Big Slow hollows its dot at once (${hollow})`);
   }
 }
@@ -456,6 +459,68 @@ function transitionEnds(t = '') {
     `one hint at a time: through the opening (bot's demo ${demo}, up to ${inOrbit} in orbit) the ring shown is at most ${worst}; ` +
     `its line with a hint up: ${both ? 'shown' : 'waits'}, once the hint goes: ${after ? 'shown' : 'not shown'}, a new hint ends it: ${ended}; main.js shows ringOf ${wired}`);
   delete globalThis.localStorage;
+}
+
+// 12. #79: Snowball Storm. The title has its button beside the run's (and the storm best under
+//     them); one click starts a storm (main.js startStorm: the title goes on that click, the
+//     run makes the storm's game, its first wave under way with no card). Its HUD: "● 999 ×9"
+//     and the mittens in the score's place, "halo 40" in the timer's, and on desktop and phone
+//     sizes the row at its widest (STORM_EM, from style.css's mitten sizes) fits the score's
+//     box and both lines sit between the edges, clear of the icons.
+{
+  const { UI, stormRow } = await import(pathToFileURL(path.join(root, 'src/ui.js')));
+  const { hudRects, scoreBox, SCORE_EM, STORM_EM } = await import(pathToFileURL(path.join(root, 'src/render.js')));
+  const { Run } = await import(pathToFileURL(path.join(root, 'src/run.js')));
+  const html = read('index.html'), main = read('src/main.js');
+  const title = (html.match(/<div id="title-ui">([\s\S]*?)\n {2}<\/div>/) || [])[1] || '';
+  const modes = /<div class="modes">\s*<button id="start" class="go">[^<]*<\/button>\s*<button id="storm" class="go storm">Snowball Storm<\/button>\s*<\/div>/.test(title);
+  ok(modes && /<p id="storm-best"/.test(title) && Object.assign({}, ...rules('.modes'))['flex-wrap'] === 'wrap',
+    `the title has "Snowball Storm" beside the start button (${modes}), wrapping on a narrow phone, and a line for the storm best`);
+
+  const els = globalThis.document.getElementById;
+  let click = null;
+  els('storm').addEventListener = (t, f) => { if (t === 'click') click = f; };
+  const ui = new UI();
+  let started = 0;
+  ui.onStorm = () => started++;
+  click?.({ stopPropagation() {} });
+  const fn = main.match(/function startStorm\(\)\s*\{([\s\S]*?)\n\}/)?.[1] || '';
+  const run = new Run();
+  run.startStorm();
+  ok(started === 1 && /ui\.onStorm = startStorm/.test(main) && /ui\.title\(false\)/.test(fn) && /run\.startStorm\(\)/.test(fn) &&
+    run.state === 'storm' && run.game.storm && run.game.state === 'roundStart' && run.game.wave === 1,
+    `one click on it starts a storm: the button calls onStorm (${started}), main.js hides the title and starts it, wave ${run.game.wave} under way (${run.game.state})`);
+  ui.stormBest({ points: 12, wave: 5 });
+  const bestOn = els('storm-best').textContent;
+  ui.stormBest(null);
+  ok(/12 points, wave 5/.test(bestOn) && els('storm-best').textContent === '' && /ui\.stormBest\(run\.stormBest\)/.test(main),
+    `the title shows the storm best ("${bestOn}"), nothing before the first storm`);
+
+  ui.storm({ points: 999, combo: 9, mittens: 2, halo: 40 });
+  const row = els('score').innerHTML, halo = els('timer').innerHTML;
+  const hud = /st-pts">999</.test(row) && /st-combo on">×9</.test(row) && (row.match(/class="mitten"/g) || []).length === 2 && (row.match(/mitten gone/g) || []).length === 1 &&
+    /halo 40/.test(halo) && els('timer').classList.contains('show') && row === stormRow({ points: 999, combo: 9, mittens: 2 });
+  ok(hud && /if \(game\.storm\) \{\s*\n[^\n]*\n\s*showScore\(\);/.test(main), `the storm HUD: points, combo and mittens in the score's place, the halo in the timer's (${hud}); main.js draws it every frame`);
+
+  // The row's width in em, from the CSS: dot, three digits, the combo, three mittens, gaps.
+  const em = (sel, k) => parseFloat(Object.assign({}, ...rules(sel))[k]);
+  const mit = em('#score .mitten', 'width') + em('#score .mitten', 'margin-left'), gap = em('#score .mittens', 'gap');
+  const comboEm = em('#score .st-combo', 'font-size');
+  const width = 0.6 + 0.35 + 3 * 0.71 + 0.35 + comboEm * 1.35 + 0.35 + 3 * mit + 2 * gap;
+  const bad = [];
+  for (const [w, h, touch, label] of [[1280, 720, false, 'desktop'], [390, 844, true, 'phone'], [360, 740, true, 'small phone']]) {
+    const vmin = Math.min(w, h) / 100, f = Math.min(30, Math.max(18, 3.2 * vmin)), tf = Math.min(18, Math.max(13, 2.2 * vmin));
+    const box = scoreBox(w, h), rects = hudRects(w, h, touch), icons = rects.filter((r) => ['mute', 'motion', 'pause'].includes(r.what));
+    const rowW = STORM_EM * f, haloW = (0.85 + 0.3 + 7 * 0.6) * tf;
+    const lines = [{ what: 'storm row', l: w / 2 - rowW / 2, r: w / 2 + rowW / 2, t: 12, b: 12 + 1.25 * f }, { what: 'halo line', l: w / 2 - haloW / 2, r: w / 2 + haloW / 2, t: 12 + Math.min(42, Math.max(26, 4.6 * vmin)), b: 12 + Math.min(42, Math.max(26, 4.6 * vmin)) + 1.2 * tf }];
+    for (const r of lines) {
+      if (r.l < 8 || r.r > w - 8) bad.push(`${label}: the ${r.what} runs off the edge`);
+      if (r.l < box.x - box.hw || r.r > box.x + box.hw) bad.push(`${label}: the ${r.what} is wider than the score's box`);
+      for (const i of icons) if (r.r > i.l && r.l < i.r && r.b > i.t && r.t < i.b) bad.push(`${label}: the ${r.what} runs under the ${i.what} icon`);
+    }
+  }
+  ok(width <= STORM_EM && STORM_EM <= SCORE_EM && !bad.length,
+    `the storm row at its widest is ${width.toFixed(2)} em (STORM_EM ${STORM_EM}, the score's ${SCORE_EM}); on desktop and phones it and the halo line fit${bad.length ? `: ${bad.join('; ')}` : ''}`);
 }
 
 console.log(fails ? `FAIL: ${fails}` : 'ui checks ok');
