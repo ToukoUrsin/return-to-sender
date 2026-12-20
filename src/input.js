@@ -20,6 +20,8 @@ export class Input {
     this.enterQueued = false;
     this.escQueued = false;
     this.aiming = false;      // set by main while keyboard-aiming: arrows aim, they don't jump
+    this.versus = false;      // #80: set by main in a duel (Enter is P2's aim key there)
+    this.pressed = new Set(); // #80: keys that went down since main last cleared it (versus.js Pad)
     this.onFirstGesture = null;
 
     const first = () => {
@@ -31,7 +33,10 @@ export class Input {
       if (e.repeat) return;
       const k = e.key.toLowerCase();
       this.keys.add(k);
+      this.pressed.add(k);
       this.anyKeyQueued = true;     // any key skips a name card (main.js)
+      // #80: in a duel Enter and Space are aim keys: never a click on a focused button.
+      if (this.versus && (k === 'enter' || k === ' ')) e.preventDefault();
       // Jump keys; while keyboard-aiming, ↑ and W set the power instead.
       if (k === 'w' || k === ' ' || k === 'arrowup') { if (!this.aiming) this.jumpQueued = true; e.preventDefault(); }
       if (k === 'enter') this.enterQueued = true;
@@ -107,7 +112,7 @@ export class Input {
   takePause() { const j = !!this.pauseQueued; this.pauseQueued = false; return j; }
 
   /** Drop everything queued (while paused, keys pressed don't fire on the way back). */
-  flush() { this.jumpQueued = this.enterQueued = this.escQueued = this.pauseQueued = this.anyKeyQueued = false; }
+  flush() { this.jumpQueued = this.enterQueued = this.escQueued = this.pauseQueued = this.anyKeyQueued = false; this.pressed.clear(); }
 
   takeAnyKey() { const j = !!this.anyKeyQueued; this.anyKeyQueued = false; return j; }
 
