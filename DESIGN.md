@@ -36,7 +36,9 @@ Two consequences shape the play:
   **#78:** when one of your own balls would hit you standing (and a duck
   clears it), DUCK! and its key (S or ↓; on phones "hold ▼") pulse over your
   kid, at least 1 s before it arrives (`Game.ownReturn`, simulated 1.6 s
-  ahead; ui-check, on Pebble and Big Slow).
+  ahead; ui-check, on Pebble and Big Slow). **#86:** in Snowball Storm too,
+  the same cue (`duckCueOn`, storm.js; ui-check's storm row); not in Duel a
+  friend, where one cue over one kid would be one player's.
 
 ## View
 

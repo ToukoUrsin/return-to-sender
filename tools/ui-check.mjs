@@ -630,12 +630,14 @@ function transitionEnds(t = '') {
     g.throwBall(p, f.tx, f.ty, Math.sqrt(b.gm / Math.hypot(rel.x - b.x, rel.y - b.y)));
     return p;
   };
+  const { Storm, duckCueOn } = await import(pathToFileURL(path.join(root, 'src/storm.js')));
   const rows = [];
   let bad = 0;
-  for (const id of ['pebble', 'bigslow']) {
-    const li = LEVELS.findIndex((L) => L.id === id);
+  // #86: Snowball Storm too, the same cue as in the run.
+  const make = { pebble: () => new Game({ level: 0 }), bigslow: () => new Game({ level: LEVELS.findIndex((L) => L.id === 'bigslow') }), storm: () => new Storm() };
+  for (const id of ['pebble', 'bigslow', 'storm']) {
     // Standing still: when the cue comes up, and when the ball hits.
-    const g = new Game({ level: li }), p = flat(g);
+    const g = make[id](), p = flat(g);
     let t = 0, cueAt = null, hitAt = null;
     for (; t < 20 && hitAt === null; t += 1 / 60) {
       g.update(1 / 60);
@@ -644,7 +646,7 @@ function transitionEnds(t = '') {
       g.events.length = 0;
     }
     // A twin that ducks 0.6 s after the cue, and holds it.
-    const g2 = new Game({ level: li }), p2 = flat(g2);
+    const g2 = make[id](), p2 = flat(g2);
     let t2 = 0, cue2 = null, hit2 = false;
     for (; t2 < 20 && !hit2; t2 += 1 / 60) {
       if (cue2 === null && g2.ownReturn(p2)) cue2 = t2;
@@ -655,7 +657,7 @@ function transitionEnds(t = '') {
     }
     const lead = cueAt !== null && hitAt !== null ? hitAt - cueAt : -1;
     if (lead < CUE_MIN || hit2 || cue2 === null) bad++;
-    rows.push(`${LEVELS[li].name}: DUCK! ${lead.toFixed(2)} s before the hit, ducked 0.6 s late: ${hit2 ? 'hit anyway' : 'cleared'}`);
+    rows.push(`${g.level.name}: DUCK! ${lead.toFixed(2)} s before the hit, ducked 0.6 s late: ${hit2 ? 'hit anyway' : 'cleared'}`);
   }
   // The opening: no cue (its return is the joke).
   const gi = new Game({ intro: true });
@@ -684,10 +686,12 @@ function transitionEnds(t = '') {
   ui.duckCue(null);
   globalThis.document.getElementById = saved;
   const html = read('index.html'), main = read('src/main.js');
-  const wired = /<div id="duck-cue"/.test(html) && /ui\.duckCue\(run\.state === 'moon' && game\.ownReturn\(game\.player\) \? renderer\.duckCueSpot\(game\) : null\)/.test(main);
-  ok(!bad && !introCue && shown && gone && touch && wired,
+  const wired = /<div id="duck-cue"/.test(html) && /ui\.duckCue\(duckCueOn\(run\.state\) && game\.ownReturn\(game\.player\) \? renderer\.duckCueSpot\(game\) : null\)/.test(main);
+  // #86: shown on a run's moons and in the storm; not in Duel a friend or on the title.
+  const where = ['moon', 'storm'].every(duckCueOn) && !['versus', 'title', 'results', 'stormOver'].some(duckCueOn);
+  ok(!bad && !introCue && shown && gone && touch && wired && where,
     `DUCK! cue for your own return (${CUE_LOOK} s look-ahead, need >= ${CUE_MIN} s): ${rows.join('; ')}; none in the opening (${!introCue}); ` +
-    `shows "${DUCK_CUE.word}" with "${DUCK_CUE.keys}" (touch "${DUCK_CUE.touch}"): ${shown && touch}, hides ${gone}; wired in main.js ${wired}`);
+    `shows "${DUCK_CUE.word}" with "${DUCK_CUE.keys}" (touch "${DUCK_CUE.touch}"): ${shown && touch}, hides ${gone}; wired in main.js ${wired}, on a run's moons and in the storm only ${where}`);
 }
 
 console.log(fails ? `FAIL: ${fails}` : 'ui checks ok');

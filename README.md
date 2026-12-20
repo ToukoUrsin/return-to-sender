@@ -41,7 +41,7 @@ Built by AI agents (Claude) run by Touko Ursin, recorded with pylon: the agent s
 | `camera-check` | the camera is never NaN and keeps every kid in view, both orientations; the first frame is the settled title shot; the opening's first aim shows Mabel, the moon and the lap; the hint line, the corner round banner, the name card, stamps (smaller if need be) and speech bubbles never cover a kid or your aim, and the card keeps off the middle of your moon; name tags stay pinned to fast kids and off each other and the HUD, edge markers off the HUD (Double Moon also at three more screen sizes); your chevron never sits on the score; on Newton's Mountain you start on the summit's side and the camera rolls you to the top (390x844 and 1280x720) |
 | `perf-check` | frame budget on every moon, and in Snowball Storm with its halo held at 40 balls: CPU avg ≤ 2.5 ms, p95 ≤ 5 ms, ≤ 100 draw calls |
 | `storm-check` | Snowball Storm: the bots come in order, a new hat from the second go; three mittens; the halo is never cleared between waves or lives and never passes 40; the combo; a simulated novice survives a median 60 s or more and knocks out the first bot in at least half its storms, and a strong player scores more; the music builds with the halo; the best is saved; the night moon stays readable; on desktop and phone every kid and the halo are in the frame |
-| `film-check` | the trailer shots (`?film=S1`…`S13`) hit their marks and lengths |
+| `film-check` | the trailer shots (`?film=S1`…`S15`) hit their marks and lengths |
 | `docs-check` | every number in this README and SUBMISSION.md is in [CHECKS.md](CHECKS.md), the output of `sh tools/check-all.sh --write` on this code, and each measured claim below says what its own line there says; `--write` runs it on the CHECKS.md it has just written, and fails the run if it fails |
 
 Last run on this branch: every check passes ([CHECKS.md](CHECKS.md) has the whole output). In `intro-check` the first GO comes 13.0–19.0 s after the start over 10 scripted first runs. In `aim-check`, a simulated novice aiming with the ring hits 3.0–6.7 times per 10 throws, against 1.3–2.1 without it. In `bot-check` (2 duels per moon per bot) a strong bot player won 35 of 100 duels, a simulated novice lost 0:2 in 88 of 300 and won 25%–73% of duels per moon (73% on Pebble, the teaching moon), a player standing still lost all 100 (first hit at a median 9.1 s, bots' own returns in 4 duels), and one repeating the same drag won 20% on Pebble. The bots' own snowballs won the novice a round in 9, 4 and 7 of 300 duels on seeds 1, 2 and 3, a mean of 6.7 against a limit of 15 (main counted 27, 22 and 23). In `ring-check` a halo of 8 brings down 44–49% of jumps on the single moons, rounds with a halo of 8+ end in a median 18 s, and 45% of a novice's duels that reach round 3 have a halo drop (Pebble, with no dares, left out).
@@ -58,12 +58,14 @@ To run it locally: `python3 -m http.server 8000` in this folder and open http://
 
 ## Film mode (the trailer)
 
-`?film=S1` … `?film=S13` plays one shot of the 67 s trailer, made from the game
+`?film=S1` … `?film=S15` plays one shot of the 77 s trailer, made from the game
 itself: the real scene through a director camera, with a clean feed (no HUD,
 buttons, hints, tags or chevron; stamps and speech bubbles only in the shots
-that use them). S11 is the exception: a real duel with the game's own HUD
-(score, timer, power meter, aim preview and target ring, name tags), and S12
-shows the game's own results card. S2, S13 and S9 speed up their clock and
+that use them). The exceptions show the game's own UI: S11 is a real duel with
+the HUD (score, timer, power meter, aim preview and target ring, name tags), S14
+a real Snowball Storm with its HUD and corner banner, S15 a real Duel a friend
+with both players' previews and P1/P2 tags, and S12 shows the game's own results
+card. S2, S13 and S9 speed up their clock and
 S13 alone slows it down; every frame that does carries a small label in the top-right
 corner ("4x", "0.3x"). Nothing of it loads without `?film`. The
 page doesn't run on its own clock; the host steps it:
@@ -83,8 +85,8 @@ the same each time. Screenshot the page (not the canvas) to get the stamps,
 bubbles, HUD and card. `audio(shot)` renders the shot's music and effects offline
 with the game's own synth, aligned to frame 0 and exactly as long as the shot (it
 also gives a blob `url`). The music runs at 120 bpm, so laid end to end in the
-order below the shots' cuts, S2's bonk (10 s), S8's peak (44 s) and S13's hit
-(52 s) all fall on a downbeat. `__film.shots` lists the shots in that order with
+order below the shots' cuts, S2's bonk (10 s), S8's peak (44 s), S13's hit
+(52 s), S14's knock-out (66 s) and S15's hit (70 s) all fall on a downbeat. `__film.shots` lists the shots in that order with
 their lengths and start times.
 
 | Shot | s | |
@@ -99,6 +101,8 @@ their lengths and start times.
 | S13 | 6 | Around the World, the film's peak: a real seeded duel; the camera rides with the player's flat throw round the moon (4x, the ball in the middle of the frame, the moon turning under it), then at 0.3x it comes over the horizon behind Mabel and hits her from behind; a burst of snow, AROUND THE WORLD, and wide on the lap drawn round the moon in Mabel's green |
 | S12 | 4 | Results: the real results card of S13's duel, a win (2:1, its Around the World and Ring counts), over the moon wearing that halo |
 | S9 | 4 | Newton's Mountain: from the summit by the cannon, round past Pip (4x) and back |
+| S14 | 6 | Snowball Storm: a real seeded storm 2 minutes in, Pebble at night wearing the 25-ball halo it built (the cap is 40); a bot goes down on the downbeat, +2 at combo ×2, with the storm's score row, mittens and halo count |
+| S15 | 4 | Duel a friend on Spinner: a real seeded duel, both kids played by bots; each player's aim shows as their own preview in red and blue, P1 and P2 tags; both let go at once and P1's lands first, 1:0 |
 | S10 | 5 | End: pull back from the haloed moon, the title arc appears |
 
 ## Credits

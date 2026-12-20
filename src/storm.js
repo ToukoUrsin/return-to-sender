@@ -52,6 +52,13 @@ export const STORM_LEVEL = {
   },
 };
 
+/**
+ * #86: where main.js shows the DUCK! cue for your own ball coming back (Game.ownReturn, #78):
+ * on a run's moons and in Snowball Storm, the same cue. Not in Duel a friend (two players:
+ * one cue over one kid would be one player's) nor on the title.
+ */
+export const duckCueOn = (runState) => runState === 'moon' || runState === 'storm';
+
 const BEST_KEY = 'rts-storm-best';
 
 /** The saved storm best ({ points, ... }) from a localStorage-like store, or null. */

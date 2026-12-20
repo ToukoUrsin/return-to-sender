@@ -1,13 +1,15 @@
-// Film mode for the trailer: ?film=S1 .. ?film=S13 (main.js loads this module only then).
-// The cut, in order: S1 S2 S11 S5 S6 S7 S8 S13 S12 S9 S10 (SHOTS below, __film.shots).
+// Film mode for the trailer: ?film=S1 .. ?film=S15 (main.js loads this module only then).
+// The cut, in order: S1 S2 S11 S5 S6 S7 S8 S13 S12 S9 S14 S15 S10 (SHOTS below, __film.shots).
 //
 // Each shot is a scripted take of the real game: a Game on one moon, driven by cues on
 // exact frames, seen through its own director camera, with a clean feed (no HUD, no
 // touch buttons, no hints, tags or chevron; stamps and speech bubbles only where a shot
-// asks for them). Two shots show the game's own UI instead: S11 (hud) plays a duel with
-// the real HUD (score, timer, power meter, aim preview and target ring, name tags,
+// asks for them). Some shots show the game's own UI instead: S11 (hud 'duel') plays a duel
+// with the real HUD (score, timer, power meter, aim preview and target ring, name tags,
 // chevron), drawn by ui.js and render.js as in the game; S12 (card) shows the real
-// results card of S13's duel. A shot may run its clock fast or slow (scale: S2, S13, S9);
+// results card of S13's duel; #86: S14 (hud 'storm') a real Snowball Storm with its own HUD
+// and corner banner, S15 (hud 'versus') a real Duel a friend with both players' previews
+// and their P1/P2 tags. A shot may run its clock fast or slow (scale: S2, S13, S9);
 // every frame off 1x carries a small label ("4x", "0.3x"). The host steps the clock:
 //
 //   window.__film = { ready, shot, fps, frames, shots, frame(i), audio(shot) }
@@ -21,12 +23,14 @@
 // shot under node and checks that it hits its marks.
 import { Game, KID } from './game.js';
 import { LEVELS } from './levels.js';
-import { TUNES, stepNotes, stepTime } from './music.js';
+import { TUNES, STORM_TUNES, stepNotes, stepTime } from './music.js';
 import { surfaceR } from './physics.js';
 import { Bot } from './bots.js';
 import { throwFor, meterBandFor, curveFrac, whyNot } from './throwcurve.js';
 import { moonResult, MITTENS } from './run.js';
-import { TRICKS } from './ui.js';
+import { TRICKS, duelTrickSub } from './ui.js';
+import { Storm } from './storm.js';
+import { versusSpawns, VS_PLAYERS } from './versus.js';
 
 export const FPS = 30;
 /** Film tempo: a bar is 2 s, so every cut (all on whole even seconds) is a downbeat. */
@@ -34,7 +38,10 @@ export const BPM = 120;
 export const MUSIC_LEVEL = 0.42;      // the game's music bus is 0.22: the film's is louder
 const UP = Math.PI / 2;
 const SR_DEFAULT = 48000;
-/** The effort of the bot that plays the player in the filmed duels (S8, S13, S12, S10). */
+/**
+ * The effort of the bot that plays the player in the filmed duels (S8, S13, S12, S10; P1 in
+ * S15, whose P2, in a bot's place, plays as a bot plays that moon: bots.js effort).
+ */
 const PLAYER_SKILL = 0.4;
 
 /** Where render.js puts the sun sprite (from its key light direction), for the dawn shot. */
@@ -182,42 +189,102 @@ function realDuel(levelId, seed, { playerBot = false } = {}) {
   return withRandom(r, () => {
     const g = new Game({ level: LEVEL[levelId], up: UP, noDemo: true });
     const foe = () => g.bots.find((b) => !b.ko);
-    const brains = g.bots.map((k, i) => new Bot(g, k, g.player, i));
+    const brains = g.bots.map((k, i) => mind(g, k, g.player, i));
     // (#78: at a fixed skill: it used to play the moon's difficulty, and Pebble's is a
     // novice's now, -0.45; 0.4 was Pebble's before.)
-    if (playerBot) brains.push(new Bot(g, g.player, foe, 0, PLAYER_SKILL));
-    for (const b of brains) b.slice = Infinity;     // the whole aim search in one frame
-    const step = g.update.bind(g);
-    // A film clock (filmScale, set by a shot's scale()) is a playback speed: a frame shows
-    // dt * filmScale of the duel. The bots think on the duel's own 1/60 s ticks whatever
-    // the clock, so fast or slow it is the same duel (the game's own slow motion stays
-    // the game's); at 1x a frame is exactly two ticks.
-    g.filmScale = 1;
-    let due = 0;              // duel time left in the current tick
-    g.update = (dt) => withRandom(r, () => {
-      let budget = dt * g.filmScale;
-      while (budget > 1e-12) {
-        if (due <= 1e-12) {
-          for (const b of brains) b.update(TICK);
-          due = TICK;
-        }
-        const a = Math.min(budget, due);
-        const n0 = g.events.length;
-        step(a);
-        budget -= a; due -= a;
-        for (let j = n0; j < g.events.length; j++) if (g.events[j].type === 'round') for (const b of brains) b.reset();
-      }
-    });
-    return g;
+    if (playerBot) brains.push(mind(g, g.player, foe, 0, PLAYER_SKILL));
+    return playedBy(g, r, brains);
   });
 }
 
-/** The frame (stepping 1/FPS) on which pred(event) first happens in a fresh copy of a duel, and that event. */
+/** A bot for kid k (bots.js), with the whole aim search in one frame (so a take is the same every time). */
+function mind(g, k, target, i, skill = null) {
+  const b = new Bot(g, k, target, i, skill);
+  b.slice = Infinity;
+  return b;
+}
+
+/**
+ * Game g played by its bots (`brains`, in the order they think), on r's random numbers:
+ * g.update(dt) from now on runs them together. A film clock (filmScale, set by a shot's
+ * scale()) is a playback speed: a frame shows dt * filmScale of the game. The bots think on
+ * its own 1/60 s ticks whatever the clock, so fast or slow it is the same game (the game's
+ * own slow motion stays the game's); at 1x a frame is exactly two ticks. onEvent(e) sees
+ * each event as it happens (after a new round's reset), between two ticks.
+ */
+function playedBy(g, r, brains, onEvent = null) {
+  const step = g.update.bind(g);
+  g.filmScale = 1;
+  let due = 0;              // game time left in the current tick
+  g.update = (dt) => withRandom(r, () => {
+    let budget = dt * g.filmScale;
+    while (budget > 1e-12) {
+      if (due <= 1e-12) {
+        for (const b of brains) b.update(TICK);
+        due = TICK;
+      }
+      const a = Math.min(budget, due);
+      const n0 = g.events.length;
+      step(a);
+      budget -= a; due -= a;
+      for (let j = n0; j < g.events.length; j++) {
+        if (g.events[j].type === 'round') for (const b of brains) b.reset();
+        onEvent?.(g.events[j]);
+      }
+    }
+  });
+  return g;
+}
+
+/**
+ * #86: a real Snowball Storm (storm.js), seeded: its waves of bots (each with its own bot,
+ * joining and leaving as the storm brings them on and takes them off), and the player played
+ * by a bot at `skill`, thinking last (as in storm-check). Nothing in it is the film's.
+ */
+function realStorm(seed, skill) {
+  const r = rng(seed);
+  return withRandom(r, () => {
+    const g = new Storm({ up: UP });
+    const brains = g.bots.map((k, i) => mind(g, k, g.player, i));
+    brains.push(mind(g, g.player, () => g.bots.find((b) => !b.ko), 0, skill));
+    return playedBy(g, r, brains, (e) => {
+      if (e.type === 'join') brains.splice(brains.length - 1, 0, mind(g, e.kid, g.player, g.bots.indexOf(e.kid)));
+      if (e.type === 'leave') brains.splice(brains.findIndex((b) => b.kid === e.kid), 1);
+    });
+  });
+}
+
+/**
+ * #86: a real Duel a friend (versus.js), seeded: P1 and P2 on moon levelId as run.js starts
+ * one (their spawns, both human, the duel's rules), each kid played by a bot, as every film
+ * shot is played. g.thrown lists every throw as it was made ({ kid, dx, dy, speed, ball }):
+ * the film draws each player's aim from it (S15).
+ */
+function realVersus(levelId, seed, skill) {
+  const r = rng(seed), li = LEVEL[levelId];
+  return withRandom(r, () => {
+    const g = new Game({ level: li, versus: true, spawns: versusSpawns(LEVELS[li]), up: UP });
+    const p1 = g.player, p2 = g.bots[0];
+    const brains = [mind(g, p2, p1, 0, skill), mind(g, p1, p2, 1, skill)];
+    const thrown = [], throwBall = g.throwBall;
+    g.thrown = thrown;
+    g.throwBall = function (k, dx, dy, speed) {
+      // (along, up: the direction in the kid's own frame, as a held aim turns with the kid)
+      const f = this.frame(k), along = dx * f.tx + dy * f.ty, up = dx * f.ux + dy * f.uy;
+      const ball = throwBall.call(this, k, dx, dy, speed);
+      if (ball) thrown.push({ kid: k, dx, dy, speed, ball, along, up });
+      return ball;
+    };
+    return playedBy(g, r, brains);
+  });
+}
+
+/** The frame (stepping 1/FPS) on which pred(event, game) first happens in a fresh copy of a duel, and that event. */
 function frameOf(build, pred, max = FPS * 600) {
   const g = build();
   for (let n = 1; n <= max; n++) {
     g.update(1 / FPS);
-    const e = g.events.find(pred);
+    const e = g.events.find((ev) => pred(ev, g));
     if (e) return { n, e, game: g };
     g.events.length = 0;
   }
@@ -234,8 +301,9 @@ function playFrames(g, n) {
 //
 // A shot: { id, title, dur (s), level, tune, seed, setup(take) -> Game, cue(take, t),
 //   camera(take, t) -> view, marks: { name: frame } (what film-check holds it to),
-//   listener (kid whose ears the whistle uses), stamp / bubble use, hud (the game's HUD
-//   from take.aim and the game; S11), card (ui.js's results card from take.card; S12),
+//   listener (kid whose ears the whistle uses), stamp / bubble / banner use, hud (the game's
+//   HUD: 'duel' from take.aim and the game, S11; 'storm', S14; 'versus' from take.aims, S15),
+//   card (ui.js's results card from take.card; S12),
 //   scale(t) (the film clock at t: x real speed, labelled on screen while off 1x) }.
 // SHOTS is in the order of the cut; a shot's number is its name, not its place.
 // Cues run at the start of a frame, before the game steps.
@@ -291,6 +359,50 @@ function landOn(shot, build, play, isHit, lo, hi) {
     if (hitFrame(mid) > want) lo = mid; else hi = mid;
   }
   return hi;
+}
+
+/**
+ * #86: main.js's stamps, banners and stings for a game's events (its handle()), timed in
+ * frames, for the shots that show the game's own HUD of Snowball Storm and Duel a friend
+ * (S14, S15). Where main.js picks a word at random (SPLAT!, BONK!, GOTCHA!) the film says
+ * GOTCHA!, so a take stays the same.
+ */
+function hudEvent(take, e) {
+  const g = take.game;
+  switch (e.type) {
+    case 'hit': {
+      take.shake = e.kid.isPlayer ? 0.5 : 0.25;
+      const tr = e.trick && TRICKS[e.trick];
+      if (tr) {
+        const info = { laps: e.laps, isPlayer: e.kid.isPlayer, name: e.kid.name };
+        const sub = g.versus ? duelTrickSub(e.trick, { ...info, kid: e.kid.name, thrower: e.ball.owner.name }) : typeof tr.sub === 'function' ? tr.sub(info) : tr.sub;
+        take.stampAt(tr.text || e.trick, `big trick ${tr.cls}`, take.f, Math.round(1.9 * FPS), false, sub);
+        take.sound('sting', e.trick);
+        take.sound('duck', 0.25, 1.3);
+      } else take.sound('duck', 0.45, 0.4);
+      break;
+    }
+    case 'roundEnd':
+      if (e.reason === 'time') take.stampAt('TIME', 'info', take.f, Math.round(1.4 * FPS));
+      else if (!e.reason) {
+        // A duel's round names who took it (score.player is P1's).
+        take.stampAt(e.won ? 'GOTCHA!' : 'OOF!', 'big', take.f, Math.round(1.6 * FPS), false, g.versus ? `${VS_PLAYERS[e.won ? 0 : 1].name} TAKES THE ROUND` : '');
+        take.sound('stamp', false);
+      }
+      break;
+    case 'round':
+      // The corner banner: a storm's waves and its halo, a duel's rounds and its ring.
+      if (g.storm) take.bannerAt(`WAVE ${g.wave}`, g.haloCount() ? `HALO OF ${g.haloCount()}` : '', take.f, Math.round(1.3 * FPS));
+      else take.bannerAt(`ROUND ${e.round}`, g.ringCount() ? `RING OF ${g.ringCount()}` : '', take.f, Math.round(1.3 * FPS));
+      break;
+    case 'stormKo':
+      // What the knock-out was worth, and the combo it is on.
+      take.bannerAt(`+${e.gain}`, e.combo > 1 ? `COMBO ×${e.combo}` : '', take.f, Math.round(1.1 * FPS));
+      break;
+    case 'state':
+      if (e.state === 'play') take.bannerAt('GO!', '', take.f, Math.round(0.7 * FPS));
+      break;
+  }
 }
 
 export const SHOTS = [
@@ -385,7 +497,7 @@ export const SHOTS = [
     // chevron, stamps). Only the player's drag is scripted: back and round to an orbit
     // that skims the moon at head height and meets Mabel from behind half way round.
     // 1:0, the round ends, GO for round 2.
-    id: 'S11', title: 'A real duel', dur: 10, tune: 'pebble', hud: true, stamps: true,
+    id: 'S11', title: 'A real duel', dur: 10, tune: 'pebble', hud: 'duel', stamps: true,
     // #78: seed 62 (was 3): on Pebble's gentle opening, seed 3's Mabel never threw in the
     // take; 62's lobs once (wide, as she must for 15 s) and her walk keeps the marks.
     duelSeed: 62,
@@ -755,6 +867,110 @@ export const SHOTS = [
     marks: { throw: 18 },
   },
   {
+    // Snowball Storm (#79, #86), the endless mode: a real seeded storm (storm.js: Pebble at
+    // night, waves of bots, a halo that is never cleared and holds up to 40), the player played
+    // by a bot at full effort, nothing scripted. Late in the storm, whatever halo it has really
+    // built by then circles the moon; 4 s in (a downbeat), a bot goes down with the combo lit,
+    // and the game's storm HUD (points, combo, mittens, the halo count) and banner say so.
+    // The seed is the first of 0..649 (scanned at skill 1) whose storm knocks a bot out with
+    // the combo at x2 or more under a halo of 24 or more (seed 428: x2 under 25, 131 s in).
+    id: 'S14', title: 'Snowball Storm', dur: 6, tune: 'storm', hud: 'storm', stamps: true, banners: true,
+    duelSeed: 428,
+    skill: 1,            // the player's bot (storm-check's strong player is 0.6: its halos stay near 20)
+    haloMin: 24,
+    hitAt: 4,            // s: the knock-out
+    duel() { return realStorm(this.duelSeed, this.skill); },
+    isKo(e, g) { return e.type === 'stormKo' && e.combo > 1 && g.haloCount() >= this.haloMin; },
+    setup(take) {
+      const { n } = frameOf(() => this.duel(), (e, g) => this.isKo(e, g));
+      take.duelFrom = n - 1 - Math.round(this.hitAt * FPS);
+      return playFrames(this.duel(), take.duelFrom);
+    },
+    onEvent(take, e) {
+      if (e.type === 'stormKo' && this.isKo(e, take.game) && take.marks.hit === undefined) {
+        take.mark('hit');
+        take.ko = e;
+        take.haloAtKo = take.game.haloCount();
+      }
+      hudEvent(take, e);
+    },
+    // The whole moon and its whole halo, the HUD above; a slow push in and a turn.
+    camera(take, t) {
+      const k = keys([[0, { y: 0, dist: 92, roll: UP + 0.12 }], [6, { y: 0, dist: 86, roll: UP - 0.04 }]], t);
+      take.shake *= Math.exp(-6 / FPS);
+      return shotView({ x: 0, ...k, pitch: 0.04, yaw: lerp(0.05, -0.03, t / 6) }, take.shake, t);
+    },
+    marks: { hit: 120 },
+  },
+  {
+    // Duel a friend (#80, #86): two players on one keyboard, as the game shows it: a real seeded
+    // duel on Spinner (versus.js's spawns, both kids human, the duel's rules), each kid played
+    // by a bot (as every film shot is played). A player holds an aim before letting go, so each
+    // kid's coming throw (the very throw it makes, from a twin of the duel) shows as that
+    // player's preview in their colour for aimLead s before it goes; P1's target ring too, the
+    // P1 and P2 tags, the score. 2 s in (a downbeat) one knocks the other out.
+    // The seed: the first of 0..399 with a hit (not one's own ball) in which both players' aims
+    // show whole (aimLead, the kid standing) and, for 10 frames or more, both at once. (Not
+    // Pebble: its bots throw only misses for 15 s, a rule for bots on the teaching moon, and a
+    // duel there has two people.)
+    id: 'S15', title: 'Duel a friend', dur: 4, tune: 'spinner', hud: 'versus', stamps: true, banners: true,
+    duelSeed: 206,
+    skill: PLAYER_SKILL,
+    hitAt: 2,            // s: the hit
+    aimLead: 0.7,        // s: a player's aim shows this long before the throw
+    duel() { return realVersus('spinner', this.duelSeed, this.skill); },
+    isHit: (e) => e.type === 'hit' && e.ball.owner !== e.kid,
+    setup(take) {
+      // On a twin of the duel: the frame of the hit, and every throw up to the cut (frame n of
+      // the duel is the take's frame n - 1 - start).
+      const g0 = this.duel(), throws = [];
+      let hitN = -1, seen = 0;
+      for (let n = 1; n < FPS * 120 && (hitN < 0 || n <= hitN + this.frames); n++) {
+        g0.update(1 / FPS);
+        for (; seen < g0.thrown.length; seen++) throws.push({ ...g0.thrown[seen], n });
+        if (hitN < 0 && g0.events.some(this.isHit)) hitN = n;
+        g0.events.length = 0;
+      }
+      if (hitN < 0) throw new Error('film: S15 duel never got there');
+      const start = hitN - 1 - Math.round(this.hitAt * FPS);
+      take.duelFrom = start;
+      take.throws = throws.map((th) => ({ i: g0.kids.indexOf(th.kid), dx: th.dx, dy: th.dy, along: th.along, up: th.up, speed: th.speed, f: th.n - 1 - start }));
+      take.aims = [];
+      return playFrames(this.duel(), start);
+    },
+    // Each player's aim: the throw it lets go of next, if that is under aimLead s away, held
+    // in the kid's own frame (it turns with the kid, as a held aim does: versus.js Pad), and
+    // only while the kid stands (a player aiming doesn't walk: Pad.step).
+    cue(take) {
+      const g = take.game, lead = Math.round(this.aimLead * FPS);
+      take.aims = [];
+      if (g.state !== 'play') return;
+      for (const th of take.throws) {
+        const k = g.kids[th.i];
+        if (take.f < th.f - lead || take.f >= th.f || k.ko || take.aims.some((a) => a.slot === th.i)) continue;
+        if (k.alt > 0 || Math.abs(k.vTheta) >= 0.05) continue;
+        const f = g.frame(k), dx = th.along * f.tx + th.up * f.ux, dy = th.along * f.ty + th.up * f.uy;
+        const pv = g.preview(k, dx, dy, th.speed);
+        const L = g.level, power = Math.min(1, Math.max(0, (th.speed - L.vMin) / (L.vMax - L.vMin)));
+        take.aims.push({ slot: th.i, kid: k, throw: th, dx, dy, preview: pv, power });
+      }
+    },
+    onEvent(take, e) {
+      if (this.isHit(e) && take.marks.hit === undefined) {
+        take.mark('hit');
+        take.hit = e;
+      }
+      hudEvent(take, e);
+    },
+    // As the game's fixed camera on Spinner: the whole moon, both kids and both previews' orbits, drifting.
+    camera(take, t) {
+      const k = keys([[0, { y: 0.5, dist: 88, yaw: -0.04 }], [4, { y: 0, dist: 84, yaw: 0.03 }]], t);
+      take.shake *= Math.exp(-6 / FPS);
+      return shotView({ x: 0, ...k, roll: UP }, take.shake, t);
+    },
+    marks: { hit: 60 },
+  },
+  {
     id: 'S10', title: 'End', dur: 5, tune: 'title',
     titleAt: 2.1,
     titleIn: 0.3,        // s: the title's fade in (on the film's clock)
@@ -854,6 +1070,8 @@ export class Take {
     this.stamp = null;
     this.stamps = [];
     this.bubble = null;
+    this.banner = null;
+    this.banners = [];
     this.game = withRandom(this.simRng, () => shot.setup.call(shot, this));
     this.listener ||= this.game.player;     // (a shot's setup may put the ears elsewhere)
     this.view = shot.camera.call(shot, this, 0);
@@ -879,6 +1097,11 @@ export class Take {
     this.stamps.push(this.stamp);
   }
   bubbleAt(kid, text, from, frames) { this.bubble = { kid, text, from, until: from + frames }; }
+  /** #86: the game's corner banner (ui.js banner(): "+2 COMBO ×2", "WAVE 9"), shown from..until. */
+  bannerAt(text, sub, from, frames) {
+    this.banner = { text, sub, from, until: from + frames };
+    this.banners.push(this.banner);
+  }
 
   /** Exponential follow of named numbers (the director's eased camera moves). */
   chase(name, target, rate) {
@@ -961,7 +1184,12 @@ export class Take {
 
 // ------------------------------------------------------------------ the soundtrack
 
-const filmTune = (name) => ({ ...TUNES[name], bpm: BPM });
+/**
+ * A shot's tune at the film's tempo. 'storm' (S14) is the storm's last stage (music.js
+ * STORM_TUNES), the one the game plays under a halo the size of S14's (film-check).
+ */
+export const STORM_FILM_TUNE = STORM_TUNES.at(-1);
+const filmTune = (name) => ({ ...(name === 'storm' ? STORM_FILM_TUNE : TUNES[name]), bpm: BPM });
 
 /** Film time of every music step between a and b (s): the tune of the shot playing then. */
 export function musicSteps(a, b) {
@@ -989,15 +1217,17 @@ export function audioPlan(id) {
 
 // ------------------------------------------------------------------ the browser side
 
-// Clean feed, except the game's own HUD in a hud shot (S11) and its results card in a card
-// shot (S12). Nothing animates on the browser's clock: what moves is set every frame.
+// Clean feed, except the game's own HUD in a hud shot (S11, S14, S15), its corner banner
+// in a banners shot (S14, S15) and its results card in a card shot (S12). Nothing animates
+// on the browser's clock: what moves is set every frame.
 const FILM_CSS = `
 body.film #touch, body.film #motion, body.film #mute, body.film #title-ui, body.film #splash,
 body.film #hint, body.film #ring-hint, body.film #pause, body.film #namecard { display: none !important; }
 body.film:not(.film-hud) #score, body.film:not(.film-hud) #timer, body.film:not(.film-hud) #meter { display: none !important; }
 body.film:not(.film-card) #card { display: none !important; }
+body.film:not(.film-banners) #banner { display: none !important; }
 body.film #stamp, body.film #bubble, body.film #meter, body.film #card { animation: none !important; }
-body.film #score, body.film #timer, body.film #meter, body.film #meter-msg, body.film #card { transition: none !important; }
+body.film #score, body.film #timer, body.film #meter, body.film #meter-msg, body.film #card, body.film #banner { transition: none !important; }
 body.film { cursor: none; }
 #film-speed { position: fixed; top: 4vh; right: 3.5vw; z-index: 30; pointer-events: none; opacity: 0;
   font: 900 3.4vh/1 "Arial Black", system-ui, sans-serif; letter-spacing: .04em; color: #fff;
@@ -1103,6 +1333,7 @@ export async function boot(id, opts = {}) {
   // The game's own UI (ui.js) for the HUD and the results card, fed as main.js feeds it.
   document.body.classList.toggle('film-hud', !!shot.hud);
   document.body.classList.toggle('film-card', !!shot.card);
+  document.body.classList.toggle('film-banners', !!shot.banners);
   let ui = null;
   if (shot.hud || shot.card) {
     const { UI } = await import('./ui.js');
@@ -1110,12 +1341,13 @@ export async function boot(id, opts = {}) {
     document.body.classList.remove('touch');      // the desktop layout, whatever films it
     renderer.resize();
     ui.hud(!!shot.hud);
-    if (shot.hud) ui.score(game.score);
+    if (shot.hud === 'storm') showStorm();
+    else if (shot.hud) ui.score(game.score);
   }
 
   const traces = new Traces(THREE, renderer.scene);
   const stampEl = document.getElementById('stamp'), bubbleEl = document.getElementById('bubble');
-  const cardEl = document.getElementById('card');
+  const cardEl = document.getElementById('card'), bannerEl = document.getElementById('banner');
   stampEl.removeAttribute('class');
   bubbleEl.removeAttribute('class');
   // The film clock's label ("4x", "0.3x"), top right, on every frame the clock is off 1x.
@@ -1135,11 +1367,13 @@ export async function boot(id, opts = {}) {
           if (shot.burst) renderer.puff(e.x, e.y, shot.burst.n, shot.burst.speed);
           renderer.flash(e.kid);
           break;
-        case 'roundEnd': if (shot.hud) ui.score(e.score); break;
-        case 'round': if (shot.hud) ui.score(game.score); break;
+        case 'roundEnd': if (shot.hud && !game.storm) ui.score(e.score); break;
+        case 'round': if (shot.hud && !game.storm) ui.score(game.score); break;
       }
     }
-    if (shot.hud) hudFrame();
+    if (shot.hud === 'storm') showStorm();
+    else if (shot.hud === 'versus') versusFrame();
+    else if (shot.hud) hudFrame();
     traces.sync(take.traces);
     renderer.frame(game, 1 / FPS, t);
     overlays(f);
@@ -1160,6 +1394,34 @@ export async function boot(id, opts = {}) {
       ui.meter(false);
       renderer.aimPoints = null;
     }
+    ui.timer(game.roundT, game.state === 'play' || game.state === 'roundEnd');
+    ui.ring(game.ringCount());
+    renderer.hintW = ui.hintW;
+  };
+
+  // #86: main.js's storm HUD (its showScore and frameRest): the score row with points, combo
+  // and mittens, and the halo count where a duel's timer is. The player is a bot: no aim.
+  function showStorm() {
+    ui.storm({ points: game.points, combo: game.combo, mittens: game.mittens, halo: game.haloCount() });
+    renderer.hintW = ui.hintW;
+  }
+
+  // #86: main.js's duelControls for the HUD: each player's aim as its own preview in the
+  // player's colour (slot 0 P1, 1 P2), the target ring round whoever P1's would meet, no
+  // meter (one meter can't be both players'); then the timer and the ring readout.
+  const versusFrame = () => {
+    let target = null, pts = null;
+    for (let i = 0; i < 2; i++) {
+      const a = take.aims.find((x) => x.slot === i);
+      if (!a) { renderer.hidePreview(i); continue; }
+      const pv = a.preview;
+      renderer.setPreview(pv.points, pv.outcome, { dir: { x: a.dx, y: a.dy }, power: a.power, slot: i, edge: VS_PLAYERS[i].parka });
+      if (i === 0) target = pv.hit;
+      pts = pts ? pts.concat(pv.points) : pv.points;
+    }
+    renderer.setAimTarget(target);
+    renderer.aimPoints = pts;
+    ui.meter(false);
     ui.timer(game.roundT, game.state === 'play' || game.state === 'roundEnd');
     ui.ring(game.ringCount());
     renderer.hintW = ui.hintW;
@@ -1227,6 +1489,16 @@ export async function boot(id, opts = {}) {
       bubbleEl.style.opacity = String(Math.min(1, u * 2) * (1 - out));
       bubbleEl.style.transform = `translate(-50%, calc(-100% - 12px)) scale(${pop.toFixed(4)})`;
     } else bubbleEl.style.opacity = '0';
+
+    // #86: the game's corner banner (ui.js banner(), its own element and look), on the take's frames.
+    const bn = shot.banners ? take.banner : null;
+    const bannerOn = !!bn && f >= bn.from && f < bn.until;
+    if (bannerOn && bannerEl.dataset.key !== `${bn.text}@${bn.from}`) {
+      bannerEl.dataset.key = `${bn.text}@${bn.from}`;
+      bannerEl.querySelector('.b-main').textContent = bn.text;
+      bannerEl.querySelector('.b-sub').textContent = bn.sub;
+    }
+    bannerEl.classList.toggle('show', bannerOn);
   };
 
   let shown = -1;

@@ -1,14 +1,19 @@
 // Film mode under node (no browser):  node tools/film-check.mjs
-// 1. The cut: S1 S2 S11 S5 S6 S7 S8 S13 S12 S9 S10, 67 s. Every shot steps exactly
+// 1. The cut: S1 S2 S11 S5 S6 S7 S8 S13 S12 S9 S14 S15 S10, 77 s (under 80). Every shot steps exactly
 //    duration * 30 frames, the same way twice (seeded), with a finite director camera,
 //    and nothing else knocked out than the script says. No shot ever has more balls in
-//    its halo (or its ring) than the game's cap allows (MAX_RING), on any frame. A shot
+//    its halo (or its ring) than its mode's cap allows (a duel's MAX_RING, Snowball Storm's
+//    STORM.ringMax), on any frame, and no cap is raised. A shot
 //    that runs its clock fast or slow (scale) does it through the game's time (or, in a
 //    real duel, as a playback speed of the same duel) and labels every frame off 1x
 //    ("4x", "0.3x"); no other shot's time runs off 1x but the game's own slow motion.
 // 2. The scripts hit their marks: each beat within ±2 frames of its scripted frame
 //    (S2's ball meets the back of the head, S11's and S13's throws meet Mabel, S8's halo
-//    rises on the hit, S12's card comes up on its frame, ...).
+//    rises on the hit, S12's card comes up on its frame, S14's bot goes down, S15's hit, ...).
+//    #86: S14 is a real seeded Snowball Storm (storm.js, its bots joining and leaving, the
+//    player's bot too) with a big halo of its own (<= its cap of 40), a bot knocked out with the
+//    combo lit, the storm's HUD and banner; S15 a real seeded Duel a friend (versus.js), each
+//    kid played by a bot, both players' aims (the throws they really make) and one hitting the other.
 // 3. Framing: what each shot is about is inside the picture (16:9) (S2, one wide shot:
 //    the whole moon and the whole kid on every frame, no close-up, the ball from the
 //    throw to the bonk, the small stamp clear of the kid; S13: both kids at the throw, then the tracking shot with the ball
@@ -16,9 +21,9 @@
 //    comes at her back, and after the hit the whole lap's ring), S13 is not S2's picture
 //    (angle, colour, stamp, the film's only slow motion: S2 never under 1x), the film's first frame
 //    is the kid on the moon, and the dawn's sun starts behind the moon and rises past its rim.
-// 4. The soundtrack: every cut, S2's bonk, S8's hit and S13's hit on a downbeat at 120
+// 4. The soundtrack: every cut, S2's bonk, S8's hit, S13's, S14's and S15's hits on a downbeat at 120
 //    bpm, louder music, the shot's effects at the frames they happen.
-// 5. ?film=S1..S13 through film.js's boot() with a stand-in for WebGL and the DOM:
+// 5. ?film=S1..S15 through film.js's boot() with a stand-in for WebGL and the DOM:
 //    __film.frame(i) for every frame, and __film.audio(shot) gives a WAV of the same
 //    length (rendered through audio.js against a stand-in OfflineAudioContext). S11's
 //    HUD is the game's own (ui.js's UI and render.js's preview, target ring, tags and
@@ -28,13 +33,19 @@
 //    half the frame height (as it is on a phone); the speed label is on the page on
 //    exactly the frames whose clock is off 1x, reading the clock; and S10 ends on S8's duel's halo under the name: RETURN TO SENDER
 //    with its letters at least 9% of the frame height for the last 2.5 s, and "free in
-//    your browser" under it, all of it in the picture.
+//    your browser" under it, all of it in the picture. #86: S14's page shows the storm's own
+//    HUD (ui.js: points, the combo, mittens, the halo count = the halo on screen) and its
+//    banner on the knock-out; S15's the duel's score and both previews, each edged in its
+//    player's colour, P1's and P2's name tags (render.js's own), and no power meter.
 import fs from 'fs';
 import * as THREE from '../vendor/three/three.module.js';
-import { SHOTS, Take, FPS, BPM, SUN_AT, MUSIC_LEVEL, audioPlan, FILM_SECONDS, speedLabel } from '../src/film.js';
+import { SHOTS, Take, FPS, BPM, SUN_AT, MUSIC_LEVEL, audioPlan, FILM_SECONDS, speedLabel, STORM_FILM_TUNE } from '../src/film.js';
 import { KID, MAX_RING, Game } from '../src/game.js';
 import { bottomUI, stampBox } from '../src/render.js';
 import { CREW } from '../src/crew.js';
+import { STORM, Storm } from '../src/storm.js';
+import { VS_PLAYERS } from '../src/versus.js';
+import { stormTune } from '../src/music.js';
 
 let bad = 0;
 const ok = (c, m) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${m}`); if (!c) bad++; };
@@ -67,8 +78,8 @@ function fingerprint(g) {
 
 // ------------------------------------------------------------------ 1-3: every shot, headless
 
-const CUT = 'S1,S2,S11,S5,S6,S7,S8,S13,S12,S9,S10';
-ok(SHOTS.map((s) => s.id).join() === CUT && FILM_SECONDS >= 65 && FILM_SECONDS <= 69 &&
+const CUT = 'S1,S2,S11,S5,S6,S7,S8,S13,S12,S9,S14,S15,S10';
+ok(SHOTS.map((s) => s.id).join() === CUT && FILM_SECONDS >= 65 && FILM_SECONDS < 80 &&
   SHOTS.every((s, i) => s.start === (i ? SHOTS[i - 1].start + SHOTS[i - 1].dur : 0)),
 `the cut: ${SHOTS.map((s) => `${s.id} ${s.start}-${s.start + s.dur} s`).join(', ')} (${FILM_SECONDS} s)`);
 
@@ -175,6 +186,23 @@ const framing = {
     if (f > 40 && f < 75) r.pip = kidIn(g, take.pip);
     return r;
   },
+  // #86: the storm: every kid on the moon (the one knocked out too), and its whole halo.
+  S14(take) {
+    const g = take.game, r = {};
+    for (const k of g.kids) r[k.name] = kidIn(g, k);
+    let all = true; for (const b of g.balls) if (b.halo) all &&= inFrame(b.x, b.y, 0, 0.99);
+    r.halo = all;
+    return r;
+  },
+  // #86: the duel: both kids, each aim's whole preview while it shows, every ball the two throw.
+  S15(take) {
+    const g = take.game, r = {};
+    for (const k of g.kids) r[k.name] = kidIn(g, k);
+    for (const a of take.aims) { let all = true; const p = a.preview.points; for (let i = 0; i < p.length; i += 2) all &&= inFrame(p[i], p[i + 1]); r[`preview ${a.kid.name}`] = all; }
+    let balls = true; for (const b of g.balls) if (!b.halo) balls &&= inFrame(b.x, b.y);
+    r.balls = balls;
+    return r;
+  },
   S10(take, f) {
     const g = take.game, r = { kid: kidIn(g, g.player) };
     if (f >= 120) {
@@ -224,8 +252,11 @@ for (const s of SHOTS) {
   ok(!clockBad.length, `${s.id}: the clock ${off.length ? `runs off 1x on ${off.length} frames (${Math.min(...speeds).toFixed(2)}x..${Math.max(...speeds).toFixed(2)}x), each labelled` : 'stays at 1x, no label'}` +
     `${clockBad.length ? `; wrong on ${clockBad.length} frames (first ${clockBad[0]})` : ''}`);
   ok(same && finite, `${s.id}: the same take twice (seeded), camera always finite`);
-  ok(most.halo <= MAX_RING && most.ring <= MAX_RING && take.game.capRing === Game.prototype.capRing,
-    `${s.id}: at most ${most.halo} in the halo, ${most.ring} in the ring on any frame (the game's cap of ${MAX_RING}, not raised)`);
+  // The cap of the shot's mode (#86: a storm's is its own, 40), never raised.
+  const cap = take.game.storm ? STORM.ringMax : MAX_RING;
+  ok(most.halo <= cap && most.ring <= cap && take.game.ringMax === cap && take.game.capRing === Game.prototype.capRing,
+    `${s.id}: at most ${most.halo} in the halo, ${most.ring} in the ring on any frame (${take.game.storm ? "Snowball Storm's" : "a duel's"} cap of ${cap}, not raised)`);
+  take.most = most;
   const marks = Object.entries(s.marks).map(([k, want]) => [k, want, take.marks[k]]);
   ok(marks.every(([, want, got]) => got !== undefined && Math.abs(got - want) <= 2),
     `${s.id}: marks ${marks.map(([k, want, got]) => `${k} ${got ?? 'never'} (scripted ${want})`).join(', ') || 'none'}`);
@@ -233,8 +264,8 @@ for (const s of SHOTS) {
   ok(!missed.length, `${s.id}: framing ${missed.length ? missed.join('; ') : `ok (${Object.keys(framing[s.id](take, take.frames - 1)).join(', ')})`}`);
   const hits = take.events.filter((e) => e.type === 'hit');
   const wantHits = s.id === 'S2' || s.id === 'S11' ? 1 : 0;
-  // S8 and S13 film real duels: their knock-outs are the duel's own (S13's is checked below).
-  if (s.id !== 'S8' && s.id !== 'S13') ok(hits.length === wantHits, `${s.id}: ${hits.length} knock-out${hits.length === 1 ? '' : 's'}${hits.map((e) => ` (${e.kid.name}, ${e.trick ?? 'plain'}, frame ${e.f})`).join('')}, want ${wantHits}`);
+  // S8, S13, S14 and S15 film real games: their knock-outs are the game's own (checked below).
+  if (!['S8', 'S13', 'S14', 'S15'].includes(s.id)) ok(hits.length === wantHits, `${s.id}: ${hits.length} knock-out${hits.length === 1 ? '' : 's'}${hits.map((e) => ` (${e.kid.name}, ${e.trick ?? 'plain'}, frame ${e.f})`).join('')}, want ${wantHits}`);
 }
 
 // What the shots are about, beyond the frames.
@@ -396,6 +427,60 @@ for (const s of SHOTS) {
     ok(end && s10.game.haloCount() === end.stats.ring && end.stats.ring > 0 && s10.game.balls.every((b) => b.halo) && s10.game.state === 'title',
       `S10: the moon wears the halo S8's duel built (${s10.game.haloCount()}, its Ring ${end?.stats.ring}), nothing else in the sky, the title arc is up`);
   }
+  // #86: S14, Snowball Storm: a real seeded storm (storm.js's own rules and cap, its bots and
+  // the player's bot, nothing scripted), a bot down on the downbeat with the combo lit under
+  // the halo that storm built (bigger than a duel's cap, never over the storm's), its banner,
+  // and the storm's music for a halo that size.
+  {
+    const t = takes.S14, sh = t.shot, g = t.game, e = t.ko, hitF = t.marks.hit;
+    ok(g instanceof Storm && g.storm && g.ringMax === STORM.ringMax && !Object.hasOwn(g, 'capRing') && !sh.cue && g.kids.every((k) => !k.locked),
+      `S14: a real Snowball Storm (seed ${sh.duelSeed}, storm.js's rules and cap of ${g.ringMax}, nobody locked, no script), wave ${g.wave}, ${g.bots.length} bots on the moon`);
+    const haloAt = e ? t.haloAtKo : null;
+    ok(e && hitF === sh.marks.hit && e.combo > 1 && haloAt > MAX_RING && haloAt <= STORM.ringMax && t.most.halo <= STORM.ringMax,
+      `S14: ${e?.kid.name} goes down on frame ${hitF} (scripted ${sh.marks.hit}), +${e?.gain} at combo x${e?.combo}, under a halo of ${haloAt} ` +
+      `(a duel's cap is ${MAX_RING}, the storm's ${STORM.ringMax}; most on any frame ${t.most.halo}), ${g.points} points`);
+    ok(t.banners.some((b) => b.from === hitF && b.text === `+${e?.gain}` && b.sub === `COMBO ×${e?.combo}`),
+      `S14: the game's banner on the knock-out: ${t.banners.map((b) => `${b.text} ${b.sub} @${b.from}`).join(', ')}`);
+    // The same storm at 1x on a twin: the knock-out on the same frame of it.
+    const twin = sh.duel();
+    let n = 0, at1 = null;
+    while (!at1 && n < FPS * 600) { twin.update(1 / FPS); n++; if (twin.events.some((x) => sh.isKo(x, twin))) at1 = n; twin.events.length = 0; }
+    ok(at1 === t.duelFrom + hitF + 1, `S14: the take is ${(t.duelFrom / FPS).toFixed(1)} s into the storm; played straight, it has the same knock-out ${(at1 / FPS).toFixed(2)} s in`);
+    ok(sh.tune === 'storm' && stormTune(haloAt) === STORM_FILM_TUNE, `S14: the storm's music for a halo of ${haloAt} (${STORM_FILM_TUNE.name}), as the game plays it`);
+  }
+  // #86: S15, Duel a friend: a real seeded duel between two players (versus.js), each kid
+  // played by a bot; each player's aim shows the throw that player really makes, then one
+  // knocks the other out on the downbeat, and the round's stamp names who took it.
+  {
+    const t = takes.S15, sh = t.shot, g = t.game, h = t.hit;
+    const [p1, p2] = [g.player, g.bots[0]];
+    ok(g.versus && g.kids.length === 2 && p2.human && p1.tag?.name === 'P1' && p2.tag?.name === 'P2' && !g.kids.some((k) => k.persona) && !Object.hasOwn(g, 'capRing'),
+      `S15: a real Duel a friend on ${g.level.name} (seed ${sh.duelSeed}): ${g.kids.map((k) => k.tag?.name).join(' and ')}, both human, no bot of the game's own`);
+    ok(h && t.marks.hit === sh.marks.hit && h.ball.owner !== h.kid && g.kids.includes(h.ball.owner),
+      `S15: ${h?.ball.owner.name}'s throw knocks ${h?.kid.name} out on frame ${t.marks.hit} (scripted ${sh.marks.hit})${h?.trick ? `, ${h.trick}` : ''}`);
+    const st = t.stamps.find((s) => s.from === t.marks.hit);
+    ok(st && st.sub === `${h?.ball.owner.name} TAKES THE ROUND`, `S15: the round's stamp: ${st?.text} ${st?.sub}`);
+    // Each aim, frame by frame: the very throw its player lets go of at the end of it.
+    const tt = new Take('S15'), shown = [0, 0], made = [], whole = Math.round(sh.aimLead * FPS);
+    let real = true, together = 0;
+    const thrown = tt.game.thrown;
+    while (tt.step()) {
+      const f = tt.f - 1;
+      for (const a of tt.aims) shown[a.slot]++;
+      if (tt.aims.length === 2) together++;
+      for (const e of tt.fresh) if (e.type === 'throw') made.push({ f, kid: e.kid, ball: e.ball });
+    }
+    for (const th of tt.throws.filter((x) => x.f >= 0 && x.f < tt.frames)) {
+      const m = made.find((x) => x.f === th.f && x.kid === tt.game.kids[th.i]), rec = thrown.find((x) => x.ball === m?.ball);
+      if (!m || !rec || rec.dx !== th.dx || rec.dy !== th.dy || rec.speed !== th.speed) real = false;
+    }
+    ok(shown[0] >= whole && shown[1] >= whole && together >= 10 && real && made.length >= 2,
+      `S15: P1's aim shows ${shown[0]} frames, P2's ${shown[1]} (whole: ${whole}), both at once on ${together}; each is the throw its player then makes (${made.map((x) => `${x.kid.name} @${x.f}`).join(', ')})`);
+    const twin = sh.duel();
+    let n = 0, at1 = null;
+    while (!at1 && n < FPS * 120) { twin.update(1 / FPS); n++; if (twin.events.some(sh.isHit)) at1 = n; twin.events.length = 0; }
+    ok(at1 === t.duelFrom + t.marks.hit + 1, `S15: the take is ${(t.duelFrom / FPS).toFixed(1)} s into the duel; played straight, the same hit ${(at1 / FPS).toFixed(2)} s in`);
+  }
   // #78: S13's speed label (README.md: "4x"): the clock reaches the shot's fast speed and
   // holds it, so most of its sped-up frames read that, and README.md's S13 row says it.
   {
@@ -416,7 +501,7 @@ for (const s of SHOTS) {
   const peak = s8.start + s8.peakAt;
   ok(Math.abs(peak / bar - Math.round(peak / bar)) < 1e-9, `S8's hit at ${peak} s is a downbeat`);
   // The two jokes land on downbeats too: S2's bonk and S13's hit (on their frames, from the takes).
-  for (const id of ['S2', 'S13']) {
+  for (const id of ['S2', 'S13', 'S14', 'S15']) {
     const s = SHOTS.find((x) => x.id === id), at = s.start + takes[id].marks.hit / FPS;
     ok(Math.abs(at / bar - Math.round(at / bar)) < 1e-9, `${id}'s hit at ${at} s is a downbeat`);
   }
@@ -509,10 +594,15 @@ for (const s of SHOTS) {
     const r = F.renderer, at = r.aimTarget;
     seen[i] = {
       score: $('score').innerHTML, scoreOn: $('score').classList.contains('show'),
-      timer: String($('timer').textContent), timerOn: $('timer').classList.contains('show'),
+      timer: String($('timer').textContent), timerOn: $('timer').classList.contains('show'), timerHtml: String($('timer').innerHTML),
       meterOn: $('meter').classList.contains('show'), fill: $('meter-fill').dataset.outcome,
       target: at && !at.self ? at.kid.persona : null, ringOn: r.targetRing?.visible,
       card: $('card').innerHTML, cardOn: $('card').classList.contains('show'),
+      // #86: the corner banner, both preview slots (drawn dots, outline colour), the name tags.
+      banner: $('banner').classList.contains('show') ? `${$('banner').querySelector('.b-main').textContent} ${$('banner').querySelector('.b-sub').textContent}` : null,
+      previews: (r.previews || []).map((p) => (p.points.geometry.drawRange.count > 0 ? p.edge.getHex() : null)),
+      tags: s.hud ? r.nameTags(F.take.game).map((x) => x.name) : [],
+      aims: (F.take.aims || []).map((a) => a.slot),
     };
   };
   // The end title (S10), as boot() built it, through the take's camera at 16:9: the
@@ -541,7 +631,10 @@ for (const s of SHOTS) {
   try { for (let i = 0; i < F.frames; i++) { F.frame(i); probe(i); nameProbe(i); labelProbe(i); n++; } } catch (e) { err = e.message; }
   ok(!labelBad.length && (!s.scale || labelTexts.size > 0),
     `?film=${s.id}: the speed label ${labelTexts.size ? `on the page while the clock is off 1x (${[...labelTexts].join(' ')})` : 'never shown (1x throughout)'}${labelBad.length ? `; wrong on ${labelBad.length} frames (first ${labelBad[0]})` : ''}`);
-  if (s.stamps) {
+  if (s.stamps && !F.take.stamps.length) {
+    // #86: a shot whose game earns no stamp in it (S14's knock-out leaves bots standing) shows none.
+    ok($('stamp').style.opacity === '0', `?film=${s.id}: no stamp in the take, none on the page`);
+  } else if (s.stamps) {
     // The stamp on the page as the take says: its kind (S2's small one) and, if the take
     // places it, its height (--stamp-y); a stamp the take does not place keeps the CSS default.
     const st = F.take.stamp, e = $('stamp'), y = e.style.vars['--stamp-y'];
@@ -559,7 +652,34 @@ for (const s of SHOTS) {
     ok(T?.userData.subCorners.length > 0 && T.children[0].material.map?.image.width <= 8192,
       `?film=${s.id}: the title is models.js's title arc at film size (texture ${T?.children[0].material.map?.image.width}x${T?.children[0].material.map?.image.height})`);
   }
-  if (s.hud) {
+  if (s.hud === 'storm') {
+    // #86: the storm's own HUD (ui.js storm()): its score row and the halo count, every frame.
+    const t = F.take, hit = t.marks.hit, g = t.game, last = seen[F.frames - 1];
+    const pts = (i) => /st-pts">(\d+)</.exec(seen[i].score)?.[1], combo = (i) => /st-combo( on)?">×(\d+)</.exec(seen[i].score);
+    const halo = (i) => Number(/halo (\d+)/.exec(seen[i].timerHtml)?.[1]);
+    ok(body.contains('film-hud') && seen.every((x) => x.scoreOn && x.timerOn) && Number(pts(hit)) === Number(pts(hit - 1)) + t.ko.gain && combo(hit)?.[1] === ' on' && Number(combo(hit)?.[2]) === t.ko.combo,
+      `?film=${s.id}: the storm's score row: ${pts(hit - 1)} points before the knock-out, ${pts(hit)} on it, the combo lit at ×${combo(hit)?.[2]}, ${/aria-label="([^"]*)"/.exec(last.score)?.[1]}`);
+    ok(halo(hit) === t.haloAtKo && halo(F.frames - 1) === g.haloCount() && seen.every((x) => /st-halo/.test(x.timerHtml)),
+      `?film=${s.id}: the halo count where a duel's timer is: ${halo(0)} at the cut in, ${halo(hit)} on the knock-out, ${halo(F.frames - 1)} at the end (on screen ${g.haloCount()})`);
+    ok(seen[hit].banner === `+${t.ko.gain} COMBO ×${t.ko.combo}` && !seen[hit - 1].banner?.startsWith('+') && body.contains('film-banners'),
+      `?film=${s.id}: the game's banner "${seen[hit].banner}" from the knock-out's frame`);
+    const tagged = seen.filter((x) => x.tags.length >= 1).length;
+    ok(tagged === F.frames && seen[hit].tags.includes(t.ko.kid.name),
+      `?film=${s.id}: the bots' name tags (render.js's) on ${tagged} of ${F.frames} frames (${[...new Set(seen.flatMap((x) => x.tags))].join(', ')}), ${t.ko.kid.name}'s on the knock-out`);
+  }
+  if (s.hud === 'versus') {
+    // #86: the duel's HUD: the score, each aim as its own preview edged in its player's
+    // colour, both name tags, no meter.
+    const t = F.take, hit = t.marks.hit, both = seen.filter((x) => x.tags.includes('P1') && x.tags.includes('P2')).length;
+    const p1 = seen.filter((x) => x.previews[0] === VS_PLAYERS[0].parka).length, p2 = seen.filter((x) => x.previews[1] === VS_PLAYERS[1].parka).length;
+    const sc = (i) => seen[i].score.replace(/<[^>]*>/g, '|').split('|').filter((x) => /^\d+$/.test(x)).slice(0, 2).join(':');
+    const want = t.hit?.ball.owner === t.game.player ? '1:0' : '0:1';
+    ok(p1 >= 10 && p2 >= 10 && seen.every((x) => [0, 1].every((i) => (x.previews[i] != null) === x.aims.includes(i))),
+      `?film=${s.id}: P1's preview (#${VS_PLAYERS[0].parka.toString(16)} edge) on ${p1} frames, P2's (#${VS_PLAYERS[1].parka.toString(16)}) on ${p2}, each exactly while that player aims`);
+    ok(both >= F.frames - 2 && seen.every((x) => !x.meterOn) && sc(hit - 1) === '0:0' && sc(hit) === want,
+      `?film=${s.id}: P1 and P2 tags on ${both} of ${F.frames} frames, no meter, the score ${sc(hit - 1)} then ${sc(hit)} on the hit`);
+  }
+  if (s.hud === 'duel') {
     const t = F.take, rel = t.marks.release, hit = t.marks.hit, own = (k) => !Object.hasOwn(F.renderer, k);
     ok(body.contains('film-hud') && F.ui?.constructor.name === 'UI' && own('syncTags') && own('syncMarker') && own('syncEdgeMarkers') && own('syncAimMarks'),
       `?film=${s.id}: the game's own HUD: ui.js's UI, render.js's tags, chevron, edge arrows and aim marks (none replaced by film.js)`);
