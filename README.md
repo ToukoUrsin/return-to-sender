@@ -87,13 +87,13 @@ their lengths and start times.
 | Shot | s | |
 |---|---|---|
 | S1 | 4 | Dawn on Pebble: the kid on the moon from the first frame; the camera orbits, the sun rises behind the kid |
-| S2 | 10 | The joke in one take: a fast flat throw, the lap at 4x (its trail drawn, wide), the kid looks round, the ball comes back over the horizon behind them in slow motion; bonk, pratfall, RETURN TO SENDER |
+| S2 | 10 | The joke in one take: a fast flat throw, the lap at 4x (its trail drawn, wide), the kid looks round, the ball comes back over the horizon behind them (0.5x, medium-wide on the back of the head); bonk, pratfall, RETURN TO SENDER |
 | S11 | 10 | A real duel with the HUD: drag to aim, the preview and the target ring on Mabel, release, the throw hits her from behind, 1:0, GO for round 2 |
 | S5 | 6 | Big Slow: Mabel's lazy lob across the aurora |
 | S6 | 4 | Spinner: the same throw twice from the same spot; one orbits, one drops |
 | S7 | 6 | Double Moon: the figure-eight; Dex ducks |
 | S8 | 8 | The halo: a real seeded duel; round 3 starts on the hit at 4 s and the ring rises |
-| S13 | 6 | Around the World: a real seeded duel; the player's flat throw goes round the moon (4x) and, in slow motion and close on Mabel, comes over the horizon and hits her from behind |
+| S13 | 6 | Around the World, the film's peak: a real seeded duel; the camera rides with the player's flat throw round the moon (4x, the ball in the middle of the frame, the moon turning under it), then at 0.3x it comes over the horizon behind Mabel and hits her from behind; a burst of snow, AROUND THE WORLD, and wide on the lap drawn round the moon in Mabel's green |
 | S12 | 4 | Results: the real results card of S8's duel, a win (2:1, its Ring count), over the moon wearing that halo |
 | S9 | 4 | Newton's Mountain: from the summit by the cannon, round past Pip (4x) and back |
 | S10 | 5 | End: pull back from the haloed moon, the title arc appears |
