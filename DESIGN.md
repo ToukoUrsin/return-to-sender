@@ -55,7 +55,8 @@ Two consequences shape the play:
     highest ball's apoapsis, capped at radius 24), held 1.4 s after the
     last ball so it doesn't pump in and out;
   - the opening's slow motion: close on the back of your head, with the
-    incoming ball in frame.
+    incoming ball in frame (and the bonk's first 1.2 s). Before that the
+    opening frames the whole moon, the bot and your aim's lap (#74).
   It zooms out faster than it zooms in.
 
 ## Numbers (moon 1, "Pebble")
@@ -165,21 +166,34 @@ simulated where there is no formula). That is ≥ 74 px on a phone and ≥ 93 px
 2. Throw:
    - **Lands:** hint "A bit harder, and flatter" (the meter's orbit band shows where to aim).
    - **Escapes:** hint "A bit softer".
-   - After two misses, training wheels: the throw is quietly clamped to within
-     6° of horizontal and into the middle of the orbit band.
-   - **8 s and still no orbit (#58):** "Watch Mabel, or throw to skip": Mabel
-     throws a flat orbit, it comes round and bonks her (RETURN TO SENDER in slow
-     motion). Then "Your turn"; one more miss and round 1 starts anyway.
-     **Change after playtest 5 (#64):** you used to duck, locked, through the
-     demo ("Hold on…"); now you can throw on every frame of it, her ball passes
-     through you, and your throw ends the demo at once (`tools/intro-check.mjs`).
+   - After a miss, training wheels: the next throw is quietly clamped to within
+     6° of horizontal and into the middle of the orbit band (#74: was after two).
+   - **5 s and no throw at all (#58, #74):** "Watch Mabel, or throw to skip":
+     Mabel throws a flat orbit, it comes round and bonks her (RETURN TO SENDER
+     in slow motion), and the duel starts. **Change after playtest 5 (#64):**
+     you used to duck, locked, through the demo ("Hold on…"); now you can throw
+     on every frame of it, her ball passes through you, and your throw ends the
+     demo at once (`tools/intro-check.mjs`).
+   - **Change after playtest 7 (#74: ~45 s from Click to start to the first
+     scored round):** the demo was at 8 s for anyone without an orbit, then
+     "Your turn" and one more miss before the duel. Now it comes only if you
+     haven't thrown, the duel follows it, and 12 s in with nothing of yours
+     flying the duel starts anyway. The card after the opening is a 1.2 s
+     banner with no demo throw. intro-check times ten scripted first runs
+     (good throws, misses, idle, a throw into Mabel's demo) from the start to
+     the first GO: at most 20 s each.
    - **Orbits:** the player kid is frozen in place (controls off, so you can't
      accidentally dodge). The bot ducks. Long lazy ellipses are fast-forwarded
      (up to 3×) through the far side so it never takes more than a few seconds.
-3. At 86% of the lap, time eases to 0.2× and the camera pushes in on the
-   player's head. The ball comes over the horizon behind them. Bonk.
+   - From the first frame the camera shows the whole moon, Mabel included, and
+     the lap you aim (#74: the first aim used to be close on your kid, with
+     Mabel and most of the moon off screen; camera-check).
+3. At 90% of the lap, time eases to 0.3× and the camera pushes in on the
+   player's head (#74: was 86% and 0.2×, ~2 s). The ball comes over the
+   horizon behind them. Bonk.
 4. The lap is drawn as a glowing ring, the postal stamp **RETURN TO SENDER**
-   slams onto the screen, then round 1 starts.
+   slams onto the screen (2.8 s, the close-up for its first 1.2), then round 1
+   starts.
 
 **Change: live slow motion instead of an after-the-fact replay.** The player
 watches the real ball come back in slow motion as it happens; a replay would
@@ -199,9 +213,16 @@ show it a second time after the surprise is spent. The glowing ring gives the
   Moon, one ring around both moons). Each round's survivors stack a little
   higher (0.35 units, for three steps: 4.35–5.7 above the highest ground), so
   by round 3 the moon wears a visible ring of snowballs. Up there a ball never
-  melts and nobody standing reaches it; a live ball that touches one knocks it
-  down, and from then on it flies (and hits) like any other. Everything else
-  still flying is cleared. Each moon's duel starts clean.
+  melts and nobody standing reaches it; a live ball that knocks one (meeting it
+  at a relative speed above their mean speed) bursts it in a puff, and flies
+  on. Everything else still flying is cleared. Each moon's duel starts clean.
+  **Change after playtest 7 (#74: "The halo fell on you" on a player who never
+  jumped):** a knocked ball used to fall and hit like any other, and its hit
+  was the halo's. Now only a jump brings the halo down on anyone (ring-check:
+  in seeded duels a kid who never leaves the ground is never hit by a ball from
+  the halo). A burst ball doesn't rise again, so the knock takes a harder
+  meeting than before (0.6 of the mean speed), or Double Moon's halo at round
+  2's start fell under ring-check's median of 3.
   - **The halo bites (#54, round-3 judges: "it changes nothing about how you
     play").** A jump puts your head in reach of the lower lanes; touch a halo
     ball in the air and it comes down on you (HALO DROP, a knockout; nobody's
@@ -236,7 +257,10 @@ show it a second time after the surprise is spent. The glowing ring gives the
     63% of duels there (38% before the dares; now ~45%). (A bot alone on its
     moon without the 3x was tried first: it took Pebble's drops too, and
     giving them back through Mabel cut Pebble's duels under 45 s.) bot-check
-    holds every moon's novice win rate to at most 55%.
+    holds every moon's novice win rate to at most 55%. **#74:** with knocked
+    halo balls bursting instead of falling on the novice (who stands still),
+    Spinner went back to 62%: Pip aims tighter there now (Spinner's `diff` 0.5,
+    was 0.15), ~48%.
   - The "ROUND 2" banner says "RING OF n"; a faint ring count sits next to the
     score; at the end of the duel the last survivors rise too, the camera
     pulls back to show the whole halo for a beat, and the results card says
@@ -244,10 +268,8 @@ show it a second time after the surprise is spent. The glowing ring gives the
   - Mid-round: a ball that gets 1.15 laps round the system without hitting
     anyone rises into the halo right away, into that round's own lane, so the
     ring grows during play. The first lap still comes back at head height (past
-    1 lap so the thrower's own return comes first). A knocked-down ball has to
-    survive another full lap before it rises again.
-  - Grace: for 1.5 s after GO, carried-over balls (a knocked-down one, say)
-    can't hit anyone.
+    1 lap so the thrower's own return comes first).
+  - Grace: for 1.5 s after GO, carried-over balls can't hit anyone.
   - Why a scripted climb, not physics: with every orbit lethal at head height,
     headless duels (playtest 1, ring-check) never kept more than ~1 ball alive
     into round 2, so the theme's ring was never on screen.
@@ -257,7 +279,7 @@ show it a second time after the surprise is spent. The glowing ring gives the
   (relative speed above their mean speed). Grazing balls in the same lane bump
   (an elastic swap along the line between them) and fly on.
 - Bot difficulty starts at the moon's `diff` (−0.25 Newton's Mountain, −0.15
-  Big Slow … 0.4 Pebble; below 0 is looser than the old easiest) and rises
+  Big Slow … 0.4 Pebble, 0.5 Spinner; below 0 is looser than the old easiest) and rises
   0.06 per round. (#64: the Mountain's was −0.1; with the bots dodging their
   own returns, a novice there wins its rounds by hitting, so its two bots aim
   looser.) The
@@ -330,9 +352,10 @@ every run. `--seed n` checks another sample, `--moon id` one moon.
     the same throw 2–3 times in a row turns the bots careful: no lobs, warm-ups
     or ring throws, any angle, nothing that comes back on the thrower within
     6 s, their own balls watched, a duck instead of a jump under the halo, and
-    a repeated throw is seen coming. Bots on the same moon keep 2.5 units
-    apart. In bot-check an idle player loses every duel, first hit at a
-    median 8.8 s; the repeated drag wins 10% on Pebble.
+    a repeated throw is seen coming. Bots on the same moon keep 4 units
+    apart (see Keeping their distance). In bot-check an idle player loses
+    every duel (CHECKS.md has the first hit's median and the repeated drag's
+    wins on Pebble).
 - **Dodge:** every 50 ms each ball is simulated 0.75 s ahead; if it would hit
   the bot, the bot decides once whether it noticed (more likely at higher
   effort). Then: walk away if there's time, duck if it's high, jump if it's low.
@@ -365,6 +388,13 @@ every run. `--seed n` checks another sample, `--moon id` one moon.
   moon (other kids: 2.5); bot-check asserts ≥ 5 apart in its duels where the
   player doesn't walk (idle, novice, the repeated throw). A ball of the
   player's repeated throw is seen coming 92% of the time (was 85%).
+  **#74 (playtest 7, Double Moon: Pip and Dex on one spot, their tags
+  merged; on a phone Pip stood in the neck by your moon, under your
+  chevron):** two bots keep 4 units apart, measured at the lower ground of the
+  two and 0.15 s ahead at the speed they close (both walking in, they used to
+  slide on to ~3.4), and on Double Moon no bot walks into the neck (1 rad
+  either side of the point facing your moon). bot-check asserts ≥ 3.7 and
+  ≥ 0.9 rad in every mode.
 - **Strong players still get a fight:** in bots-vs-bot duels (the player's
   bot at a fixed effort of 0.6), the player wins 30% overall (#64's run; 33–44%
   before the last bot dodged its own returns, 29% before #23); bot-check asserts 15–50%, with mean duels of 25–50 s per moon.
@@ -429,7 +459,10 @@ priority (trick > round result > info), and a lower one waits until the
 higher one has gone, so "ROUND 2" never cuts off a trick. A stamp lands at
 its usual place (30% down) if that is clear of the kids and your aim, else at
 the nearest clear spot, and holds still once it has landed (#64: SNOWED! sat
-on the player and Pip on Spinner; `Renderer.stampSpot`, camera-check).
+on the player and Pip on Spinner; `Renderer.stampSpot`, camera-check). With
+no room clear of the kids anywhere (a wide shot of Double Moon, kids spread
+top to bottom), it lands smaller, 0.8× then 0.65×; only if even that has no
+room does it sit over a bot in the air or knocked out, never on you (#74).
 
 The results card counts Around the World and (on Double Moon) Moon Bank
 hits, bots returned to sender, and Double Returns you took; the finish
@@ -442,7 +475,9 @@ still and one or two gold "ghost" demo balls fly the moon's idea: a teaching
 shot without text. Ghosts are harmless and leave long gold trails. **#54:**
 the card says "watch the throw · tap to skip" and any tap, click or key skips
 it; a demo ball still up when the round starts fades out during the banner,
-so none is on screen at GO (tools/levels-check.mjs).
+so none is on screen at GO (tools/levels-check.mjs). Straight after the
+opening (#74) Pebble's card is a 1.2 s banner with no demo ball: you have
+just seen the throw (intro-check).
 
 1. **Pebble** — R 10, 4 s lap, one bot. The scripted opening plays here on
    the first run only.
@@ -503,7 +538,11 @@ so none is on screen at GO (tools/levels-check.mjs).
   keyboard reaches every throw a drag can.
 - On a name card, a press (the start of a drag) or F skips it, and the aim
   goes on through the ROUND N banner; a release there is held for GO like a
-  drag's (#58).
+  drag's (#58). **#74 (playtest 7: that drag only dismissed the card):** the
+  release-early buffer is 0.4 s, and a drag let go 0.3 s after its press
+  came a second before GO, so it said "Wait for GO" and was lost. The drag
+  (or key aim) that skipped the card is now held for GO however early it is
+  let go (ui-check).
 - Pause (#58): P, or Esc when not aiming; on phones a pause button beside
   motion and mute (#68: up to 600 px wide the three stack in a column at the
   top right, so the score and its ring line fit between them and the edge).
@@ -617,6 +656,10 @@ so none is on screen at GO (tools/levels-check.mjs).
   timer, wrapped between the icons, not beside the ring where it ran off a
   phone's right edge (ui-check fits the top row at 360–430 px). The title's
   Newton line and keyboard line are white on dark plates.
+  **One hint at a time (#74, playtest 7: during Mabel's demo her orbiting
+  ball brought the ring's line up beside "Watch Mabel, or throw to skip"):**
+  the ring count is the duel's, 0 through the opening; the ring's line waits
+  while the hint line is up, and a new hint line ends it (ui-check).
 
 ## Sound (all WebAudio, no files)
 
