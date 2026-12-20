@@ -23,6 +23,9 @@ On each moon you face its one or two bots (two on Big Slow, Double Moon and Newt
 ## Snowball Storm
 The endless mode, one click from the title: Pebble at night, and bots that keep joining (Mabel, Dex, Pip, and round again in new hats). You have three mittens. The halo never clears: it grows wave after wave, past a duel's 12 (up to 40 snowballs), and the music builds with it. Every bot you knock out scores, an Around the World raises your combo, and your best score waits on the title.
 
+## Duel a friend
+Two players, one keyboard, best of 3 on any moon (on the title screen; not on phones). P1: A/D walk, W jump, S duck, hold Space to aim, or drag with the mouse. P2: the arrow keys, hold Enter to aim. Miss, and your snowball comes round for you, or for your friend.
+
 ## Theme
 Snowballs that become little moons, and a fight that snowballs: every snowball that makes it round a full lap without hitting anyone rises into a halo around the moon, and the halo grows through the duel. It hangs just above everyone's heads: jump into it and a snowball comes down on you, so the bigger it gets, the riskier every jump.
 
