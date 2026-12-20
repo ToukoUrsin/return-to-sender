@@ -7,7 +7,7 @@ Newton's cannonball (A Treatise of the System of the World, published 1728): fir
 ## How to play
 - **Drag back and let go** to throw (keyboard: hold F, aim with the arrow keys, let go). A soft lob lands. A fast, flat throw goes into orbit.
 - The dots show where your throw goes: **white** lands, **blue** orbits, **red** flies off into space. A ring lights up on whoever it will hit, and a warning shows if it is coming back for you.
-- Walk with A/D or the arrows, jump with W or Space, duck with S. On a phone: drag anywhere to throw, buttons to walk and jump.
+- Walk with A/D or the arrows, jump with W or Space, duck with S. On a phone: drag anywhere to throw, buttons to walk, jump and duck.
 - A flat orbit comes back round at head height. Duck, jump, or don't be there.
 - Two of your snowballs in the air at most, and a short reload: one aimed throw beats a spray.
 

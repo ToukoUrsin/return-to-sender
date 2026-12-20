@@ -24,7 +24,8 @@
  *                   orbit speed, over every head but the thrower's: they build the halo,
  *                   and come between the aimed throws, not instead of them; a bot alone on
  *                   its moon opens with more, and a longer breather: bots.js LONE_*)
- *   ringEarly/ring  chance a later throw is a ring throw, in a round's first 15 s / after.
+ *   dare            jumps per s up into a thick halo as a ball comes over (#68, bots.js DARE_*)
+ *   ringEarly/ring chance a later throw is a ring throw, in a round's first 15 s / after.
  *                   (A stall-breaking throw in the round's breather is one too.)
  */
 export const CREW = {
@@ -33,7 +34,7 @@ export const CREW = {
     style: { parka: 0x3fbf7f, accent: 0xffe08a, pants: 0x3a4a5b, boots: 0x5a3a2a },
     trail: 0x7fe0a8,
     glyph: 'lob',     // name tag icon: lob arc / flat arrow / jump marks (render.js syncTags)
-    play: { minDeg: 48, maxDeg: 80, vMin: 0.35, showOff: 0.04, gap: 1.4, aimErr: 1.0, notice: 0.12, noticeOwn: 1.0, dodge: 'walk', hop: 0, still: 0.6, lobs: true, windup: 1.1, ready: 0, preJump: 0, ringOpen: 1, ringEarly: 0.1, ring: 0.05 },
+    play: { minDeg: 48, maxDeg: 80, vMin: 0.35, showOff: 0.04, gap: 1.4, aimErr: 1.0, notice: 0.12, noticeOwn: 1.0, dodge: 'walk', hop: 0, still: 0.6, lobs: true, windup: 1.1, ready: 0, preJump: 0, ringOpen: 1, ringEarly: 0.1, ring: 0.05, dare: 0.25 },
     lines: {
       ownReturn: ['Oh, come ON.', 'That was a lob!', 'Who threw that?'],
       gotHit: ['Lucky.', 'Hey!', 'Rude.'],
@@ -46,7 +47,7 @@ export const CREW = {
     style: { parka: 0x8a5cf6, accent: 0xffd23f, pants: 0x2f3047, boots: 0x3a2f2f },
     trail: 0xb79cff,
     glyph: 'flat',
-    play: { minDeg: -4, maxDeg: 18, vMin: 0.9, showOff: 0.5, gap: 0.8, aimErr: 2.0, notice: 0.1, noticeOwn: 1.1, dodge: 'duck', hop: 0, still: 0.3, lobs: false, windup: 0.25, ready: 0.6, preJump: 0, ringOpen: 3, ringEarly: 0.6, ring: 0.4 },
+    play: { minDeg: -4, maxDeg: 18, vMin: 0.9, showOff: 0.5, gap: 0.8, aimErr: 2.0, notice: 0.1, noticeOwn: 1.1, dodge: 'duck', hop: 0, still: 0.3, lobs: false, windup: 0.25, ready: 0.6, preJump: 0, ringOpen: 3, ringEarly: 0.6, ring: 0.4, dare: 0.45 },
     lines: {
       ownReturn: ["That one doesn't count.", 'Wait, that\'s MINE.', 'Physics is rigged.'],
       gotHit: ['Rematch.', 'Hey!', 'Didn\'t hurt.'],
@@ -59,7 +60,7 @@ export const CREW = {
     style: { parka: 0xf2b630, accent: 0x2a9df4, pants: 0x3b3355, boots: 0x4a3a35 },
     trail: 0xffd27a,
     glyph: 'jump',
-    play: { minDeg: -4, maxDeg: 76, vMin: 0.45, showOff: 0.15, gap: 1.6, aimErr: 2.6, notice: 0.7, noticeOwn: 0.5, dodge: 'panic', hop: 0.9, still: 0.2, lobs: true, windup: 0.6, ready: 0, preJump: 0.85, ringOpen: 2, ringEarly: 0.3, ring: 0.1 },
+    play: { minDeg: -4, maxDeg: 76, vMin: 0.45, showOff: 0.15, gap: 1.6, aimErr: 2.6, notice: 0.7, noticeOwn: 0.5, dodge: 'panic', hop: 0.9, still: 0.2, lobs: true, windup: 0.6, ready: 0, preJump: 0.85, ringOpen: 2, ringEarly: 0.3, ring: 0.1, dare: 0.15 },
     lines: {
       ownReturn: ['WHY IS IT BACK', 'Wait, that\'s MINE!', 'Not again!'],
       gotHit: ['AAAH!', 'Ow ow ow!', 'Hey!'],

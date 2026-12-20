@@ -15,7 +15,14 @@
 //    bot as a hollow dot at once).
 // 5. #58: a press or F on the name card skips it and the aim goes on through the banner;
 //    pause on P / Esc, with a button on phones.
-// 6. #64: the ring counter says "ring N", and explains itself the first time it shows.
+// 6. #64: the ring counter says "ring N", and explains itself the first time it shows
+//    (#68: on its own line under the score, #ring-hint).
+// 7. #68: on a 360-430 px phone the score, its ring line, the icons and the corner banner
+//    fit between the screen's edges without touching (render.js hudRects mirrors style.css).
+// 8. #68: the title's Newton line and keys line sit on dark plates, keys named in words.
+// 9. #68: a duck button on touch screens, held to duck, clear of the other buttons.
+// 10. #68: the results card says how each point was scored in plain rows that add up to
+//    the score (20 seeded novice duels).
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -252,6 +259,8 @@ function transitionEnds(t = '') {
   const quiet = !ring.classList.contains('hint');
   ui.ring(2);
   const first = ring.classList.contains('hint') && ring.classList.contains('on');
+  // #68: the explanation is its own line under the timer (#ring-hint), shown with the hint.
+  const line = document.getElementById('ring-hint').classList.contains('show') && ui.ringHintOn;
   clearTimeout(ui.ringHintTimer);
   const ui2 = new UI();
   ui2.score({ player: 0, bot: 0 });
@@ -259,10 +268,128 @@ function transitionEnds(t = '') {
   ring2.classList.remove('hint');
   ui2.ring(1);
   const again = ring2.classList.contains('hint');
-  const css2 = Object.assign({}, ...rules('#score .ring.hint::after'));
-  ok(labelled && quiet && first && !again && /orbit/.test(css2.content || ''),
-    `the ring reads "ring N" (${labelled}); its first showing explains it for ${RING_HINT_MS / 1000} s (${first}, ${css2.content}), not before (${quiet}) nor in a later session (${!again})`);
+  const text = (read('index.html').match(/<div id="ring-hint">([^<]*)<\/div>/) || [])[1] || '';
+  ok(labelled && quiet && first && !again && line && /orbit/.test(text),
+    `the ring reads "ring N" (${labelled}); its first showing explains it for ${RING_HINT_MS / 1000} s (${first}, "${text}" ${line ? 'shown' : 'not shown'}), not before (${quiet}) nor in a later session (${!again})`);
   delete globalThis.localStorage;
+}
+
+// 7. #68: the top row fits a phone. At 360-430 px wide (portrait heights 740-932, touch or
+//    not), the score row at its widest (SCORE_EM: "● 2:2 ●● ◯ ring 12") and the ring's
+//    first-time line sit between the edges and clear of the pause / motion / mute icons, as
+//    style.css lays them out (render.js hudRects mirrors it: up to ICONS_STACK_W the icons
+//    stack in a column). The CSS says the same: the media query, the line's own element
+//    with its max width, no line beside the ring any more.
+{
+  const { hudRects, ICONS_STACK_W, ICON } = await import(pathToFileURL(path.join(root, 'src/render.js')));
+  let worst = null, n = 0;
+  for (let w = 360; w <= 430; w += 10) {
+    for (const h of [740, 844, 932]) {
+      for (const touch of [true, false]) {
+        const hud = hudRects(w, h, touch, { ringHint: true });
+        const icons = hud.filter((r) => ['mute', 'motion', 'pause'].includes(r.what));
+        for (const r of hud.filter((q) => q.what === 'score' || q.what === 'ring hint')) {
+          n++;
+          if (r.l < 8 || r.r > w - 8) worst = worst || `${w}x${h}${touch ? ' touch' : ''}: the ${r.what} (${r.l.toFixed(0)}..${r.r.toFixed(0)}) runs off the edge`;
+          for (const i of icons) if (r.r > i.l && r.l < i.r && r.b > i.t && r.t < i.b) worst = worst || `${w}x${h}${touch ? ' touch' : ''}: the ${r.what} (${r.l.toFixed(0)}..${r.r.toFixed(0)} x ${r.t.toFixed(0)}..${r.b.toFixed(0)}) runs under the ${i.what} icon`;
+        }
+        if (touch && icons.length !== 3) worst = worst || `${w}x${h}: ${icons.length} icons on touch`;
+      }
+    }
+  }
+  const media = css.match(/@media \(max-width: (\d+)px\) \{([\s\S]*?)\n\}/);
+  const stacked = !!media && Number(media[1]) === ICONS_STACK_W && /#motion \{[^}]*right: max\(10px[^}]*top: calc\(max\(10px, env\(safe-area-inset-top\)\) \+ 48px\)/.test(media[2]) &&
+    /#pause \{[^}]*right: max\(10px[^}]*top: calc\(max\(10px, env\(safe-area-inset-top\)\) \+ 96px\)/.test(media[2]) && ICON.size + ICON.gap === 48;
+  const rh = Object.assign({}, ...rules('#ring-hint'));
+  const fits = rh['max-width'] === `calc(100vw - ${2 * (ICON.size + ICON.edge + 10)}px)` && !/\.ring\.hint::after/.test(css);
+  ok(!worst && stacked && fits, `phone top row: score and ring line clear of the edges and the icons at 360-430 px (${n} layouts${worst ? `; ${worst}` : ''}); icons stack up to ${ICONS_STACK_W} px (${stacked}); the ring line wraps between them (${rh['max-width']})`);
+}
+
+// 8. #68: the title's Newton line and keyboard line read on the white moon: each on a dark
+//    plate (opaque enough), in full white (no faded opacity), and the keyboard line in words,
+//    not arrow glyphs that barely show.
+{
+  const lum = (hex) => { const v = hex.replace('#', ''); return [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16) / 255).reduce((a, c, i) => a + c * [0.2126, 0.7152, 0.0722][i], 0); };
+  const bad = [];
+  for (const cls of ['newton', 'keys']) {
+    const d = Object.assign({}, ...rules(`#title-ui .${cls}`));
+    const bg = (d.background || '').match(/^#([0-9a-f]{6})([0-9a-f]{2})?$/i);
+    const alpha = bg ? parseInt(bg[2] || 'ff', 16) / 255 : 0;
+    if (!bg || lum(bg[1]) > 0.1 || alpha < 0.8) bad.push(`.${cls} plate ${d.background || 'none'}`);
+    if (d.opacity && parseFloat(d.opacity) < 0.95) bad.push(`.${cls} opacity ${d.opacity}`);
+    if (!d.color || lum(d.color) < 0.85) bad.push(`.${cls} colour ${d.color || 'inherited'}`);
+  }
+  const keys = (read('index.html').match(/<p class="keys">([^<]*)<\/p>/) || [])[1] || '';
+  if (/[←→↑↓]/.test(keys)) bad.push('arrow glyphs in the keyboard line');
+  ok(!bad.length && /Left and Right/.test(keys) && /hold F/.test(keys), `title lines on a dark plate in white, keys in words: "${keys}"${bad.length ? ` (${bad.join('; ')})` : ''}`);
+}
+
+// 9. #68: phones get a duck button (hold): on touch only, beside jump, clear of the other
+//    buttons and the meter on a 360 px phone; holding it ducks, letting go stands up.
+{
+  const { Input } = await import(pathToFileURL(path.join(root, 'src/input.js')));
+  const { hudRects } = await import(pathToFileURL(path.join(root, 'src/render.js')));
+  const html = read('index.html');
+  const handlers = {};
+  const btn = { classList: { add() {}, remove() {} }, setPointerCapture() {}, addEventListener: (t, f) => { handlers[t] = f; } };
+  const noop = { addEventListener() {}, setPointerCapture() {} };
+  globalThis.window.addEventListener = () => {};
+  const input = new Input(noop, { btnLeft: null, btnRight: null, btnJump: null, btnDuck: btn });
+  handlers.pointerdown?.({ pointerId: 7, preventDefault() {} });
+  const down = input.duck;
+  handlers.pointerup?.({ pointerId: 7 });
+  const up = input.duck;
+  const hud = hudRects(360, 740, true), buttons = hud.filter((r) => ['walk left', 'walk right', 'jump', 'duck', 'meter'].includes(r.what));
+  const clash = [];
+  for (const a of buttons) for (const b of buttons) if (a !== b && a.r > b.l && a.l < b.r && a.b > b.t && a.t < b.b && a.what < b.what) clash.push(`${a.what} / ${b.what}`);
+  const duck = buttons.find((r) => r.what === 'duck');
+  const cssDuck = Object.assign({}, ...rules('#btn-duck'));
+  ok(/<button id="btn-duck"/.test(html) && /<div id="touch">[\s\S]*btn-duck[\s\S]*<\/div>/.test(html) && down === true && up === false && !clash.length && duck.l > 360 / 2 &&
+    /88px/.test(cssDuck.right || ''), `a duck button on touch screens: held ducks (${down}), let go stands (${!up}); beside jump at ${duck.l.toFixed(0)}..${duck.r.toFixed(0)} px on a 360 px phone, clear of the other buttons and the meter${clash.length ? ` (clash: ${clash.join(', ')})` : ''}`);
+}
+
+// 10. #68: the results card says how each point was scored in short plain rows. Seeded
+//     duels on every moon (a novice against the moon's bots): the card's "You scored N" and
+//     "They scored M" match the score, each side's rows add up to it, every row is a short
+//     sentence naming who did what to whom, and no row says the other side's thing
+//     ("Their 2: ... 2 your own snowballs", "Own returns taken" beside "Their own snowballs").
+{
+  const { scoreRows, POINT_LABELS } = await import(pathToFileURL(path.join(root, 'src/ui.js')));
+  const { Game } = await import(pathToFileURL(path.join(root, 'src/game.js')));
+  const { Bot } = await import(pathToFileURL(path.join(root, 'src/bots.js')));
+  const { Novice } = await import(pathToFileURL(path.join(root, 'tools/novice.mjs')));
+  const { LEVELS } = await import(pathToFileURL(path.join(root, 'src/levels.js')));
+  const { seed, useClock } = await import(pathToFileURL(path.join(root, 'tools/seeded.mjs')));
+  seed(6800); useClock(true);
+  let duels = 0, bad = null;
+  const seen = new Set();
+  for (let li = 0; li < LEVELS.length; li++) {
+    for (let d = 0; d < 4; d++) {
+      const L = LEVELS[li], g = new Game({ level: li, up: L.up ? L.up(false) : Math.PI / 2 });
+      const brains = g.bots.map((k, i) => new Bot(g, k, g.player, i));
+      brains.push(new Novice(g, g.player, () => g.bots.find((b) => !b.ko)));
+      for (let t = 0; t < 300 && g.state !== 'done'; t += 1 / 60) {
+        for (const b of brains) b.update(1 / 60);
+        g.update(1 / 60);
+        for (const e of g.events) if (e.type === 'round') brains.forEach((b) => b.reset());
+        g.events.length = 0;
+      }
+      duels++;
+      const p = scoreRows(g.score, g.stats), sum = (s) => s.rows.reduce((a, r) => a + r[1], 0);
+      for (const r of [...p.you.rows, ...p.them.rows]) seen.add(r[0]);
+      const at = `${L.name} ${g.score.player}:${g.score.bot}`;
+      if (p.you.head !== `You scored ${g.score.player}` || p.them.head !== `They scored ${g.score.bot}`) bad = bad || `${at}: heads "${p.you.head}" / "${p.them.head}"`;
+      if (sum(p.you) !== g.score.player || sum(p.them) !== g.score.bot) bad = bad || `${at}: rows add up to ${sum(p.you)}:${sum(p.them)} (${JSON.stringify(g.stats.points)} / ${JSON.stringify(g.stats.lost)})`;
+      if (p.you.rows.some((r) => r[1] === 0) || p.them.rows.some((r) => r[1] === 0)) bad = bad || `${at}: a row of 0`;
+    }
+  }
+  useClock(false);
+  const labels = [...Object.values(POINT_LABELS.you), ...Object.values(POINT_LABELS.them)];
+  const plain = labels.every((l) => l.length <= 28 && /^(You|They|Their|Your|The halo)\b/.test(l)) &&
+    Object.values(POINT_LABELS.you).every((l) => /them$/.test(l)) && Object.values(POINT_LABELS.them).every((l) => /you$/.test(l));
+  const card = read('src/ui.js').match(/ {2}results\(r, last, total\) \{([\s\S]*?)\n {2}\}/)?.[1] || '';
+  ok(!bad && plain && !/Own returns taken|theirLine|pointRows/.test(card) && /scoreRows\(r\.score, s\)/.test(card),
+    `results card: each side's points in plain rows that add up to the score, over ${duels} seeded duels (rows seen: ${[...seen].join('; ')})${bad ? `; ${bad}` : ''}`);
 }
 
 console.log(fails ? `FAIL: ${fails}` : 'ui checks ok');

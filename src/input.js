@@ -40,7 +40,7 @@ export class Input {
       if (k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
-    window.addEventListener('blur', () => { this.keys.clear(); this.drag = null; this.touchMove = 0; });
+    window.addEventListener('blur', () => { this.keys.clear(); this.drag = null; this.touchMove = 0; this.touchDuck = false; });
 
     canvas.addEventListener('pointerdown', (e) => {
       first();
@@ -84,6 +84,8 @@ export class Input {
     hold(ui.btnLeft, () => (this.touchMove = -1), () => { if (this.touchMove === -1) this.touchMove = 0; });
     hold(ui.btnRight, () => (this.touchMove = 1), () => { if (this.touchMove === 1) this.touchMove = 0; });
     hold(ui.btnJump, () => (this.jumpQueued = true), () => {});
+    // #68: duck while held (phones had no duck, the counter to a ball at head height).
+    hold(ui.btnDuck, () => (this.touchDuck = true), () => (this.touchDuck = false));
   }
 
   /** -1 = screen left, +1 = screen right. */

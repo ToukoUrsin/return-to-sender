@@ -552,9 +552,9 @@ export const SHOTS = [
     // A real duel, filmed: Pebble with the game's own rules (nobody immune, the normal ring
     // cap, its own rounds), Mabel against the player played by a bot, seeded. Whatever halo
     // that duel has built by round 3 is the halo on screen. The seed is the one of 0..0x95f
-    // (with the bots of #64) whose duel the player wins with the fullest halo as round 3
+    // (with the bots of #68, the first of the ties) whose duel the player wins with the fullest halo as round 3
     // starts (8 balls; won 2:1, the ring ends at 8): S12 shows its results card.
-    duelSeed: 0x8f0,
+    duelSeed: 0x359,
     /** The duel: a Game and its bots, all drawing on their own seeded random numbers. */
     duel() { return realDuel('pebble', this.duelSeed, { playerBot: true }); },
     setup(take) {
@@ -981,7 +981,7 @@ export function audioPlan(id) {
 // shot (S12). Nothing animates on the browser's clock: what moves is set every frame.
 const FILM_CSS = `
 body.film #touch, body.film #motion, body.film #mute, body.film #title-ui, body.film #splash,
-body.film #hint, body.film #namecard { display: none !important; }
+body.film #hint, body.film #ring-hint, body.film #pause, body.film #namecard { display: none !important; }
 body.film:not(.film-hud) #score, body.film:not(.film-hud) #timer, body.film:not(.film-hud) #meter { display: none !important; }
 body.film:not(.film-card) #card { display: none !important; }
 body.film #stamp, body.film #bubble, body.film #meter, body.film #card { animation: none !important; }
