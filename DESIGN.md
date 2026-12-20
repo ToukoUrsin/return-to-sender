@@ -144,6 +144,9 @@ steps to cross it.
 - The kid inherits its own walking/jumping velocity, so throws on the run
   behave physically (matters on the spinning moon).
 - A dotted preview: white = lands, ice blue = orbits, red = escapes.
+  **#96:** on a run's aims, until a throw of yours orbits, one line on a dark
+  plate under the meter says it: "white lands · blue orbits · red flies off"
+  (over the meter on phones, clear of the buttons; ui-check fits it).
   - Intro: the whole flight, one full lap.
   - **Change (#42, round-2 judges: "aiming feels like luck", 0 hits from 8
     throws on the hard moons):** rounds used to show only the first 0.4 s.
@@ -153,7 +156,8 @@ steps to cross it.
     see where it's going.
   - The preview flies against every kid, carried round by the moon's spin
     (no walking or jumps: what you can see). When it meets an opponent, that
-    kid gets a target ring in your colour and the dots stop there; when it
+    kid gets a target ring with a dot in your colour (#96: it had four ticks
+    at the diagonals, which read as a "no" sign) and the dots stop there; when it
     comes back at your own head, a small amber warning sign shows by your kid.
   - Escaping throws keep their red dots bold to the end.
   - A novice who wiggles the drag until the ring lights (tools/novice.mjs,
@@ -314,7 +318,8 @@ show it a second time after the surprise is spent. The glowing ring gives the
   (relative speed above their mean speed). Grazing balls in the same lane bump
   (an elastic swap along the line between them) and fly on.
 - Bot difficulty starts at the moon's `diff` (−0.25 Newton's Mountain, −0.15
-  Big Slow … 0.5 Spinner, and −0.45 Pebble since #78; below 0 is looser than the old easiest) and rises
+  Big Slow … 0.5 Spinner, and −0.35 Pebble: −0.45 from #78, raised in #96 with
+  Pebble's free own returns; below 0 is looser than the old easiest) and rises
   0.06 per round. (#64: the Mountain's was −0.1; with the bots dodging their
   own returns, a novice there wins its rounds by hitting, so its two bots aim
   looser.) The
@@ -357,6 +362,22 @@ loads that build from git), it gets 0.9 hits per 10 throws and loses 0:2 in
 Typical (60 duels per moon): wins a round in 60–93%, wins the duel in
 28–62%, median duels 50–90 s. Its biggest killer on Pebble and Big Slow is
 its own returning ball, not the bot.
+
+**Your own returns (#96).** Playtest 10 (two agent playtesters, both ranking
+it first) lost 6 of 6 Pebble duels, "every point against me was my own
+snowball returning", against "Mabel goes easy on you here". Now on Pebble an
+own return still knocks you down (RETURN TO SENDER, the joke stays) but gives
+the bots no point ("free on Pebble" under the stamp): you get up after 1.4 s
+where you fell and the round goes on. On the other moons the first own return
+in each duel is free ("first one's free"). Not in Snowball Storm or Duel a
+friend. The results card counts them ("Own returns, no point to them";
+`Game.freeReturn`, `stats.freeReturns`). While you are down the bots still
+aim at where you get up, and a gentle bot's throw still misses that spot
+(else a knockdown was cover: a spammer won 23%). Pebble's `diff` went from
+−0.45 to −0.35 to keep the spammer at ≤ 20% and the novice at ≤ 90%.
+bot-check's `noduck` mode, a novice who never ducks or jumps (novice.mjs
+NO_DUCK), wins ≥ 60% on Pebble; in every mode no Pebble round is lost to the
+player's own ball, and elsewhere at most one own return a duel is free.
 
 Duels are seeded and run on a counting clock, so the rates are the same
 every run. `--seed n` checks another sample, `--moon id` one moon.
@@ -531,7 +552,11 @@ just seen the throw (intro-check).
 2. **Big Slow** — R 13, 6.5 s lap, two bots. Demo: one long lazy lap.
 3. **Spinner** — R 10, surface turns at 0.45 rad/s, one bot. Demo: the same
    throw twice from the same spot, once with the spin (it orbits) and once
-   against it (it lands). Camera roll is fixed so you see the ground move.
+   against it (it lands). **#96:** the camera rolls with your kid as on the
+   other moons (playtest 10: with the roll fixed so you saw the ground move,
+   "the kid rides to the bottom, drawn upside down, drag direction flips");
+   the turn shows in the sky, Pip riding round and the bent paths
+   (camera-check: upright within 12° from GO, 390x844 and 1280x720).
 4. **Double Moon** — two R 6 moons 19 apart, player and a bot on one, a bot
    on the other. Demo: a figure-eight found by search. Portrait phones get
    the pair stacked vertically (`up` per orientation, chosen at moon start).
@@ -745,8 +770,8 @@ no bots, outside the run (no mittens, no best saved).
   circling stars.
 - Wide shots: kids are drawn up to 1.5x bigger as they shrink on screen
   (a 1x kid 115 → 80 px tall), looks only; hitboxes don't change. Keyed to
-  pixels, not distance, so every whole-moon duel shot (Spinner's still one
-  too) gets the full 1.5x. They grow about chest height (1.2), not the feet,
+  pixels, not distance, so every whole-moon duel shot (Double Moon's still
+  one too) gets the full 1.5x. They grow about chest height (1.2), not the feet,
   so the drawn head stays within 0.45 of the head hitbox (2.1); the legs
   stretch back down most of the way and the boots stand a little in the
   snow. A soft red chevron floats straight up the screen from your kid, a

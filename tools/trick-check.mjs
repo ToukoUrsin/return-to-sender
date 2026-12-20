@@ -82,7 +82,8 @@ const bi = LEVELS.findIndex((L) => L.name === 'Big Slow');
   const cases = [
     ['your hit', (g) => forceHit(g, g.player, g.bot, 0.4), 'points', 'hits'],
     ['their own return', (g) => forceHit(g, g.bot, g.bot, 1.0), 'points', 'own'],
-    ['your own return', (g) => forceHit(g, g.player, g.player, 1.0), 'lost', 'own'],
+    // (#96: one that scores: the duel's free one spent; Pebble's never score, section 4.)
+    ['your own return', (g) => { g.freeUsed = true; g.level = { ...g.level, freeReturns: 'first' }; forceHit(g, g.player, g.player, 1.0); }, 'lost', 'own'],
     ['their hit', (g) => forceHit(g, g.bot, g.player, 0.4), 'lost', 'hits'],
     ['the halo on them', (g) => { const f = g.frame(g.bot); const b = g.throwBall(g.player, f.tx, f.ty, 5); g.haloDrop(b, g.bot); }, 'points', 'halo'],
     ['the halo on you', (g) => { g.player.cooldown = 0; const f = g.frame(g.player); const b = g.throwBall(g.player, f.tx, f.ty, 5); g.haloDrop(b, g.player); }, 'lost', 'halo'],
@@ -146,6 +147,39 @@ const bi = LEVELS.findIndex((L) => L.name === 'Big Slow');
     g.events.length = 0;
   }
   ok(trick?.name === 'AROUND THE WORLD' && trick.kid === b, `real flight: a flat orbit hits the bot behind the thrower after ${t.toFixed(2)} s: ${trick?.name}`);
+}
+
+// 4. #96: your own returns. On Pebble each knocks you down (RETURN TO SENDER) but scores
+//    nothing, and you are up again after GET_UP s with the round going on; on the other moons
+//    the first in a duel is free and the next scores; never free in a storm or a duel of two.
+{
+  const { GET_UP } = await imp('src/game.js');
+  const { Storm } = await imp('src/storm.js');
+  const { Run } = await imp('src/run.js');
+  const own = (g) => { const e = forceHit(g, g.player, g.player, 1.0); const hit = g.events.find((x) => x.type === 'hit'); return { trick: e?.name, free: hit?.free ?? null }; };
+  const g = inPlay(pi);
+  const a = own(g), downA = g.player.ko, stateA = g.state;
+  let t = 0;
+  while (g.player.ko && t < 5) { g.update(1 / 60); g.events.length = 0; t += 1 / 60; }
+  const b = own(g);
+  ok(a.trick === 'RETURN TO SENDER' && a.free === 'pebble' && downA && stateA === 'play' && g.score.bot === 0 && t >= GET_UP && t < GET_UP + 1 &&
+    b.free === 'pebble' && g.state === 'play' && g.stats.freeReturns === 2 && g.stats.ownReturns === 2 && g.stats.lost.own === 0,
+    `Pebble: your own return knocks you down (${a.trick}, ${a.free}), no point (${g.score.player}:${g.score.bot}), up after ${t.toFixed(2)} s, and the next is free too (${g.stats.freeReturns} free)`);
+  const h = inPlay(bi);
+  const c = own(h);
+  while (h.player.ko) { h.update(1 / 60); h.events.length = 0; }
+  const d = own(h);
+  ok(c.free === 'first' && d.free === null && h.score.bot === 1 && h.stats.lost.own === 1 && h.stats.freeReturns === 1 && h.state === 'roundEnd',
+    `Big Slow: the duel's first own return is free (${c.free}), the second scores (${d.free}, ${h.score.player}:${h.score.bot})`);
+  const s = new Storm();
+  for (let i = 0; i < 60 * 20 && s.state !== 'play'; i++) { s.update(1 / 60); s.events.length = 0; }
+  const e = own(s);
+  const run = new Run();
+  run.startVersus(0);
+  const v = run.game;
+  for (let i = 0; i < 60 * 20 && v.state !== 'play'; i++) { v.update(1 / 60); v.events.length = 0; }
+  const f = own(v);
+  ok(e.free === null && s.mittens === 2 && f.free === null && v.score.bot === 1, `never free in Snowball Storm (a mitten lost: ${s.mittens} left) or Duel a friend (${v.score.player}:${v.score.bot})`);
 }
 
 // 3. Card rows and stamps.

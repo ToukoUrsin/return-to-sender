@@ -139,11 +139,14 @@ ui.muteBtn.addEventListener('click', (e) => {
 });
 window.addEventListener('resize', () => renderer.resize());
 
+// #96: the preview dots' legend under the meter, on a run's aims until a throw of yours orbits.
+let dotsTaught = false;
 function startFromTitle() {
   if (run.state !== 'title' || ui.cardOpen) return;     // (#80: not under the controls card)
   sound.start();
   sound.stamp(false);
   ui.title(false);            // the title UI goes now, not on the next frame
+  dotsTaught = false;
   run.start();
 }
 ui.onStart = startFromTitle;
@@ -154,12 +157,13 @@ function startStorm() {
   sound.stamp(false);
   ui.hideCards();
   ui.title(false);
+  dotsTaught = false;
   run.startStorm();
 }
 ui.onStorm = startStorm;
 ui.onTitle = () => { ui.hideCards(); run.showTitle(); };
 ui.onNext = () => { ui.hideCards(); run.next(); };
-ui.onAgain = () => { ui.hideCards(); run.start(); };
+ui.onAgain = () => { ui.hideCards(); dotsTaught = false; run.start(); };
 
 // ------------------------------------------------------------------ Duel a friend (#80)
 
@@ -294,6 +298,7 @@ function handle(e) {
       sound.throw(e.power);
       // Recoil: the camera kicks back against the throw.
       if (e.kid.isPlayer) renderer.kick(-e.ball.vx, -e.ball.vy, 0.18 + 0.2 * e.power);
+      if (e.kid.isPlayer && e.ball.outcome === 'orbit') dotsTaught = true;   // #96: the legend goes
       break;
     case 'splat':
       renderer.splat(e, game);
@@ -317,7 +322,7 @@ function handle(e) {
       // Trick shots get their own stamp and sting (the opening's bonk has its own show).
       if (e.trick && game.state !== 'joke') {
         // #80: in a duel the stamp names the players.
-        ui.trick(e.trick, { laps: e.laps, isPlayer: e.kid.isPlayer, name: e.kid.name, duel: game.versus ? { kid: e.kid.name, thrower: e.ball.owner.name } : null });
+        ui.trick(e.trick, { laps: e.laps, isPlayer: e.kid.isPlayer, name: e.kid.name, free: e.free, duel: game.versus ? { kid: e.kid.name, thrower: e.ball.owner.name } : null });
         sound.sting(e.trick);
         sound.duck(0.25, 1.3);           // make room for the sting
       } else sound.duck(0.45, 0.4);
@@ -344,14 +349,14 @@ function handle(e) {
       ui.hint('');
       // Small, in the corner (#58): aiming is live under it.
       // #79: a storm has waves (a lost mitten starts the wave again), and its halo is the count.
-      if (game.storm) ui.banner(`WAVE ${game.wave}`, game.haloCount() ? `HALO OF ${game.haloCount()}` : '', 1300);
+      if (game.storm) ui.banner(`WAVE ${game.wave}`, game.haloCount() ? `HALO OF ${game.haloCount()}` : '', 1300, true);
       else ui.banner(`ROUND ${e.round}`, game.ringCount() ? `RING OF ${game.ringCount()}` : '', 1300);
       showScore();
       break;
     case 'stormKo':
       // #79: what the knockout was worth, and the combo it is on.
       showScore();
-      ui.banner(`+${e.gain}`, e.combo > 1 ? `COMBO ×${e.combo}` : '', 1100);
+      ui.banner(`+${e.gain}`, e.combo > 1 ? `COMBO ×${e.combo}` : '', 1100, true);
       break;
     case 'stormOver':
       setTimeout(() => ui.stormOver(e.result, e.best, e.isBest), e.result.halo ? 2200 : 1200);
@@ -359,7 +364,7 @@ function handle(e) {
       break;
     case 'state':
       // The banner's end, named: a release before it says "Wait for GO".
-      if (e.state === 'play') { ui.banner('GO!', '', 700); keyFromSkip = false; }
+      if (e.state === 'play') { ui.banner('GO!', '', 700, !!game.storm); keyFromSkip = false; }
       break;
     case 'results':
       // With a halo, the camera pulls back to show it for a beat before the card.
@@ -579,6 +584,7 @@ function soloControls(dt) {
     // The reload and the balls you may still have in the air (#54), in a duel.
     const reload = game.state === 'play' ? { ready: 1 - p.cooldown / game.throwCd(p), left: Math.max(0, MAX_IN_AIR - game.inAir(p)), max: MAX_IN_AIR } : null;
     ui.meter(true, curveFrac(pv.speed, t.curve), mb.band, pv.outcome, !!whyNot(game, p), mb.ref, reload);
+    ui.meterLegend(!dotsTaught);
     p.windup = t.frac;
     renderer.aimPoints = pv.points;
     // Turn to face the throw.

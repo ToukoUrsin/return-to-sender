@@ -203,9 +203,11 @@ function transitionEnds(t = '') {
   //     knocked out by its own ball shows at once (its dot hollow), and main.js redraws the
   //     score on every hit.
   {
-    const g = new Game({ level: 0 });
+    // (#96: one that scores: on Big Slow once the duel's free one is spent; Pebble's are free.)
+    const g = new Game({ level: 1 });
     while (g.state !== 'play') g.update(1 / 60);
     g.events.length = 0;
+    g.freeUsed = true;
     const p = g.player, b = { id: 9e6, x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0, r: 0.3, owner: p, age: 5, cleared: true, swept: 6.3, prevAng: 0, outcome: 'orbit', apo: 12, banked: false };
     g.onHit(b, p);
     const batch = g.events.map((e) => e.type);
@@ -785,6 +787,105 @@ function transitionEnds(t = '') {
   }
   globalThis.document = savedDoc; globalThis.window = savedWin;
   ok(cssOk && !bad, `DUCK! on Pebble, big and centred on your kid: ${rows.join('; ')}; style.css matches duckCueBox (${cssOk})`);
+}
+
+// 17. #96 (playtest 10): the preview dots' legend under the meter on a run's aims until a throw
+//     of yours orbits, on screen and off the touch buttons; the target ring a ring with a dot
+//     (it had four diagonal ticks: a "no" sign); the aim hint hidden under PAUSED; the title's
+//     lines and buttons gone the frame the Duel a friend card opens, back with its close; a tap
+//     on the tagline starts like "Tap to start"; the storm's banner set off the night sky; a
+//     free own return's stamp says so, and the results card counts them.
+{
+  const { LEGEND, legendRect, touchButtons, Renderer } = await import(pathToFileURL(path.join(root, 'src/render.js')));
+  const { trickRows, FREE_SUB } = await import(pathToFileURL(path.join(root, 'src/ui.js')));
+  const html = read('index.html'), main = read('src/main.js');
+  // The legend: its words, hidden unless #meter.legend (and under a refusal), wired in main.js.
+  const words = (html.match(/<div id="meter-legend">([\s\S]*?)<\/div>/)?.[1] || '').replace(/<[^>]+>/g, '');
+  const lg = Object.assign({}, ...rules('#meter-legend')), lgOn = Object.assign({}, ...rules('#meter.legend #meter-legend'));
+  const lgNo = Object.assign({}, ...rules('#meter.legend.no #meter-legend')), lgTouch = Object.assign({}, ...rules('body.touch #meter-legend'));
+  const cssOk = lg.display === 'none' && lgOn.display === 'block' && lgNo.display === 'none' && parseFloat(lg['font-size']) === LEGEND.font &&
+    parseFloat(lg.top) === LEGEND.off && parseFloat(lgTouch.bottom) === LEGEND.off;
+  const wired = /ui\.meterLegend\(!dotsTaught\)/.test(main) && /e\.kid\.isPlayer && e\.ball\.outcome === 'orbit'\) dotsTaught = true/.test(main) &&
+    /function startFromTitle\(\)\s*\{[^}]*dotsTaught = false/.test(main);
+  const fit = [];
+  let fitBad = 0;
+  for (const [W, H, touch] of [[1280, 720, false], [390, 844, true], [360, 780, true], [844, 390, true]]) {
+    const r = legendRect(W, H, touch);
+    const onScreen = r.l >= 0 && r.r <= W && r.t >= 0 && r.b <= H;
+    const clear = !touch || touchButtons(W, H).every((b) => r.r <= b.l || r.l >= b.r || r.b <= b.t || r.t >= b.b);
+    if (!onScreen || !clear) fitBad++;
+    fit.push(`${W}x${H}${touch ? ' touch' : ''} ${Math.round(r.l)}..${Math.round(r.r)} x ${Math.round(r.t)}..${Math.round(r.b)}${onScreen ? '' : ' OFF SCREEN'}${clear ? '' : ' ON A BUTTON'}`);
+  }
+  ok(words === LEGEND.text && cssOk && wired && !fitBad, `the dots' legend "${words}" under the meter until your first orbit (css ${cssOk}, main.js ${wired}): ${fit.join('; ')}`);
+
+  // The DOM parts, with a stand-in that keeps listeners.
+  const cls = () => { const s = new Set(); return { add: (...c) => c.forEach((x) => s.add(x)), remove: (...c) => c.forEach((x) => s.delete(x)), toggle: (c, on) => { (on ?? !s.has(c)) ? s.add(c) : s.delete(c); return s.has(c); }, contains: (c) => s.has(c) }; };
+  const els = {};
+  const el = (id) => (els[id] ||= {
+    id, classList: cls(), style: { setProperty() {} }, dataset: {}, on: {}, addEventListener(t, f) { this.on[t] = f; }, setAttribute() {}, appendChild() {}, focus() {}, blur() {},
+    querySelector: (q) => el(`${id} ${q}`), querySelectorAll: () => [], contains: () => false, offsetWidth: 0, textContent: '', innerHTML: '',
+  });
+  const savedDoc = globalThis.document, savedWin = globalThis.window;
+  globalThis.document = { getElementById: el, body: { classList: cls() }, createElement: () => el(`new-${Math.random()}`), activeElement: null };
+  globalThis.window = { matchMedia: () => ({ matches: false }), innerWidth: 390, innerHeight: 844 };
+  const { UI } = await import(pathToFileURL(path.join(root, 'src/ui.js')));
+  const ui = new UI();
+  ui.meterLegend(true);
+  const legendOn = els.meter.classList.contains('legend');
+  ui.meterLegend(false);
+  const legendOk = legendOn && !els.meter.classList.contains('legend');
+  // Paused: body.paused, and style.css hides the hint (and the meter, the hand) under it.
+  ui.pause(true);
+  const paused = document.body.classList.contains('paused');
+  ui.pause(false);
+  const hides = ['#hint', '#hand', '#meter'].every((s) => Object.assign({}, ...rules(`body.paused ${s}`)).visibility === 'hidden');
+  const pauseOk = paused && !document.body.classList.contains('paused') && hides;
+  // Duel a friend's card: the title UI goes the frame it opens, comes back with Back.
+  ui.title(true);
+  ui.controlsCard(['Pebble'], 0, () => {}, () => ui.hideCards());
+  const under = els['title-ui'].classList.contains('under-card');
+  ui.hideCards();
+  const back = !els['title-ui'].classList.contains('under-card') && els['title-ui'].classList.contains('show');
+  const uc = Object.assign({}, ...rules('#title-ui.show.under-card'));
+  const cardOk = under && back && uc.visibility === 'hidden' && uc['pointer-events'] === 'none';
+  // The tagline: a tap starts the run.
+  let started = 0;
+  ui.onStart = () => started++;
+  els['title-ui .newton']?.on.click?.({ stopPropagation() {} });
+  const taglineOk = started === 1 && /<p class="newton">/.test(html);
+  // The storm's banner: .night for WAVE N, an ice rule and a full-white line.
+  ui.banner('WAVE 2', 'HALO OF 3', 1300, true);
+  const night = els.banner.classList.contains('night');
+  ui.banner('ROUND 2', '', 1300);
+  const nb = Object.assign({}, ...rules('#banner.night')), nbSub = Object.assign({}, ...rules('#banner.night .b-sub'));
+  const nightOk = night && !els.banner.classList.contains('night') && /#8fb4ff/i.test(nb['box-shadow'] || '') && nbSub.opacity === '1' &&
+    /ui\.banner\(`WAVE \$\{game\.wave\}`[^\n]*, true\)/.test(main);
+  // A free own return: its stamp line, and the results card's row.
+  const subs = [];
+  ui.stamp = (text, kind, ms, sub) => subs.push(sub);
+  ui.trick('RETURN TO SENDER', { isPlayer: true, free: 'pebble' });
+  ui.trick('RETURN TO SENDER', { isPlayer: true, free: 'first' });
+  ui.trick('RETURN TO SENDER', { isPlayer: true });
+  const row = trickRows({ atw: 0, freeReturns: 2 }).find((r) => /no point/.test(r[0]));
+  const freeOk = subs[0] === FREE_SUB.pebble && subs[1] === FREE_SUB.first && subs[2] === 'YOUR OWN BALL' && row?.[1] === 2 && /free: e\.free/.test(main);
+  globalThis.document = savedDoc; globalThis.window = savedWin;
+  ok(legendOk && pauseOk && cardOk && taglineOk && nightOk && freeOk,
+    `legend class ${legendOk}; paused hides the aim hint ${pauseOk}; title UI under the Duel a friend card ${cardOk}; tagline tap starts ${taglineOk}; ` +
+    `storm banner off the night ${nightOk}; free own return stamps "${subs[0]}" / "${subs[1]}" and the card's row "${row?.[0]}" ${freeOk}`);
+
+  // The target ring, through the Renderer: a ring and a dot, no ticks.
+  const ctx2d = new Proxy({}, {
+    get: (_, k) => (String(k).startsWith('create') ? () => ({ addColorStop() {} }) : k === 'measureText' ? (t) => ({ width: 10 * String(t).length }) : k === 'getImageData' ? () => ({ data: new Uint8ClampedArray(4) }) : () => {}),
+    set: () => true,
+  });
+  globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d, style: {} }), body: { classList: { contains: () => false } } };
+  globalThis.window = { innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1 };
+  const gl = { info: { render: { calls: 0, triangles: 0 } }, domElement: {}, setPixelRatio() {}, getPixelRatio: () => 1, setSize() {}, render() {} };
+  const rr = new Renderer({}, { gl });
+  const kinds = rr.targetRing.children.map((c) => c.geometry.type);
+  globalThis.document = savedDoc; globalThis.window = savedWin;
+  ok(kinds.filter((k) => k === 'RingGeometry').length === 2 && kinds.filter((k) => k === 'CircleGeometry').length === 2 && kinds.length === 4,
+    `the target ring is a ring with a dot in the middle, no ticks (${kinds.join(', ')})`);
 }
 
 console.log(fails ? `FAIL: ${fails}` : 'ui checks ok');

@@ -161,7 +161,7 @@ export class Run {
 
   totals() {
     const t = {
-      moons: 0, mittensLost: 0, mittens: this.mittens, hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0,
+      moons: 0, mittensLost: 0, mittens: this.mittens, hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0, freeReturns: 0,
       played: this.results.length, out: null,
     };
     for (const r of this.results) {
@@ -173,6 +173,7 @@ export class Run {
       t.ownReturns += r.stats.ownReturns;
       t.doubleReturns += r.stats.doubleReturns || 0;
       t.botReturns += r.stats.botReturns || 0;
+      t.freeReturns += r.stats.freeReturns || 0;
     }
     // Out of mittens: the moon the run ended on.
     const last = this.results.at(-1);

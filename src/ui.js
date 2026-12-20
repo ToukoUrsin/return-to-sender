@@ -99,6 +99,8 @@ export const TRICKS = {
   // #64: the halo deciding a knockout reads as the halo, and says on whom it came down.
   'HALO DROP': { cls: 't-halo', text: 'THE HALO!', sub: (i) => (i.isPlayer ? 'IT CAME DOWN ON YOU' : `IT CAME DOWN ON ${String(i.name || 'THEM').toUpperCase()}`) },
 };
+/** #96: the line under your own return's stamp when it scored nothing (Game.freeReturn). */
+export const FREE_SUB = { pebble: 'FREE ON PEBBLE', first: 'FIRST ONE’S FREE' };
 
 // ---------------------------------------------------------------- Duel a friend (#80)
 
@@ -164,6 +166,8 @@ export function trickRows(s, multiBody = false) {
   if (s.bank || multiBody) rows.push(['Moon Bank', s.bank || 0, 't-bank']);
   if (s.botReturns) rows.push(['Bots returned to sender', s.botReturns, 't-rts']);
   if (s.doubleReturns) rows.push(['Double Returns taken', s.doubleReturns, 't-double']);
+  // #96: your own returns that cost you nothing (all of them on Pebble, a duel's first elsewhere).
+  if (s.freeReturns) rows.push(['Own returns, no point to them', s.freeReturns, 't-rts']);
   if (s.haloDrops) rows.push(['Halo drops', s.haloDrops, 't-halo']);
   return rows;
 }
@@ -202,6 +206,9 @@ export class UI {
     this.onNext = null;
     this.onAgain = null;
     this.startBtn.addEventListener('click', (e) => { e.stopPropagation(); this.onStart?.(); });
+    // #96: the tagline's plate sits over the moon a tap on the screen would start from: a tap
+    // on it starts too (it took the tap and did nothing on a phone).
+    this.titleEl?.querySelector?.('.newton')?.addEventListener('click', (e) => { e.stopPropagation(); this.onStart?.(); });
     // #79: Snowball Storm, one click from the title.
     this.onStorm = null;
     this.stormBtn = $('storm');
@@ -293,9 +300,12 @@ export class UI {
   }
 
   /** ROUND N (over RING OF N) and GO! (#58): the small banner in the top-left corner, for ms. */
-  banner(text, sub = '', ms = 1200) {
+  banner(text, sub = '', ms = 1200, night = false) {
     const el = (this.bannerEl ||= $('banner'));
     if (!el) return;
+    // #96: a storm's banner (WAVE N over HALO OF N) sits on the night sky, darker than its
+    // plate: an ice rule round the plate and a full-white line under it (style.css #banner.night).
+    el.classList.toggle('night', night);
     el.querySelector('.b-main').textContent = text;
     el.querySelector('.b-sub').textContent = sub;
     el.classList.add('show');
@@ -315,7 +325,7 @@ export class UI {
     const t = TRICKS[name];
     if (!t) return;
     // #80: in a duel the line names the players (info.duel: { kid, thrower } names).
-    const sub = info.duel ? duelTrickSub(name, { ...info, ...info.duel }) : typeof t.sub === 'function' ? t.sub(info) : t.sub;
+    const sub = info.duel ? duelTrickSub(name, { ...info, ...info.duel }) : FREE_SUB[info.free] || (typeof t.sub === 'function' ? t.sub(info) : t.sub);
     this.stamp(t.text || name, `big trick ${t.cls}`, 1900, sub, 2);
   }
 
@@ -538,6 +548,13 @@ export class UI {
     }
   }
 
+  /** #96: the dots' legend under the meter ("white lands · blue orbits · red flies off"). */
+  meterLegend(on) {
+    if (on === this.legendOn) return;
+    this.legendOn = on;
+    this.meterEl.classList.toggle('legend', on);
+  }
+
   /** A throw went: the meter goes now, whatever refusal it was still showing (#54). */
   meterDone() {
     this.meterNoUntil = 0;
@@ -693,6 +710,7 @@ export class UI {
   }
 
   hideCards() {
+    this.titleEl?.classList.remove('under-card');
     this.cardEl.className = '';
     this.cardOpen = false;
     this.cardKind = null;
@@ -704,6 +722,9 @@ export class UI {
    */
   controlsCard(moons, picked, onStart, onBack) {
     this.vsPicked = picked;
+    // #96: the title's tagline, key line and buttons go the frame the card opens (back with
+    // the card's close: hideCards).
+    this.titleEl.classList.add('under-card');
     this.openCard(controlsCardHtml(moons, picked), 'Start duel', () => onStart?.(this.vsPicked),
       { cls: 'vs', kind: 'controls', second: ['Back', onBack] });
     this.cardEl.querySelectorAll?.('.moon-pick').forEach((b) => b.addEventListener('click', (e) => {
@@ -762,6 +783,8 @@ export class UI {
   pause(on) {
     this.paused = on;
     $('pause-ui')?.classList.toggle('show', on);
+    // #96: the aim hint (and the opening's hand) wait under PAUSED, not over it (style.css).
+    document.body.classList.toggle('paused', on);
     const b = $('pause');
     b?.setAttribute('aria-pressed', String(on));
     b?.setAttribute('aria-label', on ? 'Resume' : 'Pause');
