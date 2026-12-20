@@ -109,6 +109,16 @@ const readOf = (g) => { let r = reads.get(g); if (!r) reads.set(g, r = { mobile:
 
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 
+/**
+ * A dodge decision as Bot.decided keeps it: every one in the same shape (#72: a dozen shapes
+ * of them kept throwing scanThreats out of optimized code, "wrong map", and unoptimized its
+ * float maths allocated ~50 KB a frame: perf-check's budget).
+ */
+const plan = (o) => ({
+  act: o.act, t: o.t, dir: o.dir ?? 0, lead: o.lead ?? null, hh: o.hh ?? 0,
+  high: !!o.high, long: !!o.long, hold: !!o.hold, lastPlan: !!o.lastPlan, ring: !!o.ring, early: !!o.early, steep: !!o.steep,
+});
+
 function gauss() {
   return (Math.random() + Math.random() + Math.random() - 1.5) * 1.414;
 }
@@ -150,6 +160,17 @@ export class Bot {
     this.hopT = 0;
     this.slice = 2.5;           // ms of aim search per frame (film mode: Infinity, one frame)
     this.ringBalls = new Set();
+    // #72: every field a Bot ever has, here and in this order, so every Bot has one shape (fields
+    // added later, in different orders per bot, kept throwing scanThreats out of optimized
+    // code: perf-check's allocation budget). Fractions start as fractions (Probe's reason).
+    this.aimJob = null; this.primed = false; this.aimFrom = 0.5; this.throws = 0; this.lobs = 0;
+    this.aimAt = 0.5; this.lastAim = 0.5; this.nextRing = false; this.stall = false; this.ringJob = false; this.rings = 0;
+    this.probe = new Probe(); this.probe2 = new Probe(); this.probe3 = new Probe(); this.probe4 = new Probe();
+    this.sp = new Probe(); this.th = { x: 0.5, y: 0.5 };
+    this.ownBody = null; this.ownMoon = null; this.spinC = 0.5; this.spinS = 0.5;
+    this.gx = new Float64Array(4 * GUARD_N); this.gy = new Float64Array(4 * GUARD_N);
+    this.gk = new Int8Array(4); this.gc = new Int8Array(4); this.gcl = new Int8Array(4); this.gn = 0;
+    this.guardAt = 0.5; this.guardAway = 1;
   }
 
   /** This bot's play style (crew.js): how it throws, dodges and fidgets. */
@@ -781,7 +802,7 @@ export class Bot {
       else if ((own || !b.owner.isPlayer) && this.careful) p0 = Math.max(p0, OWN_CAREFUL);
       // ...and the player's same throw again is no surprise.
       else if (b.owner.isPlayer && !k.isPlayer) p0 = Math.max(p0, SPAM_NOTICE * this.spamRead);
-      if (Math.random() > p0) { this.decided.set(b.id, { act: 'none', t: hitT }); continue; }
+      if (Math.random() > p0) { this.decided.set(b.id, plan({ act: 'none', t: hitT })); continue; }
       let act;
       if (lastOwn) act = this.ownDodge(hitT, hitH, b, steep);
       else if (ring && hitH > KID.duckY + KID.duckR + b.r) {
@@ -808,7 +829,7 @@ export class Bot {
       } else {
         act = { act: 'jump', t: hitT };
       }
-      this.decided.set(b.id, act);
+      this.decided.set(b.id, plan(act));
     }
   }
 
