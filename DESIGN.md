@@ -832,9 +832,9 @@ WebGL and plays bot duels on every moon at 1280×720 and 390×844):
 
 | | Budget | Measured |
 |---|---|---|
-| JS per frame (this machine; phones ~4–6× slower) | avg ≤ 2.5 ms, p95 ≤ 5 ms | avg 0.2–0.9 ms (the storm the most), p95 ≤ 3 ms |
+| JS per frame (a desktop CPU; phones ~4–6× slower) | avg ≤ 2.5 ms, p95 ≤ 5 ms | avg 0.1–0.6 ms (the storm the most), p95 ≤ 1.6 ms |
 | Draw calls | ≤ 100 | averages 43–70, at most 81 (was 137–227) |
-| Allocation per frame | ≤ 128 KB (a 16 MB young generation fills every ~2 s, each scavenge < 1 ms) | ~30–60 KB in duels, ~115 KB in the storm's 40-ball halo |
+| Allocation per frame | ≤ 128 KB (a 16 MB young generation fills every ~2 s, each scavenge < 1 ms) | ~30–75 KB in duels, ~115–125 KB in the storm's 40-ball halo |
 | Pixel ratio | ≤ 1.5 on touch screens, ≤ 2 elsewhere | |
 
 How: kids merge their rigid parts into vertex-coloured meshes (28 → 14
