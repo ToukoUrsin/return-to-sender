@@ -54,7 +54,7 @@ To run it locally: `python3 -m http.server 8000` in this folder and open http://
 - The game is 2D physics in a plane, drawn in 3D.
 - A duel's halo holds at most 12 balls, Snowball Storm's 40; the oldest puffs away.
 - The checks run in node, not in a real browser; visuals were checked by projecting the scene, not by screenshots. [tools/browser-smoke.md](tools/browser-smoke.md) lists the clicks for a smoke run in a real browser, read through `window.__rts.smoke()`.
-- A beginner still loses some duels outright (the simulated novice above loses 0:2 in 88 of 300).
+- A beginner still loses some duels outright (the simulated novice above loses 0:2 in 67 of 300).
 
 ## Film mode (the trailer)
 

@@ -896,7 +896,7 @@ WebGL and plays bot duels on every moon at 1280×720 and 390×844):
 |---|---|---|
 | JS per frame (a desktop CPU; phones ~4–6× slower) | avg ≤ 2.5 ms, p95 ≤ 5 ms | avg 0.1–0.6 ms (the storm the most), p95 ≤ 1.6 ms |
 | Draw calls | ≤ 100 | averages 48–70, at most 81 (was 137–227; Pebble 51 since its dawn look, #97) |
-| Allocation per frame | ≤ 128 KB (a 16 MB young generation fills every ~2 s, each scavenge < 1 ms) | ~30–75 KB in duels, ~115–127 KB in the storm's 40-ball halo (#97: the props shift the seeded storm; see below) |
+| Allocation per frame | ≤ 128 KB (a 16 MB young generation fills every ~2 s, each scavenge < 1 ms) | ~24–77 KB in duels, ~78–82 KB in the storm's 40-ball halo (was ~115–129 KB before #100; see below) |
 | Pixel ratio | ≤ 1.5 on touch screens, ≤ 2 elsewhere | |
 
 How: kids merge their rigid parts into vertex-coloured meshes (28 → 14
@@ -915,9 +915,18 @@ and geometry, so more props on Pebble mean a different seeded storm (the halo's
 low point went 34 → 35). With Pebble's sled, fence and lantern the storm
 measures ~127 KB a frame (main: 111–120); without them, the same code measures
 main's numbers again, and none of the new code appears among the allocators.
-The props cost nothing per frame, but the storm now sits 1 KB under budget:
-cutting its allocation (updateCamera and the bots' scoring lead) is its own
-issue.
+The props cost nothing per frame, but the storm now sat 1 KB under budget, and
+a clean run measured 128.6 KB on a phone.
+
+**#100: one shape for every snowball.** The storm's top allocators were the
+ball step (`stepBalls`, ~31 KB a frame) and the bots' threat scan (~20 KB),
+and `--trace-deopt` showed both dropping their code again and again ("wrong
+map"), as the name tags did in #88. Balls came from several object literals
+(a throw, a ghost, the bot's demo, perf-check's halo filler), and a halo lift,
+a knock or a bump added fields later. Now `newBall()` (game.js) builds every
+ball with every field it will ever have, and perf-check's halo filler uses it
+too. The storm went from ~125 to ~80 KB a frame on both screens, with the same
+seeded game (the halo's low point is still 35).
 
 At run time a frame meter (`src/perf.js`) watches 5 s windows; if a whole
 window averages over 20 ms a frame, quality steps down once: pixel ratio 1,
