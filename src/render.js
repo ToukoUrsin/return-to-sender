@@ -94,6 +94,9 @@ export function bannerBox(w, h, x, y, text, sub = '') {
  * 2.6vmin, 22px) with .2em spacing, .4em under it; tilted up to 10 deg. (The slam starts at
  * 2.2x for 0.28 s: the box is where it lands.)
  */
+/** #74: the sizes a stamp may land at (style.css --stamp-scale), largest first: see stampSpot. */
+export const STAMP_SCALES = [1, 0.8, 0.65];
+
 export function stampBox(w, h, text, sub = '', kind = 'big') {
   const vmin = Math.min(w, h) / 100, cl = (lo, v, hi) => Math.min(hi, Math.max(lo, v));
   const info = /\binfo\b/.test(kind), small = /\bsmall\b/.test(kind);
@@ -941,7 +944,16 @@ export class Renderer {
   stampSpot(game, text, sub = '', kind = 'big') {
     const w = this.w || 1, h = this.h || 1, b = stampBox(w, h, text, sub, kind);
     const anchor = { x: w / 2, y: (/\bsmall\b/.test(kind) ? 0.22 : 0.3) * h };
-    return this.freeSpot(game, b.hw + 4, b.hh + 4, `stamp ${kind}`, { anchor });
+    // #74: with no room for it clear of the kids (a big stamp, kids spread top to bottom), a
+    // smaller one (style.css --stamp-scale), as the name card does; then over a moving kid.
+    for (const scale of STAMP_SCALES) {
+      const s = this.freeSpot(game, b.hw * scale + 4, b.hh * scale + 4, `stamp ${kind}`, { anchor, strict: true });
+      if (s) { s.scale = scale; return s; }
+    }
+    const last = STAMP_SCALES[STAMP_SCALES.length - 1];
+    const s = this.freeSpot(game, b.hw * last + 4, b.hh * last + 4, `stamp ${kind}`, { anchor });
+    s.scale = last;
+    return s;
   }
 
   /**
@@ -978,9 +990,11 @@ export class Renderer {
     this.camera.updateMatrixWorld();
     const box = (this.spotBoxes ||= new Float64Array(4 * 8));
     const px = 0.8 * this.kidScale() * this.pxPerUnit() + 4;
+    const kids = (this.spotKids ||= []);     // which kid each box is (freeSpot's fallback)
     let nb = 0;
     for (const k of game.kids || []) {
       if (nb >= 8) break;
+      kids[nb] = k;
       const f = game.feetPos(k), t = game.kidPoint(k, this.kidTop(k.ko ? 1.6 : KID_TOP));
       const a = this.toScreen(f.x, f.y), ax = a.x, ay = a.y, z = this.toScreen(t.x, t.y);
       box[nb * 4] = Math.min(ax, z.x) - px; box[nb * 4 + 1] = Math.max(ax, z.x) + px;
@@ -1008,7 +1022,8 @@ export class Renderer {
     let disc = null;
     if (opts.avoidMoon) { const e = this.toScreen(b.x + b.r, b.y); disc = { x: c.x, y: c.y, r: Math.hypot(e.x - c.x, e.y - c.y) }; }
     // Kids' drawn boxes and the preview's dots, in screen px, into reused buffers: this runs every frame.
-    const nb = this.kidBoxes(game), box = this.spotBoxes;
+    let nb = this.kidBoxes(game);
+    const box = this.spotBoxes;
     const pts = this.aimPoints, nd = pts ? pts.length >> 1 : 0;
     const dot = (this.spotDots && this.spotDots.length >= nd * 2) ? this.spotDots : (this.spotDots = new Float64Array(Math.max(800, nd * 2)));
     const v = (this.tmpS ||= new THREE.Vector3());
@@ -1048,17 +1063,36 @@ export class Renderer {
       return null;
     };
     const s = search();
-    if (s) return s;
+    if (s) { this.spotLoose = false; return s; }
     // No room off the moon (a close shot): off its middle half, else anywhere clear of the kids.
     if (disc) {
       disc.r *= 0.5;
       const s2 = search();
-      if (s2) return s2;
+      if (s2) { this.spotLoose = false; return s2; }
       if (opts.strict) return null;     // (cardSpot tries a smaller card first)
       disc = null;
       const s3 = search();
-      if (s3) return s3;
+      if (s3) { this.spotLoose = false; return s3; }
     }
+    if (opts.strict) return null;
+    // #74: nowhere clear of every kid (a big stamp, kids spread top to bottom): clear of you
+    // and of the kids on their feet, over a bot in the air or knocked out (it moves on in a
+    // moment), rather than on the moon's middle whoever is there. (spotLoose says so.)
+    let n2 = 0;
+    for (let i = 0; i < nb; i++) {
+      const k = this.spotKids[i];
+      if (!k.isPlayer && (k.ko || k.alt > 0.5)) continue;
+      for (let j = 0; j < 4; j++) box[n2 * 4 + j] = box[i * 4 + j];
+      n2++;
+    }
+    if (n2 < nb) {
+      const nAll = nb;
+      nb = n2;
+      const s4 = search();
+      nb = nAll;
+      if (s4) { this.spotLoose = true; return s4; }
+    }
+    this.spotLoose = true;
     return keep(hx, hy);
   }
 
@@ -2351,7 +2385,9 @@ export class Renderer {
     const feet = game.feetPos(p);
     let rate = 1.6;
 
-    const introShot = (game.state === 'intro' && game.intro.slowmo) || (game.state === 'joke' && game.stateT > 1.4);
+    // The opening's close-up on the back of your head: the slow-motion return and the bonk's
+    // first beat (#74: 1.2 s of the joke, was 2).
+    const introShot = (game.state === 'intro' && game.intro.slowmo) || (game.state === 'joke' && game.stateT > 1.6);
     if (game.state === 'title') {
       // The top of the moon with your kid on it, and sky above for the title.
       const b = game.bodies[0], gu = game.up, cu = Math.cos(gu), su = Math.sin(gu);
@@ -2387,16 +2423,14 @@ export class Renderer {
       for (let i = 0; i < 16; i++) { const q = (i / 16) * Math.PI * 2; add(b.x + Math.cos(q) * m, b.y + Math.sin(q) * m); }
     } else {
       const portrait = this.camera.aspect < 0.85;
-      // Close on your kid only before the first throw of the opening (landscape). After
-      // a miss the shot pulls out to the whole moon and the dummy bot.
-      // (Nor once the bot shows the throw, #58: its kid and its lap are the shot.)
-      const close = !portrait && game.state === 'intro' && !game.intro.ball && !game.intro.misses && !game.intro.demo && !game.intro.demoDone;
+      // #74: no close shot on your kid before the opening's first throw any more (playtest 7:
+      // the first aim had the bot and most of the moon off screen): the whole moon, always.
       // Always: the player, with sky above them.
       add(feet.x - pc * 2.5, feet.y - ps * 2.5);
       add(feet.x + pc * 7.5, feet.y + ps * 7.5);
       add(feet.x - ps * 6, feet.y + pc * 6);
       add(feet.x + ps * 6, feet.y - pc * 6);
-      if (!close) {
+      {
         // Every moon in full, with a kid-height margin (kids grow when wide), so no kid
         // is ever off-screen. Your chevron is framed as one extra point.
         const kidM = this.kidTop() + 0.55;
@@ -2412,7 +2446,9 @@ export class Renderer {
         for (const k of game.kids) {
           if (k.alt > 2.2) { const q = game.kidPoint(k, this.kidTop() + 0.3); add(q.x, q.y); }
         }
-        if (this.wideness() > 0) {
+        // (Not before the screen has a size, 1x1 while a page boots: the chevron's world size
+        // is from its px, and would frame the camera out to a million units.)
+        if (this.w > 50 && this.h > 50 && this.wideness() > 0) {
           const m = this.markerPos(game, rollTarget, 0.12);    // at the top of its bob
           add(m.bx + ux * m.top, m.by + uy * m.top);
         }

@@ -180,12 +180,17 @@ export function whyNot(game, k) {
 export class ReleaseQueue {
   constructor() { this.pending = null; }
 
-  release(game, k, drag, now) {
+  /**
+   * hold: the aim began on the press that skipped the name card (#74: playtest 7, that drag
+   * only dismissed the card): released in the round banner, it is held for GO however early.
+   */
+  release(game, k, drag, now, hold = false) {
     this.pending = null;
     const r = whyNot(game, k);
     if (!r) return { type: 'throw', drag };
-    if (r.wait !== null && r.wait <= BUFFER) {
-      this.pending = { drag, until: now + BUFFER + 0.05 };
+    const banner = hold && game.state === 'roundStart';
+    if (r.wait !== null && (r.wait <= BUFFER || banner)) {
+      this.pending = { drag, until: now + Math.max(BUFFER, r.wait) + 0.05 };
       return { type: 'held' };
     }
     return { type: 'no', text: r.text };

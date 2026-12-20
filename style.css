@@ -129,13 +129,14 @@ html, body {
 #banner .b-sub { font-size: .7em; letter-spacing: .15em; opacity: .85; }
 #banner .b-sub:empty { display: none; }
 body.reduced-motion #banner { transform: none; }
+/* --stamp-scale (#74): under 1 when there is no room for a full-size stamp clear of the kids. */
 @keyframes slam {
-  0% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(2.2); }
-  100% { opacity: .95; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(1); }
+  0% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(calc(2.2 * var(--stamp-scale, 1))); }
+  100% { opacity: .95; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(var(--stamp-scale, 1)); }
 }
 @keyframes fadeout {
-  from { opacity: .95; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(1); }
-  to { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(.92); }
+  from { opacity: .95; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(var(--stamp-scale, 1)); }
+  to { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(calc(.92 * var(--stamp-scale, 1))); }
 }
 
 /* Power meter. */
@@ -404,7 +405,7 @@ body.reduced-motion #stamp.show.out { animation: fadeout .5s ease forwards; }
 body.reduced-motion #namecard.show { animation: calmInCard .35s ease forwards; }
 body.reduced-motion #namecard.show.out { animation: ncOut .5s ease forwards; }
 body.reduced-motion #bubble.show { animation: calmInBubble .25s ease forwards; }
-@keyframes calmIn { from { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(1); } to { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(1); } }
+@keyframes calmIn { from { opacity: 0; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(var(--stamp-scale, 1)); } to { opacity: 1; transform: translate(-50%, -50%) rotate(var(--tilt, -8deg)) scale(var(--stamp-scale, 1)); } }
 @keyframes calmInCard { from { opacity: 0; transform: translate(-50%, -50%) rotate(-4deg) scale(var(--card-scale, 1)); } to { opacity: 1; transform: translate(-50%, -50%) rotate(-4deg) scale(var(--card-scale, 1)); } }
 @keyframes calmInBubble { from { opacity: 0; transform: translate(-50%, calc(-100% - 12px)) scale(1); } to { opacity: 1; transform: translate(-50%, calc(-100% - 12px)) scale(1); } }
 

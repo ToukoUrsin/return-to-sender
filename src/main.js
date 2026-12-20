@@ -11,7 +11,7 @@ import { LEVELS } from './levels.js';
 import { Renderer, bannerTucked } from './render.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
-import { UI } from './ui.js';
+import { UI, ringOf } from './ui.js';
 import { Banter, CREW, crewOfLevel } from './crew.js';
 import { tuneFor } from './music.js';
 import { PerfMeter, perfLine } from './perf.js';
@@ -169,8 +169,11 @@ const skipCard = () => game.state === 'card' && game.skipCard();
 // #58: the press itself skips the card, so the drag it starts goes on as an aim (released
 // in the banner it is held for GO, or says "Wait for GO").
 let pressSkipped = false;
+// #74: and its release, early in the banner, is held for GO (not "Wait for GO" and lost).
+let aimFromSkip = false, keyFromSkip = false;
 input.onPress = () => {
   pressSkipped = skipCard();
+  aimFromSkip = pressSkipped;
   // #68: a drag in the opening's slow-motion return did nothing you could see: say it waits.
   if (game.state === 'joke') ui.meterNo(whyNot(game, game.player).text);
 };
@@ -178,13 +181,15 @@ input.onPress = () => {
 input.onRelease = (dx, dy, len) => {
   if (run.state === 'title') { startFromTitle(); return; }
   pressSkipped = false;
+  const fromSkip = aimFromSkip;
+  aimFromSkip = false;
   if (skipCard()) return;
   if (!playing()) {
     // The name card, between rounds: no throw, but not in silence either.
     if (game.state === 'card' || game.state === 'roundEnd' || game.state === 'joke') ui.meterNo(whyNot(game, game.player).text);
     return;
   }
-  onReleaseResult(releases.release(game, game.player, { dx, dy, len }, clock));
+  onReleaseResult(releases.release(game, game.player, { dx, dy, len }, clock, fromSkip));
 };
 input.onTap = (len) => {
   if (run.state === 'title') { startFromTitle(); return; }
@@ -214,7 +219,7 @@ function handle(e) {
       onGame(e.game);
       break;
     case 'card':
-      ui.nameCard(e.level.name, e.index + 1, LEVELS.length, crewOfLevel(e.level), run.mittens, run.retry, e.demo);
+      ui.nameCard(e.level.name, e.index + 1, LEVELS.length, crewOfLevel(e.level), run.mittens, run.retry, e.demo, e.time * 1000);
       ui.hideBubble();
       sound.stamp(false);
       break;
@@ -281,7 +286,7 @@ function handle(e) {
       break;
     case 'state':
       // The banner's end, named: a release before it says "Wait for GO".
-      if (e.state === 'play') ui.banner('GO!', '', 700);
+      if (e.state === 'play') { ui.banner('GO!', '', 700); keyFromSkip = false; }
       break;
     case 'results':
       // With a halo, the camera pulls back to show it for a beat before the card.
@@ -359,6 +364,7 @@ function frame(now) {
   p.ctrl.move = input.move * rightIsPlus;
   // Any key on a name card skips it (and isn't also a jump at GO).
   const skipped = input.takeAnyKey() && skipCard();
+  if (skipped) keyFromSkip = true;      // #74: the key aim that follows is held for GO too
   if (input.takeJump() && !skipped) {
     if (run.state === 'title') startFromTitle();
     else p.ctrl.jump = true;
@@ -383,7 +389,7 @@ function frame(now) {
     else if (!aimHeld) {
       const a = keyAim.release();
       const t = keyAimToThrow(a, f, rightIsPlus);
-      if (banner) onReleaseResult(releases.release(game, p, { key: t }, clock));
+      if (banner) onReleaseResult(releases.release(game, p, { key: t }, clock, keyFromSkip));
       else if (game.throwBall(p, t.dx, t.dy, t.speed)) ui.meterDone();
       else ui.meterNo(whyNot(game, p)?.text || 'Can’t throw now');
     } else {
@@ -427,7 +433,7 @@ function frame(now) {
   run.events.length = 0;
 
   ui.timer(game.roundT, game.state === 'play' || game.state === 'roundEnd');
-  ui.ring(game.ringCount());
+  ui.ring(ringOf(game));        // #74: none in the opening (one hint at a time)
 
   // Whistle: nearest flying ball to the player's head (not one just thrown, not demos).
   if (sound.ctx) {
@@ -462,7 +468,7 @@ function frame(now) {
   if (game.state === 'card' && ui.card) { const cs = renderer.cardSpot(game, ui.card); ui.setCardSpot(cs.x, cs.y, cs.scale); }
   // #64: a stamp lands clear of the kids (then holds still).
   const st = ui.stampLanding();
-  if (st) { const ss = renderer.stampSpot(game, st.text, st.sub, st.kind); ui.setStampSpot(ss.x, ss.y); }
+  if (st) { const ss = renderer.stampSpot(game, st.text, st.sub, st.kind); ui.setStampSpot(ss.x, ss.y, ss.scale); }
   // The opening's nudge: the hand drags back from your kid, the way a flat throw goes round.
   if (ui.nudgeOn) {
     const h = game.headPos(p), d = handDrag(game, p);
