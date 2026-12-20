@@ -40,6 +40,61 @@ export const CHEV = { hw: 18, hh: 21 };
 /** #68: an edge marker's half size on screen, px (syncEdgeMarkers draws it 16 px a unit, its outline 1.35x of a 1.2-unit arrow). */
 export const EDGE_R = 12;
 const TAG_CLEAR = 6;          // ...and at least this much (px) nearer it than any other kid
+/**
+ * #88: nameTags' boxes in screen px, packed 4 to a box (x, y, hw, hh): the kids first, then
+ * the walls (chevron, hint line, HUD, tags placed so far). Flat numbers, so the candidate
+ * search (tagSearch) touches no objects: nameTags itself kept being deoptimized by the many
+ * shapes of game and box objects it reads, and the 81-candidate loop then ran unoptimized,
+ * boxing every double (50-95 KB a frame on a phone).
+ */
+let TAG_BOX = new Float64Array(64 * 4);
+const TAG_SPOT = new Float64Array(2);   // tagSearch's answer: the spot's centre
+const TAG_SLIDE = [0, -0.5, 0.5, -1, 1];
+/**
+ * The best free spot for a tag (half size hw x hh, preferred centre px, py) next to kid box
+ * `own` of TAG_BOX: the preferred spot, then 4 rings round the kid, each 5 slides x 4 sides,
+ * clamped into the band (l, r, t, b). Free: within TAG_NEAR px of its own kid, clear of every
+ * box from `nKids` to `nBoxes` (2 px margin) and clearly nearer its own kid than any other kid
+ * (the first `nKids` boxes). Cost: the distance from the preferred spot, plus 0.6 x the
+ * distance from last frame's spot (lx, ly; when hasLast), plus TAG_BEHIND per px behind a kid
+ * moving along (mx, my). Writes the best spot into TAG_SPOT; returns false if none is free.
+ */
+function tagSearch(own, nKids, nBoxes, hw, hh, px, py, l, r, t, b, hasLast, lx, ly, mx, my) {
+  const B = TAG_BOX, o = own * 4;
+  const ox = B[o], oy = B[o + 1], ohw = B[o + 2], ohh = B[o + 3];
+  let found = false, bx = 0, by = 0, bestC = Infinity;
+  for (let i = 0; i < 81; i++) {
+    let x = px, y = py;
+    if (i > 0) {
+      const j = i - 1, ring = (j / 20) | 0, f = TAG_SLIDE[((j % 20) / 4) | 0], side = j % 4;
+      const g = 4 + ring * (hh + 3);
+      if (side < 2) { x = ox + f * (ohw + hw); y = oy + (side ? 1 : -1) * (ohh + hh + g); }
+      else { x = ox + (side === 3 ? 1 : -1) * (ohw + hw + g); y = oy + f * (ohh + hh); }
+    }
+    x = Math.min(r - hw, Math.max(l + hw, x));
+    y = Math.min(b - hh, Math.max(t + hh, y));
+    // Gap from the tag to a box (0 when touching).
+    const own = Math.max(0, Math.abs(x - ox) - hw - ohw, Math.abs(y - oy) - hh - ohh);
+    if (own > TAG_NEAR) continue;
+    let clear = true;
+    for (let n = nKids * 4; n < nBoxes * 4 && clear; n += 4) {
+      if (Math.abs(x - B[n]) < hw + B[n + 2] + 2 && Math.abs(y - B[n + 1]) < hh + B[n + 3] + 2) clear = false;
+    }
+    // Clear of the kids too, and next to its own kid: clearly nearer it than any other kid.
+    for (let n = 0; n < nKids * 4 && clear; n += 4) {
+      const dx = Math.abs(x - B[n]), dy = Math.abs(y - B[n + 1]);
+      if (dx < hw + B[n + 2] + 2 && dy < hh + B[n + 3] + 2) clear = false;
+      else if (n !== o && Math.max(0, dx - hw - B[n + 2], dy - hh - B[n + 3]) < own + TAG_CLEAR) clear = false;
+    }
+    if (!clear) continue;
+    const ex = x - px, ey = y - py, qx = x - lx, qy = y - ly;
+    const behind = -((x - ox) * mx + (y - oy) * my);
+    const c = Math.sqrt(ex * ex + ey * ey) + (hasLast ? 0.6 * Math.sqrt(qx * qx + qy * qy) : 0) + (behind > 0 ? TAG_BEHIND * behind : 0);
+    if (c < bestC) { bestC = c; bx = x; by = y; found = true; }
+  }
+  TAG_SPOT[0] = bx; TAG_SPOT[1] = by;
+  return found;
+}
 /** A name tag's width in screen px (buildTag draws into the same box). */
 /**
  * #64: how far in front of and behind the kids' plane (z = 0) a kid is drawn: the parka's
@@ -1133,6 +1188,16 @@ export class Renderer {
     return keep(hx, hy);
   }
 
+  /** nameTags: grow the kid's screen box (tagSB: x0, y0, x1, y1) by a world point. */
+  tagGrow(x, y) {
+    const v = this.tmpS.set(x, y, 0).project(this.camera), sb = this.tagSB;
+    const sx = (v.x + 1) / 2 * this.w, sy = (1 - v.y) / 2 * this.h;
+    if (sx < sb[0]) sb[0] = sx;
+    if (sx > sb[2]) sb[2] = sx;
+    if (sy < sb[1]) sb[1] = sy;
+    if (sy > sb[3]) sb[3] = sy;
+  }
+
   /**
    * The bots' name tags laid out in screen px: [{ kid, name, glyph, color, x, y, w, h }],
    * (x, y) the centre. Each tag takes the free spot next to its own kid nearest the
@@ -1150,57 +1215,55 @@ export class Renderer {
     this.camera.updateMatrixWorld();
     // Runs every frame: no per-candidate allocations (the perf budget counts them).
     const s = this.kidScale(), v = (this.tmpS ||= new THREE.Vector3());
-    const kids = [], bots = [];
-    let x0, x1, y0, y1;
-    const at = (x, y) => {      // grow the box by a world point's screen position
-      v.set(x, y, 0).project(this.camera);
-      const sx = (v.x + 1) / 2 * this.w, sy = (1 - v.y) / 2 * this.h;
-      x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
-    };
-    for (const k of game.kids) {
+    const bots = [];
+    const nKids = game.kids.length;
+    // #68: every fixed part of the HUD is a wall too (the score and timer, the icons, the ring's
+    // line, the corner banner, the meter, the touch buttons): Dex's tag sat on the round timer.
+    this.hud();
+    const hudWalls = this.hudCache.walls;
+    // Room for the kids, the chevron, the hint line, the HUD and one tag per kid.
+    const need = (nKids * 2 + 2 + hudWalls.length) * 4;
+    if (TAG_BOX.length < need) TAG_BOX = new Float64Array(need * 2);
+    const B = TAG_BOX, sb = (this.tagSB ||= new Float64Array(4));   // sb: x0, y0, x1, y1
+    for (let ki = 0; ki < nKids; ki++) {
+      const k = game.kids[ki];
       // The drawn body's screen box: feet, hat, the sides of body and head (+2 px).
-      x0 = y0 = Infinity; x1 = y1 = -Infinity;
+      sb[0] = sb[1] = Infinity; sb[2] = sb[3] = -Infinity;
       const fp = game.feetPos(k), f = this.toScreen(fp.x, fp.y);
       const tp = game.kidPoint(k, this.kidTop(k.ko ? 1.6 : KID_TOP));
       const t = this.toScreen(tp.x, tp.y);
-      at(fp.x, fp.y); at(tp.x, tp.y);
+      this.tagGrow(fp.x, fp.y); this.tagGrow(tp.x, tp.y);
       const a = game.kidAngle(k), sa = Math.sin(a), ca = Math.cos(a);
       const cb = game.kidPoint(k, this.kidTop(KID.bodyY)), rb = KID.bodyR * s;
-      at(cb.x - sa * rb, cb.y + ca * rb); at(cb.x + sa * rb, cb.y - ca * rb);
+      this.tagGrow(cb.x - sa * rb, cb.y + ca * rb); this.tagGrow(cb.x + sa * rb, cb.y - ca * rb);
       const ch = game.kidPoint(k, this.kidTop(KID.headY)), rh = KID.headR * s;
-      at(ch.x - sa * rh, ch.y + ca * rh); at(ch.x + sa * rh, ch.y - ca * rh);
-      const box = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, hw: (x1 - x0) / 2 + 2, hh: (y1 - y0) / 2 + 2 };
-      kids.push(box);
+      this.tagGrow(ch.x - sa * rh, ch.y + ca * rh); this.tagGrow(ch.x + sa * rh, ch.y - ca * rh);
+      const o = ki * 4;
+      B[o] = (sb[0] + sb[2]) / 2; B[o + 1] = (sb[1] + sb[3]) / 2; B[o + 2] = (sb[2] - sb[0]) / 2 + 2; B[o + 3] = (sb[3] - sb[1]) / 2 + 2;
       // #80: a duel's players have tags of their own (kid.tag), P1 too.
       const crew = k.tag || CREW[k.persona];
       if ((k.isPlayer && !k.tag) || !crew) continue;
       let dx = t.x - f.x, dy = t.y - f.y;
-      const len = Math.hypot(dx, dy);
+      const len = Math.sqrt(dx * dx + dy * dy);
       if (len > 1e-6) { dx /= len; dy /= len; } else { dx = 0; dy = -1; }
       const tag = { kid: k, key: k.persona || k.name, name: crew.name, glyph: crew.glyph, color: crew.trail, x: 0, y: 0, w: tagWidth(crew.name), h: TAG_H };
-      bots.push({ box, top: t, dx, dy, tag });
+      bots.push({ ki, top: t, dx, dy, tag });
     }
     const band = this.tagBand();
-    const walls = kids.slice();
+    let nBoxes = nKids;
+    const wall = (r) => { const o = nBoxes++ * 4; B[o] = r.x; B[o + 1] = r.y; B[o + 2] = r.hw; B[o + 3] = r.hh; };
     const chev = this.chevronRect(game), hint = this.hintRect(game);
-    if (chev) walls.push(chev);
-    if (hint) walls.push(hint);
-    // #68: and every fixed part of the HUD (the score and timer, the icons, the ring's line,
-    // the corner banner, the meter, the touch buttons): Dex's tag sat on the round timer.
-    this.hud();
-    for (const r of this.hudCache.walls) walls.push(r);
+    if (chev) wall(chev);
+    if (hint) wall(hint);
+    for (const r of hudWalls) wall(r);
     const prev = (this.tagPrev ||= new Map());
-    const SLIDE = [0, -0.5, 0.5, -1, 1];
-    for (const { box, top, dx, dy, tag } of bots) {
-      const hw = tag.w / 2, hh = tag.h / 2;
-      // Gap from a tag centred at (x, y) to box b (0 when touching), and whether they overlap (2 px margin).
-      const gap = (x, y, b) => Math.max(0, Math.abs(x - b.x) - hw - b.hw, Math.abs(y - b.y) - hh - b.hh);
-      const hits = (x, y, b) => Math.abs(x - b.x) < hw + b.hw + 2 && Math.abs(y - b.y) < hh + b.hh + 2;
+    for (const { ki, top, dx, dy, tag } of bots) {
+      const hw = tag.w / 2, hh = tag.h / 2, o = ki * 4, boxX = B[o], boxY = B[o + 1];
       const ext = Math.abs(dx) * hw + Math.abs(dy) * hh + 5;
       const px = top.x + dx * ext, py = top.y + dy * ext;
       // Last frame's spot, as an offset from the kid (#58): a fast kid takes its tag along. (A
       // spot remembered on the screen held the tag back: it trailed fast bots by 50-100 px.)
-      const last = prev.get(tag.key), lx = last ? box.x + last.x : 0, ly = last ? box.y + last.y : 0;
+      const last = prev.get(tag.key), lx = last ? boxX + last.x : 0, ly = last ? boxY + last.y : 0;
       // #78: and not behind a kid on the move: with no room past it (Mabel walking along the
       // bottom of Pebble), a tag beside her went the side she came from, 60 px behind.
       // Its way along the ground on screen (game state, so every call in a frame agrees).
@@ -1216,34 +1279,12 @@ export class Renderer {
         const mv = Math.sqrt(mx * mx + my * my);
         if (mv > 1e-6) { mx /= mv; my /= mv; } else { mx = 0; my = 0; }
       }
-      let found = false, bx = 0, by = 0, bestC = Infinity;
-      // Candidate 0: the preferred spot; then 4 rings round the kid, each 5 slides x 4 sides.
-      for (let i = 0; i < 81; i++) {
-        let x = px, y = py;
-        if (i > 0) {
-          const j = i - 1, ring = Math.floor(j / 20), f = SLIDE[Math.floor((j % 20) / 4)], side = j % 4;
-          const g = 4 + ring * (hh + 3);
-          if (side < 2) { x = box.x + f * (box.hw + hw); y = box.y + (side ? 1 : -1) * (box.hh + hh + g); }
-          else { x = box.x + (side === 3 ? 1 : -1) * (box.hw + hw + g); y = box.y + f * (box.hh + hh); }
-        }
-        x = Math.min(band.r - hw, Math.max(band.l + hw, x));
-        y = Math.min(band.b - hh, Math.max(band.t + hh, y));
-        const own = gap(x, y, box);
-        if (own > TAG_NEAR) continue;
-        let clear = true;
-        for (let n = 0; n < walls.length && clear; n++) if (hits(x, y, walls[n])) clear = false;
-        // Next to its own kid: clearly nearer it than any other kid.
-        for (let n = 0; n < kids.length && clear; n++) if (kids[n] !== box && gap(x, y, kids[n]) < own + TAG_CLEAR) clear = false;
-        if (!clear) continue;
-        const ex = x - px, ey = y - py, qx = x - lx, qy = y - ly;
-        const behind = -((x - box.x) * mx + (y - box.y) * my);
-        const c = Math.sqrt(ex * ex + ey * ey) + (last ? 0.6 * Math.sqrt(qx * qx + qy * qy) : 0) + (behind > 0 ? TAG_BEHIND * behind : 0);
-        if (c < bestC) { bestC = c; bx = x; by = y; found = true; }
-      }
-      if (!found) { prev.delete(tag.key); continue; }
+      if (!tagSearch(ki, nKids, nBoxes, hw, hh, px, py, band.l, band.r, band.t, band.b, !!last, lx, ly, mx, my)) { prev.delete(tag.key); continue; }
+      const bx = TAG_SPOT[0], by = TAG_SPOT[1];
       tag.x = bx; tag.y = by;
-      if (last) { last.x = bx - box.x; last.y = by - box.y; } else prev.set(tag.key, { x: bx - box.x, y: by - box.y });
-      walls.push({ x: bx, y: by, hw, hh });     // later tags keep off this one
+      if (last) { last.x = bx - boxX; last.y = by - boxY; } else prev.set(tag.key, { x: bx - boxX, y: by - boxY });
+      const o2 = nBoxes++ * 4;     // later tags keep off this one
+      B[o2] = bx; B[o2 + 1] = by; B[o2 + 2] = hw; B[o2 + 3] = hh;
       out.push(tag);
     }
     return out;
