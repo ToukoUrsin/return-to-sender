@@ -87,7 +87,9 @@ export const HALO_FROM = 2;
 // before it would hit (Game.ownReturn; ui-check: at least CUE_MIN s ahead).
 export const CUE_LOOK = 1.6;
 export const CUE_MIN = 1.0;
-const CUE_PASS = 30;            // steps (0.5 s) of its pass flown on, to see a duck clears all of it
+// #96: an own return that scores nothing (Game.freeReturn) knocks you down for this long.
+export const GET_UP = 1.4;
+const CUE_PASS = 30;           // steps (0.5 s) of its pass flown on, to see a duck clears all of it
 const SHRINK_AFTER_LAPS = 4;
 const SHRINK_RATE = 0.03;       // radius units per second once old
 const MIN_BALL_R = 0.1;
@@ -173,7 +175,8 @@ export class Game {
     this.acc = 0;
     this.round = 0;
     this.score = { player: 0, bot: 0 };
-    this.stats = { hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0, throws: 0, ring: 0, haloDrops: 0 };
+    this.stats = { hits: 0, atw: 0, bank: 0, ownReturns: 0, doubleReturns: 0, botReturns: 0, throws: 0, ring: 0, haloDrops: 0, freeReturns: 0 };
+    this.freeUsed = false;      // #96: this duel's free own return is spent (freeReturn)
     // What decided each round (#64), so the results card's points add up to the score:
     // points = your rounds, lost = theirs; each by the knockout that ended the round:
     // hits (the other side's ball), own (the loser's side's own ball), halo (a halo drop).
@@ -340,6 +343,20 @@ export class Game {
     return best;
   }
 
+  /**
+   * #96: whether kid k's own return (its own ball, nobody else's knock) costs it nothing:
+   * 'pebble' on a moon whose own returns are all free (levels.js freeReturns: 'all'), 'first'
+   * for a duel's first one on the others, else null. The knockdown and its stamp stay (the
+   * joke); the kid gets up after GET_UP s and the round goes on. Duels against the bots only:
+   * not a storm (whose level sets freeReturns: null), not a duel of two players.
+   */
+  freeReturn(k) {
+    if (this.state !== 'play' || !k.isPlayer || this.storm || this.versus) return null;
+    const rule = this.level.freeReturns === undefined ? 'first' : this.level.freeReturns;
+    if (rule === 'all') return 'pebble';
+    return rule === 'first' && !this.freeUsed ? 'first' : null;
+  }
+
   /** Applies intro training wheels after a miss (#74: was two): keeps a throw in the orbit band. */
   assist(k, dx, dy, speed) {
     if (this.state !== 'intro' || this.intro.misses < 1) return { dx, dy, speed };
@@ -453,7 +470,7 @@ export class Game {
   /** Puts every kid on its spawn. Bots get a little jitter each round. */
   resetKids(jitter = 0) {
     for (const k of this.kids) {
-      k.alt = 0; k.vAlt = 0; k.vTheta = 0; k.duck = false; k.ko = false; k.koT = 0; k.windup = 0;
+      k.alt = 0; k.vAlt = 0; k.vTheta = 0; k.duck = false; k.ko = false; k.koT = 0; k.getUp = false; k.windup = 0;
       k.cooldown = 0; k.locked = false; k.ghost = false; k.ctrl.move = 0; k.ctrl.jump = false; k.ctrl.hop = false;
       const a = typeof k.spawn.a === 'function' ? k.spawn.a(this.up) : k.spawn.a;
       const j = k.human ? 0 : (Math.random() * 2 - 1) * jitter;
@@ -948,6 +965,8 @@ export class Game {
     if (k.ko) {
       k.koT += dt;
       k.vTheta *= Math.exp(-4 * dt);
+      // #96: a free own return: back on its feet once it has landed and GET_UP s have passed.
+      if (k.getUp && k.koT >= GET_UP && k.alt <= 0 && k.vAlt <= 0) { k.ko = false; k.getUp = false; k.koT = 0; k.vTheta = 0; }
     } else {
       const c = k.locked ? { move: 0, jump: false, duck: false } : k.ctrl;
       const grounded = k.alt <= 0;
@@ -1134,22 +1153,32 @@ export class Game {
     else if (self) trick = fullLaps >= 2 ? 'DOUBLE RETURN' : 'RETURN TO SENDER';
     else if (ball.banked) trick = 'MOON BANK';
     else if (fullLaps >= 1) trick = 'AROUND THE WORLD';
+    // The point's cause (#64): a halo drop, a ball from the knocked-out kid's own side, or a
+    // hit. A ball carried over from an earlier round has been in the halo: its hit is the
+    // halo's. A ball another one knocked into the kid within KNOCK_CREDIT s is put down to the
+    // knocker: a halo or carried ball (the halo), or that ball's side.
+    const kn = ball.knock && this.time - ball.knock.t < KNOCK_CREDIT ? ball.knock : null;
+    const side = kn ? kn.player : ball.owner.isPlayer;
+    const cause = drop || ball.carried || kn?.halo ? 'halo' : side === kid.isPlayer ? 'own' : 'hits';
+    const free = self && !drop && cause === 'own' ? this.freeReturn(kid) : null;
     const f = this.frame(kid);
     // Knock direction: which side the ball came from.
     kid.koDir = (ball.vx * f.tx + ball.vy * f.ty) > 0 ? 1 : -1;
     kid.ko = true;
     kid.koT = 0;
-    kid.vTheta = (kid.koDir * 3) / this.groundR(kid);
+    kid.getUp = !!free;           // #96: a free own return: up again after GET_UP s
+    // (#96: a free one knocks you down where you stand: no slide toward a bot to get up beside.)
+    kid.vTheta = free ? 0 : (kid.koDir * 3) / this.groundR(kid);
     kid.vAlt = Math.max(kid.vAlt, 6);
     this.hitStop = 0.08;          // a beat of stillness sells the impact
     kid.duck = false;
     this.removeBall(ball, 'hit');
-    this.emit('hit', { ball, kid, self, laps, trick, x: ball.x, y: ball.y });
+    this.emit('hit', { ball, kid, self, laps, trick, free, x: ball.x, y: ball.y });
     if (this.state === 'intro' && this.intro.ball === ball && self) {
       this.onReturnToSender(ball);
       return;
     }
-    if (trick) this.emit('trick', { name: trick, kid, thrower: ball.owner });
+    if (trick) this.emit('trick', { name: trick, kid, thrower: ball.owner, free });
     if (this.state !== 'play') return;
     // Run stats (only real rounds count; a halo drop is nobody's hit).
     if (drop) this.stats.haloDrops++;
@@ -1163,13 +1192,7 @@ export class Game {
       if (kid.isPlayer && trick === 'DOUBLE RETURN') this.stats.doubleReturns++;
       if (!kid.isPlayer && self) this.stats.botReturns++;
     }
-    // The point's cause (#64): a halo drop, a ball from the knocked-out kid's own side, or a
-    // hit. A ball carried over from an earlier round has been in the halo: its hit is the
-    // halo's. A ball another one knocked into the kid within KNOCK_CREDIT s is put down to the
-    // knocker: a halo or carried ball (the halo), or that ball's side.
-    const kn = ball.knock && this.time - ball.knock.t < KNOCK_CREDIT ? ball.knock : null;
-    const side = kn ? kn.player : ball.owner.isPlayer;
-    const cause = drop || ball.carried || kn?.halo ? 'halo' : side === kid.isPlayer ? 'own' : 'hits';
+    if (free) { this.stats.freeReturns++; this.freeUsed = true; return; }   // #96: no point
     if (kid.isPlayer) this.endRound(false, trick, cause);
     else if (this.bots.every((b) => b.ko)) this.endRound(true, trick, cause);
   }

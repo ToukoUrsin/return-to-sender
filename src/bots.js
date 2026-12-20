@@ -536,7 +536,7 @@ export class Bot {
   crowded(dir) {
     const g = this.game, k = this.kid, a = g.kidAngle(k), r = g.groundR(k);
     for (const o of g.kids) {
-      if (o === k || o.ko || o.bi !== k.bi) continue;
+      if (o === k || (o.ko && !o.getUp) || o.bi !== k.bi) continue;   // (#96: down for free: up again here)
       const bots = !k.isPlayer && !o.isPlayer;
       // #74: two bots measure at the lower ground of the two (one on a summit counted its
       // own long way round), and look BOTS_AHEAD s on at how fast they close (both walking
@@ -941,7 +941,8 @@ export class Bot {
    */
   *aim(diff, lob = false, warmup = false) {
     const g = this.game, k = this.kid, tgt = this.tgt;
-    if (!tgt || tgt.ko) return null;
+    // (#96: one down for free is aimed at where it gets up: a knockdown is not cover.)
+    if (!tgt || (tgt.ko && !tgt.getUp)) return null;
     const rel = g.release(k);
     const f = g.frame(k);
     const own = g.headPos(k);
@@ -1041,7 +1042,7 @@ export class Bot {
       probeStep(p, g.bodies, AIM_DT * 2);
       if (touchingBody(g.bodies, p.x, p.y, BALL_R * 0.6)) return false;
       for (const o of g.kids) {
-        if (o.ko || o === k) continue;
+        if ((o.ko && !o.getUp) || o === k) continue;   // (#96: one knocked down for free gets up there)
         const b = g.bodyOf(o), x = p.x - b.x, y = p.y - b.y, r = Math.sqrt(x * x + y * y);
         const off = Math.abs(angleDelta(g.kidAngle(o) + (b.spin || 0) * s, Math.atan2(y, x))) * r, h = r - g.groundR(o);
         if (off < rr && h < top) return true;
@@ -1059,7 +1060,7 @@ export class Bot {
     const g = this.game, k = this.kid;
     const rel = g.release(k), f = g.frame(k), body = g.bodyOf(k);
     const vc = Math.sqrt(body.gm / Math.hypot(rel.x - body.x, rel.y - body.y));
-    const heads = g.kids.filter((o) => o !== k && !o.ko);
+    const heads = g.kids.filter((o) => o !== k && (!o.ko || o.getUp));
     // Between two moons few paths stay up (figure-eights): search wider, and for as long as
     // the game's own test of an orbit (Game.classify) flies them.
     const multi = g.bodies.length > 1;

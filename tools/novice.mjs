@@ -40,6 +40,9 @@ export const NOVICE = {
   WIGGLE_DEG: 30,        // deg, the furthest it moves the angle from its rough aim
   WIGGLE_U: 0.25,        // drag fraction, the furthest it moves the power
 };
+// #96 (playtest 10: on Pebble "every point against me was my own snowball returning"): a
+// novice who never ducks or jumps, not even under the DUCK! cue (bot-check's noduck mode).
+export const NO_DUCK = { NOTICE: 0, NOTICE_OWN: 0, cue: false };
 const DUCK_HOLD = 0.7;   // s a duck is held
 // The spammer (spam: true, see Novice.spam): one drag, repeated.
 export const SPAM = { GAP: [2.5, 4.5], DEG: 2, U: 0.015 };

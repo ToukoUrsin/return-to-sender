@@ -1,11 +1,13 @@
 // Headless duels on every moon:
 //   node tools/bot-check.mjs [duels per moon] [modes] [--at <git ref>] [--seed n] [--moon id]
-// Modes (default: all three):
+// Modes (default: all of them):
 //   idle    the player stands still (how fast do the bots win? round 1 must give a breather;
 //           rounds 2+: how soon a bot's ball first knocks you out, #54's pressure)
 //   bots    the player is driven by a bot too (strong players still get a fight; tricks; aim cost)
 //   novice  the player is a novice human (tools/novice.mjs): large aim errors, late, rarely
 //           dodges. A new player must be able to win: asserted per moon (NOVICE_TARGETS).
+//   spam    the novice repeats one drag (SPAM_WIN)
+//   noduck  the novice never ducks or jumps (#96, NODUCK_WIN; only on the moons listed there)
 // Then per bot personality (crew.js): throw angle and speed, wind-up, jumps, own returns. The
 // personalities must show in play, so: Mabel lobs high with a long wind-up, Dex throws flat
 // and fast with a short one, Pip jumps before throws and around near misses; each by a margin.
@@ -17,7 +19,7 @@
 // --seed n picks another fixed seed; --moon id runs one moon.
 // #74: in every mode, two bots on one moon stay KEEP_BOTS apart, and on Double Moon no bot
 // stands in the neck between the moons (within NECK of the point facing the other moon).
-import { Novice } from './novice.mjs';
+import { Novice, NO_DUCK } from './novice.mjs';
 import { seed, useClock, realNow } from './seeded.mjs';
 import { execFileSync } from 'child_process';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -32,7 +34,7 @@ const moonI = args.indexOf('--moon');
 const ONLY = moonI >= 0 ? args.splice(moonI, 2)[1] : null;   // a moon id, e.g. bigslow
 const N = Number(args.find((a) => /^\d+$/.test(a)) || 4);
 const MODES = args.filter((a) => /^[a-z]+$/.test(a));
-const MODE_NAMES = ['idle', 'bots', 'novice', 'spam'];
+const MODE_NAMES = ['idle', 'bots', 'novice', 'spam', 'noduck'];   // (appended: each mode's seed is its index)
 const modes = MODES.length ? MODES : MODE_NAMES;
 // The novice targets are rates: they need more duels than the quick modes. So do the idle
 // and spam targets (#58).
@@ -106,6 +108,14 @@ export const NOVICE_TARGETS = {
 export const IDLE = { lose: 0.95, firstHit: 10, ownDuels: 0.1 };
 export const SPAM_WIN = { pebble: 0.2 };
 /**
+ * #96: a novice who never ducks (novice.mjs NO_DUCK: playtest 10 lost 6 of 6 Pebble duels,
+ * every point to its own returns) wins at least this share of its duels, per moon listed
+ * (noduck mode runs only these). And own returns score as levels.js says (Game.freeReturn): on
+ * a moon with freeReturns 'all' none of the player's rounds is lost to its own ball; on the
+ * others at most one own return a duel is free. In every mode that has a player of the game's.
+ */
+export const NODUCK_WIN = { pebble: 0.6 };
+/**
  * #64: rounds a novice (or an idle player) wins because a bot's own side's snowball knocked
  * the last bot out (Game.stats.points.own: a halo drop, a carried ball or a knock by another
  * ball within KNOCK_CREDIT s is not one), at most this many per duel over every moon.
@@ -147,7 +157,9 @@ function duel(level, mode, count = true) {
   const brains = g.bots.map((k, i) => new Bot(g, k, g.player, i));
   let novice = null;
   if (mode === 'bots') brains.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko), 0, STRONG));
-  if (mode === 'novice' || mode === 'spam') brains.push(novice = new Novice(g, g.player, () => g.bots.find((b) => !b.ko), { power: POWER, spam: mode === 'spam' }));
+  if (mode === 'novice' || mode === 'spam' || mode === 'noduck') {
+    brains.push(novice = new Novice(g, g.player, () => g.bots.find((b) => !b.ko), { power: POWER, spam: mode === 'spam', ...(mode === 'noduck' ? NO_DUCK : {}) }));
+  }
   const s = { firstHit: null, firstBotHit: null, tricks: {}, aimMs: 0, t: 0, roundsWon: 0, hits: 0, throws: 0, byBot: 0, byOwn: 0, botOwn: 0, r1: 0, early3: 0 };
   const wind = new Map(), lastJump = new Map();   // kid -> wind-up seconds so far / time of last jump
   let roundStart = 0, later = null, hitAt = null;
@@ -266,7 +278,8 @@ for (let li = 0; li < LEVELS.length; li++) {
   const L = LEVELS[li];
   if (ONLY && L.id !== ONLY) continue;
   for (const mode of modes) {
-    const n = { novice: NN, bots: NB, idle: NI, spam: NS }[mode] ?? N;
+    if (mode === 'noduck' && NODUCK_WIN[L.id] === undefined) continue;
+    const n = { novice: NN, bots: NB, idle: NI, spam: NS, noduck: NN }[mode] ?? N;
     seed(SEED * 1000 + li * 10 + MODE_NAMES.indexOf(mode));
     useClock(true);
     const rs = Array.from({ length: n }, () => duel(li, mode));
@@ -300,6 +313,21 @@ for (let li = 0; li < LEVELS.length; li++) {
       // (The strong player's bot walks and jumps about: one walking into a lob is reported.)
       if (mode !== 'bots') must(first >= L.gentle, `${L.name} ${mode}: a bot's ball knocked the player out ${first.toFixed(1)} s after GO in round ${why?.round} (${why?.what}; a gentle moon: none before ${L.gentle} s)`);
       gentle.push(`${mode} ${Number.isFinite(first) ? first.toFixed(1) + ' s' : 'never'}`);
+    }
+    if (!AT) {
+      // #96: own returns score as the moon says (Game.freeReturn).
+      const lostOwn = rs.reduce((a, r) => a + (r.stats.lost?.own || 0), 0), free = rs.map((r) => r.stats.freeReturns || 0);
+      if (L.freeReturns === 'all') must(lostOwn === 0, `${L.name} ${mode}: ${lostOwn} rounds lost to the player's own returns (free on ${L.name}: none)`);
+      else must(Math.max(...free) <= 1, `${L.name} ${mode}: ${Math.max(...free)} free own returns in one duel (most 1, the first)`);
+    }
+    if (mode === 'noduck') {
+      const pts = (key) => rs.reduce((a, r) => a + (r.stats.lost?.[key] || 0), 0);
+      console.log(`${head} never ducks: won the duel ${won}/${n} (${pct(won / n)}), knocked out by own returns ${rs.reduce((a, r) => a + r.byOwn, 0)} ` +
+        `(free ${rs.reduce((a, r) => a + (r.stats.freeReturns || 0), 0)}), rounds lost to hits ${pts('hits')}, own ${pts('own')}, the halo ${pts('halo')}, duel ${avg((r) => r.t)}s ` +
+        `(need >= ${pct(NODUCK_WIN[L.id])})` +
+        (unfinished ? `  UNFINISHED ${unfinished}` : ''));
+      if (!AT) must(won / n >= NODUCK_WIN[L.id], `a novice who never ducks wins ${pct(won / n)} on ${L.name} (need >= ${pct(NODUCK_WIN[L.id])})`);
+      continue;
     }
     if (mode === 'idle') {
       // #58: standing still loses.
