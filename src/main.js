@@ -22,6 +22,7 @@ import { KeyAim, AIM_KEYS, aimToWorld } from './aim.js';
 import { dragFrac, throwFor, curveFrac, meterBandFor, whyNot, ReleaseQueue, fullDrag, BAND_U } from './throwcurve.js';
 import { MAX_IN_AIR } from './game.js';
 import { Pad, VS_PLAYERS } from './versus.js';
+import { duckCueOn } from './storm.js';
 
 /** The nudge's drag length: the middle of the orbit band on the drag (BAND_U). */
 const BAND_DEMO_U = (BAND_U[0] + BAND_U[1]) / 2;
@@ -600,7 +601,8 @@ function frameRest(now, js0, dt, p) {
   renderer.ringHint = ui.ringHintOn;   // ...and the ring's first-time line (#68)
   renderer.frame(game, dt, clock);
   // #78: your own ball coming back for you: DUCK! (with the key) over your kid, CUE_LOOK s ahead.
-  ui.duckCue(run.state === 'moon' && game.ownReturn(game.player) ? renderer.duckCueSpot(game) : null);
+  // #86: in Snowball Storm too (storm.js), the same as in the run.
+  ui.duckCue(duckCueOn(run.state) && game.ownReturn(game.player) ? renderer.duckCueSpot(game) : null);
   // #68: the hint in a band clear of the kids and the aim you hold (or tucked away).
   ui.setHintSpot(renderer.hintSpot(game));
   // #64: the corner banner steps out of the way of the aim you hold.
