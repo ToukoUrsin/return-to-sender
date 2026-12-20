@@ -30,8 +30,14 @@ export class Input {
 
     window.addEventListener('keydown', (e) => {
       first();
-      if (e.repeat) return;
       const k = e.key.toLowerCase();
+      // #90: on the duel's controls card Space and Enter press its button, once (held, nothing more).
+      if ((k === ' ' || k === 'enter') && !this.versus && ui?.cardKind === 'controls') {
+        e.preventDefault();
+        if (!e.repeat) ui.pressCard();
+        return;
+      }
+      if (e.repeat) return;
       this.keys.add(k);
       this.pressed.add(k);
       this.anyKeyQueued = true;     // any key skips a name card (main.js)
