@@ -55,8 +55,9 @@ export const ROUND_TIME = 60;
 export const WINS_NEEDED = 2;   // best of 3
 const MAX_ROUNDS = 5;           // time-outs don't loop forever
 const DIFF_RISE = 0.06;         // bots' difficulty added per round (was 0.15: round 3 was a wall)
-const MAX_BALLS = 32;
+export const MAX_BALLS = 32;
 export const MAX_RING = 12;     // at most this many balls in orbit; the oldest puffs away
+// (#79: per game, as Game.ringMax and Game.maxBalls: Snowball Storm, storm.js, raises both.)
 export const RING_GRACE = 1.5;  // s after GO in which carried-over balls can't hit anyone
 // The halo: balls still in orbit when a round ends rise, during the next round's banner, into
 // a lane above every head (around the whole system), and each round's survivors stack a
@@ -85,7 +86,7 @@ const CLEAR_DIST = 2.2;         // a ball can't hit its thrower until it has bee
 // The aiming preview (#42): the whole path on the plain moons, the first PART_LAP of a lap
 // on the tricky ones (Spinner, Double Moon, the Mountain: still a fight, but you see where
 // it's going).
-export const FULL_PREVIEW = new Set(['pebble', 'bigslow']);
+export const FULL_PREVIEW = new Set(['pebble', 'bigslow', 'storm']);
 export const PART_LAP = 0.6;
 const PREVIEW_MAX_T = 14;       // s: a long ellipse on the full moons stops here
 const PREVIEW_DOTS = 380;       // the renderer's dot pool has 400
@@ -107,7 +108,7 @@ let nextId = 1;
 /** Distance without Math.hypot (which boxes its result in hot loops). */
 const dist = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); };
 
-function makeKid(opts) {
+export function makeKid(opts) {
   return {
     id: nextId++,
     name: opts.name,
@@ -133,10 +134,14 @@ export class Game {
    * opts.level: index into LEVELS. opts.intro: play the scripted opening (Pebble).
    * opts.title: the title-screen scene. opts.up: the camera's "up" angle (fixed-camera moons).
    * opts.noDemo: no demo throw on the name card (a moon tried again after losing it).
+   * opts.def: a level object instead of LEVELS[level] (#79: Snowball Storm's night Pebble).
    */
   constructor(opts = {}) {
     this.levelIndex = opts.level ?? 0;
-    this.level = LEVELS[this.levelIndex];
+    this.level = opts.def ?? LEVELS[this.levelIndex];
+    this.ringMax = MAX_RING;      // #79: the cap on balls in orbit (the halo included), per game
+    this.maxBalls = MAX_BALLS;
+    this.storm = false;           // #79: Snowball Storm (storm.js) sets it
     const L = this.level;
     this.bodies = L.bodies.map((b, i) => ({ ...b, rot: 0, spin: i === 0 ? L.spin : 0 }));
     this.R = L.R;
@@ -490,7 +495,7 @@ export class Game {
   }
 
   /** Puffs away the oldest orbiting balls until at most `max` are left. */
-  capRing(max = MAX_RING) {
+  capRing(max = this.ringMax) {
     let n = this.ringCount();
     for (let i = 0; n > max && i < this.balls.length; i++) {
       const b = this.balls[i];
@@ -709,7 +714,7 @@ export class Game {
     this.balls.push(ball);
     if (outcome === 'orbit') this.capRing();
     const live = this.balls.filter((b) => !b.ghost);
-    if (live.length > MAX_BALLS) this.removeBall(live[0], 'cap');
+    if (live.length > this.maxBalls) this.removeBall(live[0], 'cap');
     k.cooldown = this.throwCd(k);
     k.throwAnim = 1;
     this.quietT = 0;
