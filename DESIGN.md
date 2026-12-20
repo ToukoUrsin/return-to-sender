@@ -282,7 +282,9 @@ show it a second time after the surprise is spent. The glowing ring gives the
     2 (game.js `HALO_FROM`); in round 1 such a ball puffs away, so a
     newcomer's first round has an empty sky (not in Snowball Storm, one long
     round whose halo collects from the first lap; nor is Pebble's gentle
-    opening, `gentle: 0` in storm.js). The balls still up when round 1
+    opening, `gentle: 0` in storm.js; nor in Duel a friend, two players who
+    know the game, where an empty round 1 between two scripted players could
+    run to the clock: versus-check). The balls still up when round 1
     ends rise as before, so the halo first shows in round 2's banner
     (ring-check: the halo is empty all through round 1, on every moon; the
     medians after two rounds are now ≥ 1 on Pebble, ≥ 5 on Big Slow, ≥ 3

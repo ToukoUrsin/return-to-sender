@@ -3,7 +3,7 @@
 The output of `sh tools/check-all.sh --write` (written by it: don't edit). Every number in
 README.md and SUBMISSION.md is in here (tools/docs-check.mjs holds them to it).
 
-code: c0951ef54edbf5d5
+code: e7c32cd1b323057b
 
 ## Summary
 
@@ -27,14 +27,14 @@ film-check: film checks ok (exit 0)
 ui-check: ui checks ok (exit 0)
 storm-check: storm checks ok (exit 0)
 versus-check: versus-check: all ok (exit 0)
-Pebble             idle  : player won 0/20 (lost 100%), a bot's first hit median 7.9 s from GO (40 rounds, 0 with none), bots took their own returns in 0/20 duels, duel 27.2s, rounds 2.0
+Pebble             idle  : player won 0/20 (lost 100%), a bot's first hit median 17.4 s from GO (40 rounds, 0 with none), bots took their own returns in 0/20 duels, duel 47.1s, rounds 2.0
 Big Slow           idle  : player won 0/20 (lost 100%), a bot's first hit median 9.8 s from GO (40 rounds, 0 with none), bots took their own returns in 1/20 duels, duel 31.0s, rounds 2.0
-Spinner            idle  : player won 0/20 (lost 100%), a bot's first hit median 8.2 s from GO (41 rounds, 1 with none), bots took their own returns in 0/20 duels, duel 27.9s, rounds 2.0
+Spinner            idle  : player won 0/20 (lost 100%), a bot's first hit median 8.0 s from GO (41 rounds, 1 with none), bots took their own returns in 0/20 duels, duel 28.0s, rounds 2.0
 Double Moon        idle  : player won 0/20 (lost 100%), a bot's first hit median 8.3 s from GO (40 rounds, 0 with none), bots took their own returns in 2/20 duels, duel 30.1s, rounds 2.0
-Newton's Mountain  idle  : player won 0/20 (lost 100%), a bot's first hit median 9.1 s from GO (40 rounds, 0 with none), bots took their own returns in 0/20 duels, duel 29.7s, rounds 2.0
-strong player overall: won 33/100 (33%), mean duel 29.8-45.4s per moon
-idle overall: a bot's first hit median 8.4 s from GO over 201 rounds; bots took their own returns in 3/100 duels
-novice overall: 444/2756 hits (1.6 per 10 throws), lost 0:2 in 94/300, rounds won by the bots' own snowballs 5/300 duels, won the duel 28%-48% per moon (most 55%)
+Newton's Mountain  idle  : player won 0/20 (lost 100%), a bot's first hit median 9.0 s from GO (41 rounds, 1 with none), bots took their own returns in 1/20 duels, duel 31.8s, rounds 2.0
+strong player overall: won 35/100 (35%), mean duel 30-46.5s per moon
+idle overall: a bot's first hit median 9.1 s from GO over 202 rounds; bots took their own returns in 4/100 duels
+novice overall: 466/3185 hits (1.5 per 10 throws), lost 0:2 in 88/300, rounds won by the bots' own snowballs 9/300 duels, won the duel 25%-73% per moon (most 55%)
 bot-check: all duels finished; a novice can win; personalities show (exit 0)
 docs-check: docs checks ok (exit 0)
 all checks passed
@@ -62,8 +62,8 @@ all checks passed
   Newton's Mountain  snowmen's fronts at z -0.96 (behind a kid: <= -0.95)
   Newton's Mountain  bodies=1 body children=20 sky=gradient
   Double Moon        turn min 0.45, squash x 0.97..1.15 y 0.80..1.06, 4 hops up to 0.56 (jumps 0.00), shadows 64/64
-  Newton's Mountain  turn min 0.45, squash x 1.00..1.15 y 0.80..1.01, 0 hops up to 0.00 (jumps 0.00), shadows 0/0
-  Spinner            turn min 0.45, squash x 0.93..1.15 y 0.80..1.13, 7 hops up to 0.54 (jumps 3.01), shadows 181/181
+  Newton's Mountain  turn min 0.45, squash x 1.00..1.18 y 0.60..1.01, 0 hops up to 0.00 (jumps 0.00), shadows 0/0
+  Spinner            turn min 0.45, squash x 0.93..1.15 y 0.80..1.13, 16 hops up to 0.54 (jumps 2.61), shadows 317/317
 static checks ok
 ```
 
@@ -125,24 +125,30 @@ ok   opening miss too soft 390x844            cam=(-0.0, -1.7, 117.7)  dist 118,
 ok   opening first aim 1280x720: Mabel, the moon and the aim's lap in frame (16006 points over 2.5 s, dist 69)
 ok   opening first aim 390x844: Mabel, the moon and the aim's lap in frame (16006 points over 2.5 s, dist 118)
 ok   drawn head vs hitbox                    worst 0.45 units at scales 1..1.5 (need <= 0.5)
-ok   Pebble 1280x720                          cam=(0.1, -0.4, 93.4)  max dist 102, kids x1.50 (54 px), planet faded 0.0 s, tags trail moving kids -2.7/20 px (mean/95%, 1026 frames), 2 stamps and 43 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x1..1), chevron clear of the score 1335 frames (0 beside the kid), tags 90 ok (100% away from the moon, 0% left out), banner clear 6 times (tucked for 0 of 60 held previews)
-ok   Pebble 390x844                           cam=(2.0, -0.0, 120.6)  max dist 121, kids x1.50 (54 px), planet faded 0.1 s, edge markers on 14.8 s, tags trail moving kids 0.3/33 px (mean/95%, 1347 frames), 1 stamps and 70 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x0.7..1), chevron clear of the score 2137 frames (0 beside the kid), tags 144 ok (100% away from the moon, 0% left out), banner clear 6 times (tucked for 0 of 60 held previews)
-ok   Big Slow 1280x720                        cam=(-0.2, -0.4, 102.2)  max dist 102, kids x1.50 (54 px), planet faded 0.0 s, tags trail moving kids 0.6/25 px (mean/95%, 1861 frames), 2 stamps and 82 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x1..1), chevron clear of the score 1316 frames (274 beside the kid), tags 176 ok (100% away from the moon, 0% left out), banner clear 6 times (tucked for 0 of 60 held previews)
-ok   Big Slow 390x844                         cam=(0.8, -2.3, 142.9)  max dist 145, kids x1.50 (45 px), planet faded 0.2 s, edge markers on 8.5 s, tags trail moving kids 5.8/31 px (mean/95%, 998 frames), 2 stamps and 56 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x0.85..1), chevron clear of the score 905 frames (0 beside the kid), tags 122 ok (89% away from the moon, 0% left out), banner clear 6 times (tucked for 1 of 60 held previews)
-ok   Spinner 1280x720                         cam=(-0.0, -0.3, 73.4)  max dist 73, kids x1.50 (76 px), planet faded 0.0 s, still: 0.03 units / 0.00 deg over 20 s, tags trail moving kids 0.2/13 px (mean/95%, 1390 frames), 2 stamps and 44 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x1..1), chevron clear of the score 1394 frames (50 beside the kid), tags 93 ok (100% away from the moon, 0% left out), banner clear 6 times (tucked for 0 of 60 held previews)
-ok   Spinner 390x844                          cam=(-0.0, -3.7, 148.2)  max dist 148, kids x1.50 (44 px), planet faded 0.1 s, still: 0.29 units / 0.00 deg over 20 s, edge markers on 1.2 s, tags trail moving kids 1.0/28 px (mean/95%, 1710 frames), 3 stamps and 54 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x0.7..1), chevron clear of the score 1722 frames (0 beside the kid), tags 116 ok (100% away from the moon, 0% left out), banner clear 9 times (tucked for 0 of 90 held previews)
-ok   Double Moon 1280x720                     cam=(-0.0, -0.4, 101.4)  max dist 102, kids x1.50 (54 px), planet faded 0.0 s, tags trail moving kids 0.5/32 px (mean/95%, 1137 frames), 3 stamps and 116 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x1..1), chevron clear of the score 1963 frames (0 beside the kid), tags 264 ok (100% away from the moon, 0% left out), banner clear 9 times (tucked for 0 of 90 held previews)
-ok   Double Moon 390x844                      cam=(-4.2, -0.0, 167.9)  max dist 167, kids x1.50 (39 px), planet faded 3.0 s, edge markers on 10.8 s, tags trail moving kids -0.3/17 px (mean/95%, 747 frames), 2 stamps and 75 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x1..1), chevron clear of the score 1457 frames (0 beside the kid), tags 196 ok (100% away from the moon, 0% left out), banner clear 6 times (tucked for 0 of 60 held previews)
-ok   Newton's Mountain 1280x720               cam=(-0.0, -0.4, 102.3)  max dist 102, kids x1.50 (54 px), planet faded 0.7 s, tags trail moving kids -1.0/16 px (mean/95%, 1367 frames), 3 stamps and 93 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x1..1), chevron clear of the score 1511 frames (0 beside the kid), tags 202 ok (100% away from the moon, 0% left out), banner clear 9 times (tucked for 0 of 90 held previews)
-ok   Newton's Mountain 390x844                cam=(-0.0, -3.4, 163.9)  max dist 164, kids x1.50 (40 px), planet faded 1.7 s, edge markers on 18.4 s, tags trail moving kids -2.9/28 px (mean/95%, 971 frames), 2 stamps and 94 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x1..1), chevron clear of the score 1479 frames (0 beside the kid), tags 198 ok (100% away from the moon, 0% left out), banner clear 6 times (tucked for 0 of 60 held previews)
+ok   Pebble 1280x720                          cam=(-0.3, 0.1, 72.1)  max dist 102, kids x1.50 (54 px), planet faded 0.0 s, tags trail moving kids -9.2/3 px (mean/95%, 341 frames), 3 stamps and 60 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x1..1), chevron clear of the score 1874 frames (22 beside the kid), tags 125 ok (100% away from the moon, 0% left out), banner clear 9 times (tucked for 0 of 90 held previews)
+ok   Pebble 390x844                           cam=(1.6, -0.6, 117.8)  max dist 118, kids x1.50 (55 px), planet faded 0.4 s, edge markers on 10.9 s, tags trail moving kids -5.4/9 px (mean/95%, 125 frames), 2 stamps and 41 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x0.7..1), chevron clear of the score 1309 frames (0 beside the kid), tags 87 ok (100% away from the moon, 0% left out), banner clear 6 times (tucked for 0 of 60 held previews)
+ok   Big Slow 1280x720                        cam=(-0.2, -0.4, 102.2)  max dist 102, kids x1.50 (54 px), planet faded 0.0 s, tags trail moving kids -1.1/4 px (mean/95%, 531 frames), 2 stamps and 82 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x1..1), chevron clear of the score 1316 frames (274 beside the kid), tags 176 ok (100% away from the moon, 0% left out), banner clear 6 times (tucked for 0 of 60 held previews)
+ok   Big Slow 390x844                         cam=(0.8, -2.3, 142.9)  max dist 145, kids x1.50 (45 px), planet faded 0.2 s, edge markers on 8.5 s, tags trail moving kids -1.9/31 px (mean/95%, 576 frames), 2 stamps and 56 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x0.85..1), chevron clear of the score 905 frames (0 beside the kid), tags 122 ok (87% away from the moon, 0% left out), banner clear 6 times (tucked for 1 of 60 held previews)
+ok   Spinner 1280x720                         cam=(-0.0, -0.3, 73.4)  max dist 73, kids x1.50 (76 px), planet faded 0.0 s, still: 0.03 units / 0.00 deg over 20 s, tags trail moving kids -2.0/7 px (mean/95%, 1390 frames), 2 stamps and 44 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x1..1), chevron clear of the score 1394 frames (50 beside the kid), tags 93 ok (100% away from the moon, 0% left out), banner clear 6 times (tucked for 0 of 60 held previews)
+ok   Spinner 390x844                          cam=(-0.0, -3.7, 148.2)  max dist 148, kids x1.50 (44 px), planet faded 0.1 s, still: 0.29 units / 0.00 deg over 20 s, edge markers on 0.0 s, tags trail moving kids -2.9/19 px (mean/95%, 1276 frames), 2 stamps and 40 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x0.7..1), chevron clear of the score 1283 frames (0 beside the kid), tags 87 ok (100% away from the moon, 0% left out), banner clear 6 times (tucked for 0 of 60 held previews)
+ok   Double Moon 1280x720                     cam=(-0.0, -0.4, 101.3)  max dist 102, kids x1.50 (54 px), planet faded 0.0 s, tags trail moving kids -0.8/28 px (mean/95%, 1097 frames), 3 stamps and 116 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x1..1), chevron clear of the score 1963 frames (0 beside the kid), tags 264 ok (100% away from the moon, 0% left out), banner clear 9 times (tucked for 0 of 90 held previews)
+ok   Double Moon 390x844                      cam=(-4.2, -0.0, 165.1)  max dist 165, kids x1.50 (40 px), planet faded 3.0 s, edge markers on 10.8 s, tags trail moving kids -1.2/18 px (mean/95%, 733 frames), 2 stamps and 76 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x1..1), chevron clear of the score 1479 frames (0 beside the kid), tags 200 ok (100% away from the moon, 0% left out), banner clear 6 times (tucked for 0 of 60 held previews)
+ok   Newton's Mountain 1280x720               cam=(-0.2, -0.4, 102.0)  max dist 102, kids x1.50 (54 px), planet faded 0.0 s, tags trail moving kids 1.8/28 px (mean/95%, 1464 frames), 2 stamps and 102 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x1..1), chevron clear of the score 1760 frames (0 beside the kid), tags 235 ok (100% away from the moon, 0% left out), banner clear 6 times (tucked for 0 of 60 held previews)
+ok   Newton's Mountain 390x844                cam=(0.8, -3.5, 157.2)  max dist 161, kids x1.50 (41 px), planet faded 0.0 s, edge markers on 2.6 s, tags trail moving kids -1.0/30 px (mean/95%, 436 frames), 2 stamps and 60 bubbles clear of the kids, name card clear of the kids and the moon's middle 12 times (at x0.85..1), chevron clear of the score 946 frames (0 beside the kid), tags 128 ok (95% away from the moon, 0% left out), banner clear 6 times (tucked for 0 of 60 held previews)
 ok   Double Moon 1920x1080: tags clear of each other, the kids and the HUD 190 times (0 left out of 190); edge markers off the HUD
 ok   Double Moon 1440x900: tags clear of each other, the kids and the HUD 286 times (0 left out of 286); edge markers off the HUD
 ok   Double Moon 844x390 touch: tags clear of each other, the kids and the HUD 300 times (10 left out of 310); edge markers off the HUD
-ok   aiming Pebble 1280x720                   cam=(-0.0, -0.4, 82.4)  21 samples, tags 21 ok, bottom UI top 659 px, pad 71 px
+ok   aiming Pebble 1280x720                   cam=(0.0, 0.6, 78.2)  21 samples, tags 21 ok, bottom UI top 659 px, pad 71 px
 ok   aiming Pebble 390x844                    cam=(-0.0, -1.7, 117.7)  21 samples, tags 21 ok, bottom UI top 720 px, pad 134 px
-ok   reduced motion Pebble 390x844            cam=(-1.3, -1.8, 123.9)
-ok   reduced motion Double Moon 390x844       cam=(-4.6, -0.0, 164.7)
-ok   reduced motion Double Moon 1280x720      cam=(-0.8, -0.4, 90.8)
+ok   reduced motion Pebble 390x844            cam=(1.3, -1.0, 116.3)
+ok   reduced motion Double Moon 390x844       cam=(-4.6, -0.0, 157.2)
+ok   reduced motion Double Moon 1280x720      cam=(-1.1, -0.4, 84.1)
+ok   Pebble 390x844: your kid upright on screen from GO and walking (worst 10.3 deg at play 12.0 s, need <= 12, 477 frames)
+ok   Pebble 1280x720: your kid upright on screen from GO and walking (worst 10.3 deg at play 12.0 s, need <= 12, 477 frames)
+ok   Big Slow 390x844: your kid upright on screen from GO and walking (worst 7.9 deg at play 12.0 s, need <= 12, 477 frames)
+ok   Big Slow 1280x720: your kid upright on screen from GO and walking (worst 7.9 deg at play 12.0 s, need <= 12, 477 frames)
+ok   Newton's Mountain 390x844: your kid upright on screen from GO and walking (worst 10.3 deg at play 12.0 s, need <= 12, 477 frames); starts 0.75 rad from the summit (need <= 0.9)
+ok   Newton's Mountain 1280x720: your kid upright on screen from GO and walking (worst 10.3 deg at play 12.0 s, need <= 12, 477 frames); starts 0.75 rad from the summit (need <= 0.9)
 ok   forced NaN aspect is ignored             cam=(0.0, 0.7, 66.9)  (1 warning)
 camera checks ok
 ```
@@ -171,7 +177,7 @@ ok   Double Moon, card skipped: banner after 0.32 s, demo balls on screen at GO:
 ok   Newton's Mountain: banner after 2.82 s, demo balls on screen at GO: 0
 ok   Newton's Mountain: the card can be skipped
 ok   Newton's Mountain, card skipped: banner after 0.32 s, demo balls on screen at GO: 0
-ok   Mountain: flat throws that go all the way round: 22 from the summit vs 6 from the lowlands
+ok   Mountain: flat throws that go all the way round: 22 from the summit vs 2 from the lowlands
 ok   Spinner: standing kid is carried 0.90 rad in 2 s
 ok   READ.parkas.mabel matches crew.js
 ok   READ.parkas.dex matches crew.js
@@ -203,31 +209,29 @@ ok   title has its circling snowball
 --- first run
   5s RETURN TO SENDER (intro)
   8s card Pebble
-  36s Pebble: WON 2:0 hits 2 atw 0 bank 0 own 0 mittens 3
-  36s card Big Slow
-  67s Big Slow: lost 0:2 hits 0 atw 0 bank 0 own 1 mittens 2
-  67s card Big Slow
-  117s Big Slow: lost 1:2 hits 2 atw 0 bank 0 own 0 mittens 1
-  117s card Big Slow
-  154s Big Slow: lost 0:2 hits 1 atw 0 bank 0 own 0 mittens 0
-  154s FINISH {"moons":1,"mittensLost":3,"mittens":0,"hits":5,"atw":0,"bank":0,"ownReturns":1,"doubleReturns":0,"botReturns":1,"played":4,"out":"Big Slow"} best=true
+  40s Pebble: lost 0:2 hits 0 atw 0 bank 0 own 0 mittens 2
+  40s card Pebble
+  75s Pebble: lost 0:2 hits 0 atw 0 bank 0 own 1 mittens 1
+  75s card Pebble
+  148s Pebble: lost 1:2 hits 1 atw 0 bank 0 own 1 mittens 0
+  148s FINISH {"moons":0,"mittensLost":3,"mittens":0,"hits":1,"atw":0,"bank":0,"ownReturns":2,"doubleReturns":0,"botReturns":0,"played":3,"out":"Pebble"} best=true
 ok   first run plays the scripted opening
-ok   one name card per duel played (4, 4 duels)
-ok   reaches the finish card: all five moons cleared or out of mittens (1 moons, 3 mittens lost, out=Big Slow)
+ok   one name card per duel played (3, 3 duels)
+ok   reaches the finish card: all five moons cleared or out of mittens (0 moons, 3 mittens lost, out=Pebble)
 ok   best result and intro flag saved
-ok   totals add up every moon's counts, tricks included ({"moons":1,"mittensLost":3,"mittens":0,"hits":5,"atw":0,"bank":0,"ownReturns":1,"doubleReturns":0,"botReturns":1,"played":4,"out":"Big Slow"})
+ok   totals add up every moon's counts, tricks included ({"moons":0,"mittensLost":3,"mittens":0,"hits":1,"atw":0,"bank":0,"ownReturns":2,"doubleReturns":0,"botReturns":0,"played":3,"out":"Pebble"})
 ok   results know which duel had two moons (Moon Bank row)
-ok   every results card's points add up to its score (2:0 = {"hits":2,"own":0,"halo":0}; 0:2 = {"hits":0,"own":0,"halo":0}; 1:2 = {"hits":1,"own":0,"halo":0}; 0:2 = {"hits":0,"own":0,"halo":0})
+ok   every results card's points add up to its score (0:2 = {"hits":0,"own":0,"halo":0}; 0:2 = {"hits":0,"own":0,"halo":0}; 1:2 = {"hits":1,"own":0,"halo":0})
 --- play again
   0s card Pebble
-  45s Pebble: lost 1:2 hits 1 atw 0 bank 0 own 1 mittens 2
-  45s card Pebble
-  84s Pebble: lost 1:2 hits 1 atw 0 bank 0 own 2 mittens 1
-  84s card Pebble
-  116s Pebble: WON 2:1 hits 2 atw 0 bank 0 own 0 mittens 1
-  116s card Big Slow
-  149s Big Slow: lost 0:2 hits 0 atw 0 bank 0 own 0 mittens 0
-  149s FINISH {"moons":1,"mittensLost":3,"mittens":0,"hits":4,"atw":0,"bank":0,"ownReturns":3,"doubleReturns":0,"botReturns":0,"played":4,"out":"Big Slow"} best=false
+  63s Pebble: lost 0:2 hits 0 atw 0 bank 0 own 2 mittens 2
+  63s card Pebble
+  141s Pebble: lost 1:2 hits 1 atw 0 bank 0 own 0 mittens 1
+  141s card Pebble
+  195s Pebble: WON 2:0 hits 2 atw 0 bank 0 own 0 mittens 1
+  195s card Big Slow
+  230s Big Slow: lost 0:2 hits 0 atw 0 bank 0 own 0 mittens 0
+  230s FINISH {"moons":1,"mittensLost":3,"mittens":0,"hits":3,"atw":0,"bank":0,"ownReturns":2,"doubleReturns":0,"botReturns":0,"played":4,"out":"Big Slow"} best=true
 ok   play again skips the opening
 ok   ?moon=4 announces Double Moon (no opening) before any update (Double Moon)
 ok   ?moon=1&skip: first game skips the opening (state=card, Pebble)
@@ -305,10 +309,10 @@ ok   Double Moon: Pip & Dex (f2b630, 8a5cf6)
 ok   Newton's Mountain: Dex & Mabel (8a5cf6, 3fbf7f)
 ok   each bot has its own parka colour, none the player's red
 ok   lines are short (longest 23 chars: "That one doesn't count.")
-     11 bubbles in 5.9 min of duels (1.9/min), shortest gap 9.6 s
-ok   bubbles stay rare (1.9 per minute)
-ok   at least 7 s between bubbles, except own returns (9.6 s)
-ok   every bot hit by its own ball speaks (1/1)
+     10 bubbles in 6.6 min of duels (1.5/min), shortest gap 10.4 s
+ok   bubbles stay rare (1.5 per minute)
+ok   at least 7 s between bubbles, except own returns (10.4 s)
+ok   every bot hit by its own ball speaks (2/2)
 crew checks ok
 ```
 
@@ -413,19 +417,19 @@ ok   Double Moon: thrown for real, the ball hits the ringed kid (Pip)
 ok   Newton's Mountain: preview shows 60% of a lap
 ok   Newton's Mountain: previews stay within the dot pool (217 dots at most; ends: window, land)
 ok   Newton's Mountain: some throw from the spawn rings an opponent in the preview
-ok   Newton's Mountain: the dots stop where the ball meets Mabel (t 1.05 s)
+ok   Newton's Mountain: the dots stop where the ball meets Mabel (t 1.38 s)
 ok   Newton's Mountain: thrown for real, the ball hits the ringed kid (Mabel)
 ok   Pebble: with nobody else up, a lap in the band warns of your own head (hit, 5.48 s)
 ok   Pebble: the meter shows an orbit band in every direction (17 of 23 the flat throw's, dashed)
 ok   Big Slow: the meter shows an orbit band in every direction (17 of 23 the flat throw's, dashed)
 ok   Spinner: the meter shows an orbit band in every direction (15 of 23 the flat throw's, dashed)
 ok   Double Moon: the meter shows an orbit band in every direction (13 of 23 the flat throw's, dashed)
-ok   Newton's Mountain: the meter shows an orbit band in every direction (13 of 23 the flat throw's, dashed)
-ok   Pebble: a novice aiming with the ring hits in at least 11 of 12 duels (a hit in every one; hits 2 2 2 2 2 2 2 2 2 2 2 2; 4.8 per 10 throws, 44/50 let go on a ring; without the ring 1.4 per 10, hits 2 2 1 0 0 1 1 0 2 0 0 1)
-ok   Big Slow: a novice aiming with the ring hits in at least 11 of 12 duels (a hit in every one; hits 2 3 4 3 4 1 4 4 1 4 3 3; 4.7 per 10 throws, 65/76 let go on a ring; without the ring 1.6 per 10, hits 1 1 2 1 3 0 1 1 2 1 2 2)
-ok   Spinner: a novice aiming with the ring hits in at least 11 of 12 duels (no hit in duel 11 (3 throws); hits 2 1 2 2 2 2 1 1 1 2 0 2; 3.8 per 10 throws, 33/48 let go on a ring; without the ring 1.2 per 10, hits 2 1 2 0 1 1 1 0 1 1 0 1)
-ok   Double Moon: a novice aiming with the ring hits in at least 11 of 12 duels (a hit in every one; hits 4 2 3 4 4 3 2 3 2 2 5 3; 3.1 per 10 throws, 72/118 let go on a ring; without the ring 1.2 per 10, hits 4 0 0 2 2 1 1 0 1 0 3 2)
-ok   Newton's Mountain: a novice aiming with the ring hits in at least 11 of 12 duels (no hit in duel 10 (7 throws); hits 4 4 4 4 3 4 2 1 5 0 5 2; 4.3 per 10 throws, 52/89 let go on a ring; without the ring 1.4 per 10, hits 2 0 0 1 1 1 1 4 2 4 1 4)
+ok   Newton's Mountain: the meter shows an orbit band in every direction (15 of 23 the flat throw's, dashed)
+ok   Pebble: a novice aiming with the ring hits in at least 33 of 36 duels (a hit in every one; hits 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2; 6.7 per 10 throws, 94/108 let go on a ring; without the ring 2.1 per 10, hits 2 1 1 2 2 1 2 2 2 2 1 0 2 2 2 0 2 2 2 1 2 2 2 2 0 2 2 2 2 2 0 2 2 1 2 2)
+ok   Big Slow: a novice aiming with the ring hits in at least 33 of 36 duels (a hit in every one; hits 2 3 4 4 4 1 4 4 4 4 3 3 4 2 3 4 3 4 4 3 4 3 3 2 3 4 4 4 2 3 2 4 4 3 3 3; 5.1 per 10 throws, 192/233 let go on a ring; without the ring 1.7 per 10, hits 2 2 3 3 3 1 1 1 3 2 2 0 1 0 2 1 3 2 0 0 3 3 2 4 4 4 1 1 1 2 2 3 4 1 4 3)
+ok   Spinner: a novice aiming with the ring hits in at least 30 of 36 duels (no hit in duel 2 (5 throws), duel 9 (6 throws), duel 11 (3 throws), duel 25 (2 throws), duel 28 (6 throws); hits 1 0 2 2 2 2 1 1 0 2 0 2 2 2 1 2 2 2 1 1 1 1 2 1 0 2 2 0 2 1 2 2 2 2 1 2; 3.0 per 10 throws, 104/169 let go on a ring; without the ring 1.4 per 10, hits 1 1 2 0 0 2 1 1 1 2 0 1 2 2 2 1 0 0 0 2 0 0 2 2 1 2 1 1 0 1 1 1 1 2 1 0)
+ok   Double Moon: a novice aiming with the ring hits in at least 33 of 36 duels (no hit in duel 20 (5 throws); hits 4 2 3 4 4 3 2 3 2 2 5 3 4 4 4 3 3 2 4 0 3 4 3 3 3 4 3 1 4 3 2 4 4 3 4 2; 3.5 per 10 throws, 229/315 let go on a ring; without the ring 1.3 per 10, hits 1 0 1 2 2 1 1 0 1 0 3 2 3 1 0 1 0 1 1 2 1 0 0 2 1 1 0 1 4 1 1 4 4 0 3 2)
+ok   Newton's Mountain: a novice aiming with the ring hits in at least 33 of 36 duels (a hit in every one; hits 3 4 5 3 3 3 3 4 4 4 4 5 5 3 3 3 2 3 5 4 4 4 5 4 4 3 4 2 3 4 3 3 3 2 2 2; 3.8 per 10 throws, 191/331 let go on a ring; without the ring 1.5 per 10, hits 4 2 2 2 1 4 3 0 3 3 1 1 2 2 2 1 2 3 4 2 2 0 1 2 0 0 1 2 0 2 2 2 2 1 3 1)
 aim checks ok
 ```
 
@@ -445,8 +449,8 @@ ok   phone 390x844 Spinner (spawn, side +): orbit window 82 px of 176 (need 60; 
 ok   phone 390x844 Spinner (spawn, side -): orbit window 97 px of 176 (need 60; linear power gave 28 px)
 ok   phone 390x844 Double Moon (spawn, side +): orbit window 74 px of 176 (need 60; linear power gave 64 px)
 ok   phone 390x844 Double Moon (spawn, side -): orbit window 74 px of 176 (need 60; linear power gave 64 px)
-ok   phone 390x844 Newton's Mountain (spawn, side +): orbit window 80 px of 176 (need 60; linear power gave 13 px)
-ok   phone 390x844 Newton's Mountain (spawn, side -): orbit window 80 px of 176 (need 60; linear power gave 19 px)
+  -   phone 390x844 Newton's Mountain (spawn, side +): no flat orbit at any speed
+ok   phone 390x844 Newton's Mountain (spawn, side -): orbit window 80 px of 176 (need 60; linear power gave 20 px)
 ok   phone 390x844 Newton's Mountain (summit, side +): orbit window 80 px of 176 (need 60; linear power gave 35 px)
 ok   phone 390x844 Newton's Mountain (summit, side -): orbit window 80 px of 176 (need 60; linear power gave 35 px)
 ok   desktop 1280x720 Pebble (spawn, side +): orbit window 93 px of 200 (need 60; flicks of 80-140 px orbit: 61/61; linear power gave 53 px)
@@ -457,8 +461,8 @@ ok   desktop 1280x720 Spinner (spawn, side +): orbit window 94 px of 200 (need 6
 ok   desktop 1280x720 Spinner (spawn, side -): orbit window 111 px of 200 (need 60; flicks of 80-140 px orbit: 61/61; linear power gave 41 px)
 ok   desktop 1280x720 Double Moon (spawn, side +): orbit window 93 px of 200 (need 60; flicks of 80-140 px orbit: 61/61; linear power gave 24 px)
   -   desktop 1280x720 Double Moon (spawn, side -): no flat orbit at any speed
-ok   desktop 1280x720 Newton's Mountain (spawn, side +): orbit window 93 px of 200 (need 60; flicks of 80-140 px orbit: 61/61; linear power gave 24 px)
-ok   desktop 1280x720 Newton's Mountain (spawn, side -): orbit window 93 px of 200 (need 60; flicks of 80-140 px orbit: 61/61; linear power gave 36 px)
+  -   desktop 1280x720 Newton's Mountain (spawn, side +): no flat orbit at any speed
+ok   desktop 1280x720 Newton's Mountain (spawn, side -): orbit window 93 px of 200 (need 60; flicks of 80-140 px orbit: 61/61; linear power gave 38 px)
 ok   desktop 1280x720 Newton's Mountain (summit, side +): orbit window 93 px of 200 (need 60; flicks of 80-140 px orbit: 61/61; linear power gave 64 px)
 ok   desktop 1280x720 Newton's Mountain (summit, side -): orbit window 93 px of 200 (need 60; flicks of 80-140 px orbit: 61/61; linear power gave 64 px)
 ok   duel reaches play
@@ -474,26 +478,27 @@ ok   release just before GO is thrown on GO (throw)
 ok   release while ducking: no:Not while ducking
 ok   held throw, then a duck: no:Not while ducking
 ok   opening, ball in flight: no:Watch your snowball
-ok   663 random releases at 9 fps on every moon: 36 throws, 0 silent (0), none held past 0.4 s (0)
+ok   808 random releases at 9 fps on every moon: 96 throws, 0 silent (0), none held past 0.4 s (0)
 ok   every refusal has a reason; none when a throw is possible
+ok   keyboard power near the orbit band: holding ↑ from its middle keeps the orbit 1.7 s at least (need >= 1.2), the band takes 31+ taps (need >= 20; a tap 0.015, held 0.15 a second there): Pebble spawn 1.7 s, 31 taps; Big Slow spawn 1.7 s, 31 taps; Spinner spawn 2.0 s, 37 taps; Double Moon spawn: no band (dashed); Newton's Mountain spawn 1.7 s, 31 taps; Newton's Mountain summit 1.7 s, 31 taps
 drag checks ok
 ```
 
 ## perf-check
 
 ```text
-desktop Pebble             cpu avg 0.47 ms, p95 1.15 ms · draws avg 50, max 60 · alloc/frame game 39.6 KB, render 53.8 KB
-desktop Big Slow           cpu avg 0.43 ms, p95 1.03 ms · draws avg 68, max 80 · alloc/frame game 36.9 KB, render 32.3 KB
-desktop Spinner            cpu avg 0.29 ms, p95 0.63 ms · draws avg 50, max 58 · alloc/frame game 20.4 KB, render 19.2 KB
-desktop Double Moon        cpu avg 0.35 ms, p95 1.11 ms · draws avg 70, max 79 · alloc/frame game 47.6 KB, render 20.7 KB
-desktop Newton's Mountain  cpu avg 0.38 ms, p95 0.96 ms · draws avg 62, max 74 · alloc/frame game 19.4 KB, render 24.9 KB
-desktop Storm, halo 40     cpu avg 0.95 ms, p95 2.84 ms · draws avg 58, max 68 · alloc/frame game 77.0 KB, render 50.8 KB · halo never under 34 balls
-phone   Pebble             cpu avg 0.36 ms, p95 0.98 ms · draws avg 45, max 50 · alloc/frame game 41.4 KB, render 46.6 KB
-phone   Big Slow           cpu avg 0.30 ms, p95 0.62 ms · draws avg 62, max 72 · alloc/frame game 17.7 KB, render 36.4 KB
-phone   Spinner            cpu avg 0.28 ms, p95 0.53 ms · draws avg 50, max 60 · alloc/frame game 16.0 KB, render 30.1 KB
-phone   Double Moon        cpu avg 0.32 ms, p95 0.81 ms · draws avg 71, max 84 · alloc/frame game 35.9 KB, render 30.9 KB
-phone   Newton's Mountain  cpu avg 0.36 ms, p95 1.11 ms · draws avg 61, max 74 · alloc/frame game 38.1 KB, render 35.4 KB
-phone   Storm, halo 40     cpu avg 0.75 ms, p95 2.27 ms · draws avg 52, max 69 · alloc/frame game 58.4 KB, render 51.6 KB · halo never under 36 balls
+desktop Pebble             cpu avg 0.50 ms, p95 1.08 ms · draws avg 43, max 49 · alloc/frame game 20.3 KB, render 59.9 KB
+desktop Big Slow           cpu avg 0.58 ms, p95 1.70 ms · draws avg 62, max 74 · alloc/frame game 55.5 KB, render 50.2 KB
+desktop Spinner            cpu avg 0.27 ms, p95 0.89 ms · draws avg 50, max 64 · alloc/frame game 20.5 KB, render 25.7 KB
+desktop Double Moon        cpu avg 0.37 ms, p95 1.22 ms · draws avg 68, max 75 · alloc/frame game 45.4 KB, render 29.1 KB
+desktop Newton's Mountain  cpu avg 0.40 ms, p95 1.37 ms · draws avg 60, max 66 · alloc/frame game 36.5 KB, render 38.0 KB
+desktop Storm, halo 40     cpu avg 0.93 ms, p95 2.88 ms · draws avg 52, max 60 · alloc/frame game 67.0 KB, render 54.6 KB · halo never under 35 balls
+phone   Pebble             cpu avg 0.31 ms, p95 0.64 ms · draws avg 46, max 53 · alloc/frame game 25.8 KB, render 47.9 KB
+phone   Big Slow           cpu avg 0.45 ms, p95 1.37 ms · draws avg 61, max 75 · alloc/frame game 20.8 KB, render 47.4 KB
+phone   Spinner            cpu avg 0.17 ms, p95 0.28 ms · draws avg 52, max 62 · alloc/frame game 21.7 KB, render 30.6 KB
+phone   Double Moon        cpu avg 0.37 ms, p95 1.27 ms · draws avg 72, max 85 · alloc/frame game 35.2 KB, render 28.8 KB
+phone   Newton's Mountain  cpu avg 0.34 ms, p95 0.60 ms · draws avg 55, max 61 · alloc/frame game 18.9 KB, render 26.9 KB
+phone   Storm, halo 40     cpu avg 0.99 ms, p95 3.27 ms · draws avg 53, max 64 · alloc/frame game 69.1 KB, render 56.0 KB · halo never under 34 balls
      [rts] perf: frame 16.7 ms (60 fps) · p95 16.7 ms · js 1.20 ms · draw calls 50 (max 50) · tris 90k · hitches 0 · pr 1.5
 ok   desktop Pebble: the ring sits on Mabel (108 px, 4 px off centre)
 ok   desktop Pebble: a throw coming back at you shows the warning by your kid (46 px from your head)
@@ -507,7 +512,7 @@ ok   desktop Spinner: letting go clears the marks
 ok   desktop Double Moon: the ring sits on Pip (87 px, 3 px off centre)
 ok   desktop Double Moon: a throw coming back at you shows the warning by your kid (40 px from your head)
 ok   desktop Double Moon: letting go clears the marks
-ok   desktop Newton's Mountain: the ring sits on Mabel (91 px, 3 px off centre)
+ok   desktop Newton's Mountain: the ring sits on Mabel (88 px, 3 px off centre)
 ok   desktop Newton's Mountain: letting go clears the marks
 ok   phone Pebble: the ring sits on Mabel (74 px, 3 px off centre)
 ok   phone Pebble: a throw coming back at you shows the warning by your kid (37 px from your head)
@@ -521,7 +526,7 @@ ok   phone Spinner: letting go clears the marks
 ok   phone Double Moon: the ring sits on Pip (67 px, 2 px off centre)
 ok   phone Double Moon: a throw coming back at you shows the warning by your kid (32 px from your head)
 ok   phone Double Moon: letting go clears the marks
-ok   phone Newton's Mountain: the ring sits on Mabel (69 px, 2 px off centre)
+ok   phone Newton's Mountain: the ring sits on Mabel (67 px, 2 px off centre)
 ok   phone Newton's Mountain: letting go clears the marks
 budget: cpu avg <=2.5 ms, p95 <= 5 ms, draws <= 100, alloc/frame <= 128 KB
 perf checks ok
@@ -540,34 +545,34 @@ ok   Big Slow: jumps that bring a halo ball down: 0 balls 0%, 4 balls 31%, 8 bal
 ok   Spinner: jumps that bring a halo ball down: 0 balls 0%, 4 balls 26%, 8 balls 49%, 12 balls 62%; hops into 12: 0% (a full halo of 8: need >= 30%)
 info Double Moon: from the spawn (the halo circles the pair, out of reach but on the moons' outer sides) 0 balls 0%, 4 balls 0%, 8 balls 0%, 12 balls 0%; hops into 12: 0%
 ok   Newton's Mountain: from the lowlands 0 balls 0%, 4 balls 0%, 8 balls 0%, 12 balls 0%; hops into 12: 0%; from the summit, 8 balls 58% (need >= 30%)
-ok   Pebble             a kid who never leaves the ground (12 duels, 29 rounds decided, halo up to 7): hit by a ball from the halo 0 times, rounds lost to the halo 0, frames off the ground 0
-ok   Big Slow           a kid who never leaves the ground (12 duels, 25 rounds decided, halo up to 8): hit by a ball from the halo 0 times, rounds lost to the halo 0, frames off the ground 0
-ok   Spinner            a kid who never leaves the ground (12 duels, 26 rounds decided, halo up to 6): hit by a ball from the halo 0 times, rounds lost to the halo 0, frames off the ground 0
-ok   Double Moon        a kid who never leaves the ground (12 duels, 26 rounds decided, halo up to 5): hit by a ball from the halo 0 times, rounds lost to the halo 0, frames off the ground 0
-ok   Newton's Mountain  a kid who never leaves the ground (12 duels, 25 rounds decided, halo up to 8): hit by a ball from the halo 0 times, rounds lost to the halo 0, frames off the ground 0
+ok   Pebble             a kid who never leaves the ground (12 duels, 30 rounds decided, halo up to 3): hit by a ball from the halo 0 times, rounds lost to the halo 0, frames off the ground 0
+ok   Big Slow           a kid who never leaves the ground (12 duels, 31 rounds decided, halo up to 9): hit by a ball from the halo 0 times, rounds lost to the halo 0, frames off the ground 0
+ok   Spinner            a kid who never leaves the ground (12 duels, 28 rounds decided, halo up to 5): hit by a ball from the halo 0 times, rounds lost to the halo 0, frames off the ground 0
+ok   Double Moon        a kid who never leaves the ground (12 duels, 24 rounds decided, halo up to 5): hit by a ball from the halo 0 times, rounds lost to the halo 0, frames off the ground 0
+ok   Newton's Mountain  a kid who never leaves the ground (12 duels, 29 rounds decided, halo up to 7): hit by a ball from the halo 0 times, rounds lost to the halo 0, frames off the ground 0
 ok   Double Moon: a throw that laps one moon rises into the halo (side 1, 4 deg, at 15.5: 1.15 and 0.96 laps round the moons, 0.93 round the pair)
-ok   Pebble             novice: #33's targets: halo median 4 at round 2's start (need >= 3), 7 at round 3's (need >= 5)
-ok   Pebble             novice: halo after two rounds 10,12,8,9,6,8,6,6,10,6,6,9,9,7,9,6,5,5,8,8,7,7,6,8,10,5,9,4,9,6,6,6,6,6,7,7,7,7,6,7,4,9,8,6,4,7,4,11,6,8,6,6,10,10,7,6,11,8,7,8 (median 7, need >= 6), peak 12, player won 23/60, bot throws in orbit 690/1057, Around the World 0; halo at round 2's start median 4
-info                    bots:   halo after two rounds 3,4,2,5,1,6,3,3,3,5,3,2,2,5,4,3,7,2,4,8,4,2,3,4,3,3,2,0,4,5 (median 3), peak 9, Around the World 3
-ok   Big Slow           novice: #33's targets: halo median 5 at round 2's start (need >= 3), 8 at round 3's (need >= 5)
-ok   Big Slow           novice: halo after two rounds 9,7,8,10,6,9,4,4,11,9,10,11,9,8,11,8,9,10,8,7,8,6,6,3,5,8,9,9,10,11,10,5,8,11,11,5,9,5,5,11,5,8,9,8,7,6,4,11,7,9,10,3,9,6,7,8,10,8,8,7 (median 8, need >= 6), peak 12, player won 24/60, bot throws in orbit 884/1689, Around the World 4; halo at round 2's start median 5
-info                    bots:   halo after two rounds 10,3,7,8,7,6,6,6,10,5,4,7,6,5,10,6,7,8,8,9,8,7,7,7,6,9,10,7,8,8 (median 7), peak 12, Around the World 5
-ok   Spinner            novice: #33's targets: halo median 5 at round 2's start (need >= 3), 7.5 at round 3's (need >= 5)
-ok   Spinner            novice: halo after two rounds 9,7,7,8,9,8,1,9,7,8,5,11,10,7,11,11,8,5,11,9,6,6,1,4,3,6,4,5,7,11,12,5,11,3,5,9,10,10,11,4,7,4,8,5,6,11,10,9,8,6,9,2,9,10,5,11,6,10,6,5 (median 7.5, need >= 6), peak 12, player won 24/60, bot throws in orbit 820/1111, Around the World 21; halo at round 2's start median 5
-info                    bots:   halo after two rounds 2,7,4,3,6,5,7,4,4,4,7,2,4,3,4,1,10,4,6,4,4,3,6,4,3,6,4,4,5,6 (median 4), peak 10, Around the World 19
-ok   Double Moon        novice: #33's targets: halo median 3 at round 2's start (need >= 3), 5.5 at round 3's (need >= 5)
-ok   Double Moon        novice: halo after two rounds 6,5,4,8,6,5,6,10,7,8,5,7,8,3,6,4,5,6,5,1,5,5,4,4,8,8,2,5,6,6,6,4,6,5,4,4,2,4,7,4,3,6,3,6,9,7,4,5,6,4,6,6,6,5,7,5,3,7,6,9 (median 5.5, need >= 3), peak 12, player won 21/60, bot throws in orbit 1006/1870, Around the World 1; halo at round 2's start median 3
-info                    bots:   halo after two rounds 4,5,6,7,6,4,6,6,6,7,7,6,7,2,5,4,5,3,9,5,5,8,3,6,4,5,5,6,6,7 (median 6), peak 11, Around the World 0
-ok   Newton's Mountain  novice: #33's targets: halo median 4 at round 2's start (need >= 3), 7 at round 3's (need >= 5)
-ok   Newton's Mountain  novice: halo after two rounds 10,5,7,10,5,7,6,5,5,6,9,7,6,9,5,6,9,4,7,3,8,6,5,5,7,8,7,7,8,9,5,9,8,10,6,7,8,7,4,7,6,3,5,7,8,8,6,4,5,10,7,9,5,6,6,8,7,7,8,7 (median 7, need >= 3), peak 12, player won 20/60, bot throws in orbit 650/1266, Around the World 3; halo at round 2's start median 4
-info                    bots:   halo after two rounds 5,4,3,3,5,5,5,2,3,3,5,3,5,9,7,4,6,4,5,5,3,4,4,2,7,6,5,10,8,4 (median 5), peak 11, Around the World 6
+ok   Pebble             round 1 has no halo (most in it 0; 93 balls that got round puffed away); halo at round 2's start median 0.5
+ok   Pebble             novice: halo after two rounds 2,2,2,1,8,1,1,3,1,8,2,5,5,1,1,1,4,0,0,3,2,1,1,0,0,6,4,1,2,4,3,4,2,2,2,0,0,0,0,2,1,3,4,0,0,3,1,0,1,3,0,0,3,2,6,3,3,0,1,3 (median 2, need >= 1), peak 11, player won 39/60, bot throws in orbit 207/663, Around the World 2; halo at round 2's start median 0.5
+info                    bots:   halo after two rounds 4,2,1,1,2,0,0,1,4,2,0,0,1,1,0,1,1,1,1,0,1,2,0,0,1,2,2,2,0,3 (median 1), peak 5, Around the World 0
+ok   Big Slow           round 1 has no halo (most in it 0; 284 balls that got round puffed away); halo at round 2's start median 2
+ok   Big Slow           novice: halo after two rounds 10,6,5,5,5,6,5,7,4,4,5,6,6,5,3,6,6,5,8,7,2,6,7,8,6,7,1,10,6,8,4,6,9,10,8,11,7,2,6,10,5,6,6,5,7,7,6,7,6,6,2,6,3,4,7,4,4,6,6,6 (median 6, need >= 5), peak 12, player won 24/60, bot throws in orbit 866/1682, Around the World 10; halo at round 2's start median 2
+info                    bots:   halo after two rounds 9,3,5,8,7,6,5,6,8,4,4,7,5,8,5,8,3,6,4,5,4,4,7,3,5,5,3,6,3,6 (median 5), peak 12, Around the World 8
+ok   Spinner            round 1 has no halo (most in it 0; 278 balls that got round puffed away); halo at round 2's start median 2
+ok   Spinner            novice: halo after two rounds 5,7,10,7,3,3,2,1,4,3,4,5,4,2,5,5,0,5,6,4,4,3,3,7,4,1,4,7,4,4,4,5,8,6,9,6,3,8,1,7,5,6,2,2,7,4,5,6,1,7,3,8,4,7,8,2,4,2,7,3 (median 4, need >= 3), peak 12, player won 29/60, bot throws in orbit 828/1188, Around the World 20; halo at round 2's start median 2
+info                    bots:   halo after two rounds 1,4,1,3,5,2,5,4,3,3,5,6,4,8,2,4,4,4,4,3,3,4,4,6,8,2,1,5,2,4 (median 4), peak 9, Around the World 15
+ok   Double Moon        round 1 has no halo (most in it 0; 111 balls that got round puffed away); halo at round 2's start median 1.5
+ok   Double Moon        novice: halo after two rounds 3,3,4,3,2,6,4,7,4,3,4,3,5,4,5,4,3,6,4,5,3,5,6,4,5,3,2,8,6,5,10,5,5,6,6,4,4,3,4,3,4,2,7,4,4,7,5,3,5,3,4,2,3,3,3,5,2,2,5,5 (median 4, need >= 3), peak 12, player won 12/60, bot throws in orbit 936/1748, Around the World 2; halo at round 2's start median 1.5
+info                    bots:   halo after two rounds 4,5,6,7,6,4,6,6,5,7,7,4,5,4,4,4,5,3,8,5,8,7,7,5,10,4,4,4,5,4 (median 5), peak 12, Around the World 0
+ok   Newton's Mountain  round 1 has no halo (most in it 0; 194 balls that got round puffed away); halo at round 2's start median 0.5
+ok   Newton's Mountain  novice: halo after two rounds 4,3,4,2,3,8,4,7,3,6,7,5,3,4,3,3,5,3,3,5,3,8,5,4,7,8,7,3,3,5,3,6,5,1,3,6,3,1,9,4,8,5,6,3,3,7,3,3,2,5,4,5,6,3,5,8,4,5,3,2 (median 4, need >= 3), peak 12, player won 25/60, bot throws in orbit 702/1382, Around the World 6; halo at round 2's start median 0.5
+info                    bots:   halo after two rounds 3,4,1,1,5,4,4,2,3,1,2,3,2,4,5,5,3,3,3,5,2,4,4,4,4,6,2,6,8,5 (median 4), peak 10, Around the World 7
 ok   #33's targets: a ring of 6+ at some point on 5 of 5 moons (need 3)
-ok   novice duels that reach round 3 with a halo drop: 68/170 (40%, need >= 40%; per moon Pebble 17/31, Big Slow 24/39, Spinner 12/34, Double Moon 6/36, Newton's Mountain 9/30)
-ok   balls that got round once rose into the halo mid-round: 2045
-ok   rounds with a halo of 8+: 157, median 17 s, time-outs 1 (other rounds: 982, median 13 s, time-outs 13); halo drops 116
+ok   novice duels that reach round 3 with a halo drop, on the moons with dares: 60/132 (45%, need >= 30%; per moon Pebble 0/28 (no dares), Big Slow 21/33, Spinner 14/36, Double Moon 3/27, Newton's Mountain 22/36)
+ok   balls that got round once rose into the halo mid-round: 917
+ok   rounds with a halo of 8+: 50, median 18 s, time-outs 2 (other rounds: 1067, median 15 s, time-outs 13); halo drops 81
 ok   the results card's Ring count is the halo in the sky at the end: every duel
-ok   longest stretch of play without a throw: 5.8 s (the bots break a 5 s stall; need <= 6)
-ok   the halo holds: balls lost from it other than by a knock-down or the cap: 0 (knock-downs 1007)
+ok   longest stretch of play without a throw: 5.4 s (the bots break a 5 s stall; need <= 6)
+ok   the halo holds: balls lost from it other than by a knock-down or the cap: 0 (knock-downs 510)
 ok   ring never above 12: ok
 ok   hits during the banner, or by a carried-over ball in the first 1.5 s after GO: 0
 ok   duels that started with balls left over: 0
@@ -595,7 +600,7 @@ ok   S2: 1 knock-out (player, RETURN TO SENDER, frame 180), want 1
 ok   S11 A real duel: 300 frames = 10 s x 30
 ok   S11: the clock stays at 1x, no label
 ok   S11: the same take twice (seeded), camera always finite
-ok   S11: at most 2 in the halo, 3 in the ring on any frame (the game's cap of 12, not raised)
+ok   S11: at most 0 in the halo, 1 in the ring on any frame (the game's cap of 12, not raised)
 ok   S11: marks release 66 (scripted 66), hit 133 (scripted 133), go 259 (scripted 259)
 ok   S11: framing ok (player, Mabel, meterClear)
 ok   S11: 1 knock-out (Mabel, plain, frame 133), want 1
@@ -623,19 +628,19 @@ ok   S7: 0 knock-outs, want 0
 ok   S8 The halo: 240 frames = 8 s x 30
 ok   S8: the clock stays at 1x, no label
 ok   S8: the same take twice (seeded), camera always finite
-ok   S8: at most 6 in the halo, 6 in the ring on any frame (the game's cap of 12, not raised)
+ok   S8: at most 7 in the halo, 8 in the ring on any frame (the game's cap of 12, not raised)
 ok   S8: marks peak 120 (scripted 120)
 ok   S8: framing ok (player, Mabel, halo)
 ok   S13 Around the World: 180 frames = 6 s x 30
-ok   S13: the clock runs off 1x on 107 frames (0.30x..4.00x), each labelled
+ok   S13: the clock runs off 1x on 100 frames (0.30x..4.00x), each labelled
 ok   S13: the same take twice (seeded), camera always finite
-ok   S13: at most 1 in the halo, 4 in the ring on any frame (the game's cap of 12, not raised)
+ok   S13: at most 0 in the halo, 3 in the ring on any frame (the game's cap of 12, not raised)
 ok   S13: marks hit 120 (scripted 120)
 ok   S13: framing ok (mabel, ring)
 ok   S12 Results: 120 frames = 4 s x 30
 ok   S12: the clock stays at 1x, no label
 ok   S12: the same take twice (seeded), camera always finite
-ok   S12: at most 6 in the halo, 6 in the ring on any frame (the game's cap of 12, not raised)
+ok   S12: at most 2 in the halo, 2 in the ring on any frame (the game's cap of 12, not raised)
 ok   S12: marks card 24 (scripted 24)
 ok   S12: framing ok (player, Mabel, halo)
 ok   S12: 0 knock-outs, want 0
@@ -649,7 +654,7 @@ ok   S9: 0 knock-outs, want 0
 ok   S10 End: 150 frames = 5 s x 30
 ok   S10: the clock stays at 1x, no label
 ok   S10: the same take twice (seeded), camera always finite
-ok   S10: at most 6 in the halo, 6 in the ring on any frame (the game's cap of 12, not raised)
+ok   S10: at most 7 in the halo, 7 in the ring on any frame (the game's cap of 12, not raised)
 ok   S10: marks title 63 (scripted 63)
 ok   S10: framing ok (kid, halo)
 ok   S10: 0 knock-outs, want 0
@@ -658,28 +663,31 @@ ok   S2: 15 frames at 4x round the far side, none slower than 1x (slowest 1.00x)
 ok   S2: the small stamp (small, 193 px tall at 1080p; S13's big trick t-atw 382 px) slams in 0.35 s after the bonk, 64% down
 ok   the film's only slow motion is S13's (shots with a frame under 1x: S13)
 ok   the first frame (S1) is the kid on the moon
-ok   S11: a real duel (game rules, nobody locked, Mabel's bot throws 2 times)
+ok   S11: a real duel (game rules, nobody locked, Mabel's bot throws 1 times)
 ok   S11: the drag is held 48 frames; for its last 15 the preview orbits and the target ring is on Mabel
 ok   S11: the meter's fill (0.35) sits in its orbit band [0.32, 0.78]
 ok   S11: the player's throw meets Mabel from behind on frame 133 (scripted 133)
 ok   S11: score 1:0 on the hit, round 2's GO on frame 259 (1.4 s before the cut)
-ok   S11: the game's stamps for the round: GOTCHA! @133, ROUND 2 (RING OF 2) @220, GO! @259
+ok   S11: the game's stamps for the round: GOTCHA! @133, ROUND 2 @220, GO! @259
 ok   S5: Mabel's lob is in the air 3.9 s
 ok   S6: two throws from the same spot at the same speed: with the spin it orbits, against it it drops
 ok   S7: Dex ducks under the figure-eight (frame 113) and says so
 ok   S7: the trail loops round both moons
-ok   S8: a real duel on Pebble (normal cap, nobody immune), the duel ends on the hit (frame 120): 1 balls rise together, 6 in the halo at the end
-ok   S13: a real duel on Pebble (seed ec0, the game's rules, nobody locked, no knock-out before the one it is about)
-ok   S13: the player's throw (frame 15) goes 0.93 of the way round and meets Mabel from behind (AROUND THE WORLD) on frame 120
+ok   S8: a real duel on Pebble (normal cap, nobody immune), round 3 starts on the hit (frame 120): 2 balls rise together, 7 in the halo at the end
+ok   S13: a real duel on Pebble (seed 18c6, the game's rules, nobody locked, no knock-out before the one it is about)
+ok   S13: the player's throw (frame 15) goes 1.10 of the way round and meets Mabel from behind (AROUND THE WORLD) on frame 120
 ok   S13: the hit 52.00 s into the film, its stamp AROUND THE WORLD @120
-ok   S13: slow motion (0.3x) for the last 20 frames into the hit, 14 frames at 4x round the far side
-ok   S13: the clock only changes how fast it plays: at 1x the same duel has the same hit, 12.87 s in (the take's at 12.846 s of it)
-ok   S13: the camera rides with the ball for 46 frames (1.1-2.6 s), from behind it, the moon turning 3.97 rad under it
+ok   S13: slow motion (0.3x) for the last 20 frames into the hit, 19 frames at 4x round the far side
+ok   S13: the clock only changes how fast it plays: at 1x the same duel has the same hit, 24.30 s in (the take's at 24.275 s of it)
+ok   S13: the camera rides with the ball for 46 frames (1.1-2.6 s), from behind it, the moon turning 4.69 rad under it
 ok   S13 is not S2's picture: slowest 0.30x (S2 no slower than 1.00x), the lap in Mabel's green (#3fbf7f, S2's #8fd8ff), AROUND THE WORLD (S2 RETURN TO SENDER), a burst of 110 on the hit
 ok   S9: from the summit, past Pip (frame 54) and back over the summit (frame 84)
-ok   S12: the end of S8's duel, one the player wins (seed 359): WON 2:0 on frame 958 of it
-ok   S12: the card's Ring is 6, the halo the duel ends with (on screen 6 as the card comes up, 6 at the cut)
-ok   S10: the moon wears the halo S8's duel built (6, the Ring on S12's card), nothing else in the sky, the title arc is up
+ok   S12: the end of S13's duel (seed 18c6): WON 2:1 on frame 2009 of it; README.md's S12 row names S13's duel true
+ok   S12: README.md says "a win (2:1", the card says WON 2:1
+ok   S12: the card's Around the World is 1 (S13's hit is one of them: 1 in its duel)
+ok   S12: the card's Ring is 2, the halo the duel ends with (on screen 2 as the card comes up, 2 at the cut)
+ok   S10: the moon wears the halo S8's duel built (7, its Ring 7), nothing else in the sky, the title arc is up
+ok   S13: the label reads 4x on 21 of its 29 sped-up frames (need half); README.md's S13 row says 4x and 0.3x: true
 ok   every cut on a downbeat: 0, 4, 14, 24, 30, 34, 40, 48, 54, 58, 62 s (bar 2 s)
 ok   S8's hit at 44 s is a downbeat
 ok   S2's hit at 10 s is a downbeat
@@ -687,18 +695,18 @@ ok   S13's hit at 52 s is a downbeat
 ok   music louder than in game (0.42 vs 0.22)
 ok   S1: music from frame 0 (a bar line) to the end in title, 1 effect cues
 ok   S2: music from frame 0 (a bar line) to the end in pebble, 140 effect cues
-ok   S11: music from frame 0 (a bar line) to the end in pebble, 207 effect cues
+ok   S11: music from frame 0 (a bar line) to the end in pebble, 115 effect cues
 ok   S5: music from frame 0 (a bar line) to the end in bigslow, 122 effect cues
 ok   S6: music from frame 0 (a bar line) to the end in spinner, 102 effect cues
 ok   S7: music from frame 0 (a bar line) to the end in double, 154 effect cues
-ok   S8: music from frame 0 (a bar line) to the end in pebble, 126 effect cues
+ok   S8: music from frame 0 (a bar line) to the end in pebble, 127 effect cues
 ok   S13: music from frame 0 (a bar line) to the end in pebble, 190 effect cues
 ok   S12: music from frame 0 (a bar line) to the end in pebble, 1 effect cues
 ok   S9: music from frame 0 (a bar line) to the end in mountain, 100 effect cues
 ok   S10: music from frame 0 (a bar line) to the end in title, 2 effect cues
 ok   S2: the bonk on the hit frame, the sting, the stamp chord with the stamp
 ok   S13: the bonk and the AROUND THE WORLD sting on the hit frame
-ok   S11: the bonk on Mabel's hit frame, 3 throws heard
+ok   S11: the bonk on Mabel's hit frame, 2 throws heard
 ok   S8: the sting on the music hit
 ok   S2: the throw, then the ball whistles as it flies
 [rts] film ready: S1 "Dawn on Pebble" 120 frames at 30 fps
@@ -718,7 +726,7 @@ ok   ?film=S11: while the drag is held the meter shows (orbit) and the target ri
 ok   ?film=S11: the score reads 0:0 before the hit, 1:0 on it and to the end
 ok   ?film=S11: the round timer runs (60 .. 56), hides between rounds, back at 60 on GO
 ok   ?film=S11: __film.frame(0..299) = 300 frames, an earlier frame is refused
-ok   ?film=S11: __film.audio gives a 10 s WAV, 480000 samples at 48000 Hz (95 voices)
+ok   ?film=S11: __film.audio gives a 10 s WAV, 480000 samples at 48000 Hz (96 voices)
 [rts] film ready: S5 "Big Slow" 180 frames at 30 fps
 ok   ?film=S5: the speed label never shown (1x throughout)
 ok   ?film=S5: __film.frame(0..179) = 180 frames, an earlier frame is refused
@@ -734,15 +742,15 @@ ok   ?film=S7: __film.audio gives a 6 s WAV, 288000 samples at 48000 Hz (64 voic
 [rts] film ready: S8 "The halo" 240 frames at 30 fps
 ok   ?film=S8: the speed label never shown (1x throughout)
 ok   ?film=S8: __film.frame(0..239) = 240 frames, an earlier frame is refused
-ok   ?film=S8: __film.audio gives a 8 s WAV, 384000 samples at 48000 Hz (94 voices)
+ok   ?film=S8: __film.audio gives a 8 s WAV, 384000 samples at 48000 Hz (93 voices)
 [rts] film ready: S13 "Around the World" 180 frames at 30 fps
-ok   ?film=S13: the speed label on the page while the clock is off 1x (1.1x 1.2x 1.5x 1.8x 2x 3x 4x 1.9x 1.6x 1.3x 0.91x 0.82x 0.71x 0.59x 0.48x 0.39x 0.32x 0.3x 0.31x 0.35x 0.43x 0.54x 0.65x 0.76x 0.87x 0.95x)
+ok   ?film=S13: the speed label on the page while the clock is off 1x (1.2x 1.8x 3x 4x 2x 1.4x 0.91x 0.82x 0.71x 0.59x 0.48x 0.39x 0.32x 0.3x 0.31x 0.35x 0.43x 0.54x 0.65x 0.76x 0.87x 0.95x)
 ok   ?film=S13: the last stamp on the page is "AROUND THE WORLD" (#stamp.big trick t-atw), at its CSS height
 ok   ?film=S13: __film.frame(0..179) = 180 frames, an earlier frame is refused
-ok   ?film=S13: __film.audio gives a 6 s WAV, 288000 samples at 48000 Hz (78 voices)
+ok   ?film=S13: __film.audio gives a 6 s WAV, 288000 samples at 48000 Hz (79 voices)
 [rts] film ready: S12 "Results" 120 frames at 30 fps
 ok   ?film=S12: the speed label never shown (1x throughout)
-ok   ?film=S12: ui.js's results card comes up on frame 24 (WON 2:0), Ring 6 = the halo on screen (6)
+ok   ?film=S12: ui.js's results card comes up on frame 24 (WON 2:1), Ring 2 = the halo on screen (2)
 ok   ?film=S12: the card is drawn at x1.125 (50% of the frame height, as on a phone; 50% 50% 50% 50% at 1080p, 1440p, 4K, short card)
 ok   ?film=S12: __film.frame(0..119) = 120 frames, an earlier frame is refused
 ok   ?film=S12: __film.audio gives a 4 s WAV, 192000 samples at 48000 Hz (47 voices)
@@ -790,7 +798,7 @@ ok   the ring reads "ring N" (true); its first showing explains it for 4.5 s (tr
 ok   phone top row: score and ring line clear of the edges and the icons at 360-430 px (96 layouts); icons stack up to 600 px (true); the ring line wraps between them (calc(100vw - 128px))
 ok   title lines on a dark plate in white, keys in words: "Keyboard: A and D (or Left and Right) walk · W or Up jumps · S or Down ducks · hold F to aim, the arrow keys adjust, let go to throw · P pauses"
 ok   a duck button on touch screens: held ducks (true), let go stands (true); beside jump at 192..256 px on a 360 px phone, clear of the other buttons and the meter
-ok   results card: each side's points in plain rows that add up to the score, over 20 seeded duels (rows seen: You hit them; Their own snowball got them; Your own snowball got you; The halo fell on them; They hit you)
+ok   results card: each side's points in plain rows that add up to the score, over 20 seeded duels (rows seen: You hit them; They hit you; Your own snowball got you; The halo fell on them; Their own snowball got them)
 ok   one hint at a time: through the opening (bot's demo true, up to 1 in orbit) the ring shown is at most 0; its line with a hint up: waits, once the hint goes: shown, a new hint ends it: true; main.js shows ringOf true
 ok   the title has "Snowball Storm" beside the start button (true), wrapping on a narrow phone, and a line for the storm best
 ok   one click on it starts a storm: the button calls onStorm (1), main.js hides the title and starts it, wave 1 under way (roundStart)
@@ -804,6 +812,7 @@ ok   the controls card fits 1280x720 without scrolling (600 x ~418 px, room 1248
 ok   each key row reads in at most 2 lines in its column (272 px wide; longest 2)
 ok   it sits clear of the corner icons (none under it)
 ok   the card names every moon (true), both players and all their keys (true), the picked moon pressed (true)
+ok   DUCK! cue for your own return (1.6 s look-ahead, need >= 1 s): Pebble: DUCK! 1.60 s before the hit, ducked 0.6 s late: cleared; Big Slow: DUCK! 1.60 s before the hit, ducked 0.6 s late: cleared; none in the opening (true); shows "DUCK!" with "S or ↓" (touch "hold ▼"): true, hides true; wired in main.js true
 ui checks ok
 ```
 
@@ -818,12 +827,12 @@ ok   12 bots down in 6 waves, 12 points at combo 1
 ok   second-go hats come from HATS
 ok   an Around the World knockout raises the combo first: x2, 2 points
 ok   a snowball on you costs a mitten (2 left) and the combo (x1)
-novice: survived median 77 s (46-122), score median 3 (best 6), knocked out the first bot in 24/30, wave median 3, halo peak median 10.5 (most 15), best combo x1
+novice: survived median 91 s (41-164), score median 4 (best 12), knocked out the first bot in 26/30, wave median 4, halo peak median 9.5 (most 17), best combo x2
 strong: survived median 91 s (51-147), score median 8 (best 15), knocked out the first bot in 30/30, wave median 5, halo peak median 11 (most 16), best combo x2
-ok   a novice survives a median 77 s (need >= 60)
-ok   a novice knocks out the first bot in 80% of storms (need >= 50%)
-ok   a strong player scores more than a novice: median 8 vs 3
-ok   balls in orbit never above the storm's cap: most 20 (cap 40)
+ok   a novice survives a median 91 s (need >= 60)
+ok   a novice knocks out the first bot in 87% of storms (need >= 50%)
+ok   a strong player scores more than a novice: median 8 vs 4
+ok   balls in orbit never above the storm's cap: most 21 (cap 40)
 ok   the halo grows past a duel's cap of 12 (strong player's most 16)
 ok   no wave or life starts with a smaller halo than the last one ended with (0 storms did)
 ok   every storm ends (or reaches the time limit)
@@ -870,21 +879,21 @@ ok   P1's keyboard throw knocks P2 out: P1 scores (1:0)
 ok   P2's keyboard throw knocks P1 out: P2 scores (1:1)
 ok   every hit names a player (tricks: none)
 ok   the results card's rematch starts the same duel again at 0:0
-  Pebble             seed 1: 2:1 in 3 rounds, P1 wins, throws 15/9
-  Pebble             seed 2: 1:2 in 3 rounds, P2 wins, throws 5/6
-  Pebble             seed 3: 0:2 in 2 rounds, P2 wins, throws 14/10
-  Big Slow           seed 1: 1:2 in 3 rounds, P2 wins, throws 18/15
-  Big Slow           seed 2: 2:1 in 3 rounds, P1 wins, throws 18/10
-  Big Slow           seed 3: 0:2 in 2 rounds, P2 wins, throws 4/4
-  Spinner            seed 1: 2:1 in 3 rounds, P1 wins, throws 7/6
-  Spinner            seed 2: 1:2 in 3 rounds, P2 wins, throws 15/10
-  Spinner            seed 3: 2:0 in 2 rounds, P1 wins, throws 7/9
-  Double Moon        seed 1: 0:2 in 2 rounds, P2 wins, throws 9/9
-  Double Moon        seed 2: 2:0 in 2 rounds, P1 wins, throws 10/8
-  Double Moon        seed 3: 2:0 in 2 rounds, P1 wins, throws 23/22
-  Newton's Mountain  seed 1: 1:2 in 3 rounds, P2 wins, throws 13/21
-  Newton's Mountain  seed 2: 2:1 in 4 rounds, P1 wins, throws 40/46
-  Newton's Mountain  seed 3: 2:0 in 3 rounds, P1 wins, throws 33/38
+  Pebble             seed 1: 2:1 in 3 rounds, P1 wins, throws 9/7
+  Pebble             seed 2: 1:2 in 3 rounds, P2 wins, throws 6/11
+  Pebble             seed 3: 1:2 in 3 rounds, P2 wins, throws 4/7
+  Big Slow           seed 1: 1:2 in 3 rounds, P2 wins, throws 15/24
+  Big Slow           seed 2: 0:2 in 2 rounds, P2 wins, throws 5/4
+  Big Slow           seed 3: 0:2 in 2 rounds, P2 wins, throws 5/6
+  Spinner            seed 1: 1:2 in 3 rounds, P2 wins, throws 6/10
+  Spinner            seed 2: 2:0 in 2 rounds, P1 wins, throws 4/4
+  Spinner            seed 3: 0:2 in 2 rounds, P2 wins, throws 6/5
+  Double Moon        seed 1: 2:1 in 3 rounds, P1 wins, throws 33/23
+  Double Moon        seed 2: 0:2 in 3 rounds, P2 wins, throws 26/23
+  Double Moon        seed 3: 2:1 in 3 rounds, P1 wins, throws 21/20
+  Newton's Mountain  seed 1: 1:2 in 3 rounds, P2 wins, throws 21/19
+  Newton's Mountain  seed 2: 0:2 in 3 rounds, P2 wins, throws 22/23
+  Newton's Mountain  seed 3: 1:2 in 4 rounds, P2 wins, throws 50/35
 ok   a whole best of 3 finishes on every moon (15 seeded duels)
 ok   main.js gives each player a Pad
 ok   the title has a Duel button; it opens the controls card, which starts the duel
@@ -909,34 +918,35 @@ versus-check: all ok
 ## bot-check
 
 ```text
-Pebble             idle  : player won 0/20 (lost 100%), a bot's first hit median 7.9 s from GO (40 rounds, 0 with none), bots took their own returns in 0/20 duels, duel 27.2s, rounds 2.0
-Pebble             bots  : player won 17/20, hits 34/121 throws, duel 34.8s, rounds 2.5, round-1 first hit on player 12.1s, rounds 2+: a bot hit you within 10 s in 5/30 (bot first hits median 6.2 s), aim max 5.9ms, tricks {"HALO DROP":2,"RETURN TO SENDER":5}
-Pebble             novice: won a round in 73%, won the duel 28/60 (47%), lost 0:2 in 16/60, hits 61/376 throws (1.6 per 10), knocked out by bots 57, by own returns 27, bots by their own 0 (rounds decided 0), duel median 47s (lost 50s, won 42s), round 1: a bot hit the novice before 12s in 2/35 (25 ended otherwise sooner; bot first hits median 16.7s)
-Pebble             spam  : one drag repeated: won 2/30 (7%), hits 10/153 throws, bots by their own 1, rounds won by hits 10, their own 1, the halo 0, duel 34.4s
+Pebble             idle  : player won 0/20 (lost 100%), a bot's first hit median 17.4 s from GO (40 rounds, 0 with none), bots took their own returns in 0/20 duels, duel 47.1s, rounds 2.0
+Pebble             bots  : player won 17/20, hits 34/135 throws, duel 35.8s, rounds 2.3, round-1 first hit on player 14.8s, rounds 2+: a bot hit you within 10 s in 1/26 (bot first hits median 5.9 s), aim max 30.6ms, tricks {"RETURN TO SENDER":10,"AROUND THE WORLD":1}
+Pebble             novice: won a round in 88%, won the duel 44/60 (73%), lost 0:2 in 7/60, hits 95/545 throws (1.7 per 10), knocked out by bots 40, by own returns 17, bots by their own 1 (rounds decided 1), duel median 61s (lost 80s, won 54s), round 1: a bot hit the novice before 12s in 0/30 (30 ended otherwise sooner; bot first hits median 28.6s)
+Pebble             spam  : one drag repeated: won 6/30 (20%), hits 18/278 throws, bots by their own 0, rounds won by hits 18, their own 0, the halo 0, duel 50.1s
 Big Slow           idle  : player won 0/20 (lost 100%), a bot's first hit median 9.8 s from GO (40 rounds, 0 with none), bots took their own returns in 1/20 duels, duel 31.0s, rounds 2.0
-Big Slow           bots  : player won 7/20, hits 46/182 throws, duel 44.4s, rounds 2.5, round-1 first hit on player 13.9s, rounds 2+: a bot hit you within 10 s in 13/31 (bot first hits median 7.6 s), aim max 14.9ms, tricks {"RETURN TO SENDER":13,"AROUND THE WORLD":3,"HALO DROP":2}
-Big Slow           novice: won a round in 68%, won the duel 26/60 (43%), lost 0:2 in 19/60, hits 119/575 throws (2.1 per 10), knocked out by bots 56, by own returns 30, bots by their own 19 (rounds decided 2), duel median 64s (lost 56s, won 73s), round 1: a bot hit the novice before 12s in 3/55 (5 ended otherwise sooner; bot first hits median 19.8s)
-Big Slow           spam  : one drag repeated: won 0/30 (0%), hits 18/196 throws, bots by their own 5, rounds won by hits 1, their own 0, the halo 0, duel 37.4s
-Spinner            idle  : player won 0/20 (lost 100%), a bot's first hit median 8.2 s from GO (41 rounds, 1 with none), bots took their own returns in 0/20 duels, duel 27.9s, rounds 2.0
-Spinner            bots  : player won 4/20, hits 8/82 throws, duel 29.8s, rounds 2.5, round-1 first hit on player 8.4s, rounds 2+: a bot hit you within 10 s in 22/29 (bot first hits median 5.7 s), aim max 8.4ms, tricks {"AROUND THE WORLD":16,"RETURN TO SENDER":1,"HALO DROP":5}
-Spinner            novice: won a round in 78%, won the duel 29/60 (48%), lost 0:2 in 13/60, hits 51/400 throws (1.3 per 10), knocked out by bots 71, by own returns 10, bots by their own 0 (rounds decided 0), duel median 45s (lost 46s, won 44s), round 1: a bot hit the novice before 12s in 4/45 (15 ended otherwise sooner; bot first hits median 22.5s)
-Spinner            spam  : one drag repeated: won 5/30 (17%), hits 12/209 throws, bots by their own 1, rounds won by hits 10, their own 1, the halo 6, duel 41.2s
+Big Slow           bots  : player won 8/20, hits 53/185 throws, duel 46.5s, rounds 2.7, round-1 first hit on player 14.0s, rounds 2+: a bot hit you within 10 s in 13/34 (bot first hits median 8.0 s), aim max 13.2ms, tricks {"RETURN TO SENDER":7,"AROUND THE WORLD":3,"HALO DROP":4}
+Big Slow           novice: won a round in 70%, won the duel 29/60 (48%), lost 0:2 in 18/60, hits 109/685 throws (1.6 per 10), knocked out by bots 62, by own returns 23, bots by their own 35 (rounds decided 2), duel median 74s (lost 72s, won 78s), round 1: a bot hit the novice before 12s in 5/56 (4 ended otherwise sooner; bot first hits median 20.9s)
+Big Slow           spam  : one drag repeated: won 1/30 (3%), hits 20/222 throws, bots by their own 7, rounds won by hits 3, their own 0, the halo 2, duel 41.7s
+Spinner            idle  : player won 0/20 (lost 100%), a bot's first hit median 8.0 s from GO (41 rounds, 1 with none), bots took their own returns in 0/20 duels, duel 28.0s, rounds 2.0
+Spinner            bots  : player won 4/20, hits 11/91 throws, duel 30.0s, rounds 2.3, round-1 first hit on player 9.9s, rounds 2+: a bot hit you within 10 s in 17/25 (bot first hits median 6.1 s), aim max 9.4ms, tricks {"AROUND THE WORLD":8}
+Spinner            novice: won a round in 73%, won the duel 27/60 (45%), lost 0:2 in 16/60, hits 56/411 throws (1.4 per 10), knocked out by bots 77, by own returns 6, bots by their own 1 (rounds decided 1), duel median 49s (lost 50s, won 46s), round 1: a bot hit the novice before 12s in 7/49 (11 ended otherwise sooner; bot first hits median 17.0s)
+Spinner            spam  : one drag repeated: won 9/30 (30%), hits 16/182 throws, bots by their own 0, rounds won by hits 15, their own 0, the halo 6, duel 37.1s
 Double Moon        idle  : player won 0/20 (lost 100%), a bot's first hit median 8.3 s from GO (40 rounds, 0 with none), bots took their own returns in 2/20 duels, duel 30.1s, rounds 2.0
-Double Moon        bots  : player won 2/20, hits 36/186 throws, duel 45.4s, rounds 2.5, round-1 first hit on player 12.1s, rounds 2+: a bot hit you within 10 s in 11/31 (bot first hits median 11.6 s), aim max 9.1ms, tricks {"MOON BANK":72,"RETURN TO SENDER":2}
-Double Moon        novice: won a round in 60%, won the duel 17/60 (28%), lost 0:2 in 24/60, hits 111/775 throws (1.4 per 10), knocked out by bots 91, by own returns 4, bots by their own 12 (rounds decided 3), duel median 73s (lost 74s, won 72s), round 1: a bot hit the novice before 12s in 5/59 (1 ended otherwise sooner; bot first hits median 26.4s)
-Double Moon        spam  : one drag repeated: won 0/30 (0%), hits 14/196 throws, bots by their own 2, rounds won by hits 3, their own 0, the halo 0, duel 38.6s
-Newton's Mountain  idle  : player won 0/20 (lost 100%), a bot's first hit median 9.1 s from GO (40 rounds, 0 with none), bots took their own returns in 0/20 duels, duel 29.7s, rounds 2.0
-Newton's Mountain  bots  : player won 3/20, hits 38/126 throws, duel 36.3s, rounds 2.5, round-1 first hit on player 8.3s, rounds 2+: a bot hit you within 10 s in 19/30 (bot first hits median 7.1 s), aim max 17.9ms, tricks {"RETURN TO SENDER":7,"AROUND THE WORLD":3,"HALO DROP":2}
-Newton's Mountain  novice: won a round in 63%, won the duel 17/60 (28%), lost 0:2 in 22/60, hits 102/630 throws (1.6 per 10), knocked out by bots 74, by own returns 25, bots by their own 12 (rounds decided 0), duel median 67s (lost 64s, won 77s), round 1: a bot hit the novice before 12s in 10/56 (4 ended otherwise sooner; bot first hits median 19.5s)
-Newton's Mountain  spam  : one drag repeated: won 2/30 (7%), hits 18/249 throws, bots by their own 5, rounds won by hits 6, their own 1, the halo 3, duel 45.2s
-strong player overall: won 33/100 (33%), mean duel 29.8-45.4s per moon
-idle overall: a bot's first hit median 8.4 s from GO over 201 rounds; bots took their own returns in 3/100 duels
-novice overall: 444/2756 hits (1.6 per 10 throws), lost 0:2 in 94/300, rounds won by the bots' own snowballs 5/300 duels, won the duel 28%-48% per moon (most 55%)
-novice: rounds won by the bots' own snowballs per 300 duels on seeds 1, 2, 3: 5, 4, 7 (mean 5.3)
-novice: nearest two bots on one moon came (units), per moon: Pebble -; Big Slow 3.8; Spinner -; Double Moon 3.8, neck 0.93 rad; Newton's Mountain 3.8 (need >= 3.7; neck >= 0.9 rad)
-mabel  throws 2523 (ring throws 48%), aimed: mean angle 43deg, mean speed 0.88 vc, wind-up 0.98s, jumped before 1% of throws, jumps 0.6/min, own returns 30, hit the player 141 (9 after most of a lap)
-dex    throws 3281 (ring throws 54%), aimed: mean angle 1deg, mean speed 1.09 vc, wind-up 0.27s, jumped before 2% of throws, jumps 1.1/min, own returns 53, hit the player 175 (6 after most of a lap)
-pip    throws 2387 (ring throws 56%), aimed: mean angle 16deg, mean speed 1.07 vc, wind-up 0.62s, jumped before 57% of throws, jumps 29.8/min, own returns 42, hit the player 164 (38 after most of a lap)
+Double Moon        bots  : player won 4/20, hits 41/186 throws, duel 45.3s, rounds 2.5, round-1 first hit on player 12.9s, rounds 2+: a bot hit you within 10 s in 9/31 (bot first hits median 12.9 s), aim max 11.2ms, tricks {"MOON BANK":75,"AROUND THE WORLD":1}
+Double Moon        novice: won a round in 58%, won the duel 15/60 (25%), lost 0:2 in 25/60, hits 97/817 throws (1.2 per 10), knocked out by bots 95, by own returns 6, bots by their own 16 (rounds decided 4), duel median 80s (lost 74s, won 88s), round 1: a bot hit the novice before 12s in 7/55 (5 ended otherwise sooner; bot first hits median 21.4s)
+Double Moon        spam  : one drag repeated: won 0/30 (0%), hits 17/180 throws, bots by their own 2, rounds won by hits 4, their own 0, the halo 0, duel 37.2s
+Newton's Mountain  idle  : player won 0/20 (lost 100%), a bot's first hit median 9.0 s from GO (41 rounds, 1 with none), bots took their own returns in 1/20 duels, duel 31.8s, rounds 2.0
+Newton's Mountain  bots  : player won 2/20, hits 39/125 throws, duel 37.7s, rounds 2.5, round-1 first hit on player 9.5s, rounds 2+: a bot hit you within 10 s in 17/31 (bot first hits median 6.1 s), aim max 20.5ms, tricks {"RETURN TO SENDER":10,"AROUND THE WORLD":5,"HALO DROP":2}
+Newton's Mountain  novice: won a round in 63%, won the duel 19/60 (32%), lost 0:2 in 22/60, hits 109/727 throws (1.5 per 10), knocked out by bots 91, by own returns 2, bots by their own 18 (rounds decided 1), duel median 76s (lost 75s, won 89s), round 1: a bot hit the novice before 12s in 7/57 (3 ended otherwise sooner; bot first hits median 24.8s)
+Newton's Mountain  spam  : one drag repeated: won 0/30 (0%), hits 6/237 throws, bots by their own 4, rounds won by hits 0, their own 0, the halo 0, duel 43.2s
+strong player overall: won 35/100 (35%), mean duel 30-46.5s per moon
+idle overall: a bot's first hit median 9.1 s from GO over 202 rounds; bots took their own returns in 4/100 duels
+novice overall: 466/3185 hits (1.5 per 10 throws), lost 0:2 in 88/300, rounds won by the bots' own snowballs 9/300 duels, won the duel 25%-73% per moon (most 55%)
+novice: rounds won by the bots' own snowballs per 300 duels on seeds 1, 2, 3: 9, 4, 7 (mean 6.7)
+gentle moon (Pebble): a bot's ball first knocked the player out, per mode: idle 15.4 s, bots 5.9 s, novice 17.0 s, spam 15.7 s after GO (none before 15 s)
+novice: nearest two bots on one moon came (units), per moon: Pebble -; Big Slow 3.8; Spinner -; Double Moon 3.7, neck 0.93 rad; Newton's Mountain 3.8 (need >= 3.7; neck >= 0.9 rad)
+mabel  throws 2380 (ring throws 33%), aimed: mean angle 44deg, mean speed 0.90 vc, wind-up 1.06s, jumped before 1% of throws, jumps 0.5/min, own returns 45, hit the player 143 (3 after most of a lap)
+dex    throws 3541 (ring throws 54%), aimed: mean angle 0deg, mean speed 1.07 vc, wind-up 0.27s, jumped before 2% of throws, jumps 1.3/min, own returns 55, hit the player 181 (11 after most of a lap)
+pip    throws 2509 (ring throws 56%), aimed: mean angle 16deg, mean speed 1.06 vc, wind-up 0.62s, jumped before 60% of throws, jumps 30.3/min, own returns 27, hit the player 167 (27 after most of a lap)
 all duels finished; a novice can win; personalities show
 ```
 
@@ -944,23 +954,23 @@ all duels finished; a novice can win; personalities show
 
 ```text
 ok   CHECKS.md is there (sh tools/check-all.sh --write)
-ok   CHECKS.md was written on this code (its fingerprint c0951ef54edbf5d5, the code's c0951ef54edbf5d5)
+ok   CHECKS.md was written on this code (its fingerprint e7c32cd1b323057b, the code's e7c32cd1b323057b)
 ok   CHECKS.md: every check passed
 ok   CHECKS.md: docs-check is running on it now
-ok   README.md: 122 numbers, every one in CHECKS.md
-ok   SUBMISSION.md: 6 numbers, every one in CHECKS.md
+ok   README.md: 131 numbers, every one in CHECKS.md
+ok   SUBMISSION.md: 7 numbers, every one in CHECKS.md
 ok   NOT_MEASURED 1728 (the year Newton's Treatise of the System of the World came out) is in the docs
 ok   NOT_MEASURED 2026 (the jam's year (Winter GenJam 2026)) is in the docs
-ok   a novice's 0:2 losses: the docs say "94 300", "94 300"; CHECKS.md "94 300"
-ok   the strong player's wins: the docs say "33 100"; CHECKS.md "33 100"
-ok   a novice's duel wins per moon: the docs say "28 48"; CHECKS.md "28 48"
-ok   an idle player's first hit and the bots' own returns: the docs say "8.4 3"; CHECKS.md "8.4 3"
-ok   the bots' own-snowball rounds per seed: the docs say "5 4 7 5.3"; CHECKS.md "5 4 7 5.3"
-ok   repeating one drag on Pebble: the docs say "7"; CHECKS.md "7"
-ok   aiming with the ring, per 10 throws: the docs say "3.1 4.8 1.2 1.6"; CHECKS.md "3.1 4.8 1.2 1.6"
+ok   a novice's 0:2 losses: the docs say "88 300", "88 300"; CHECKS.md "88 300"
+ok   the strong player's wins: the docs say "35 100"; CHECKS.md "35 100"
+ok   a novice's duel wins per moon: the docs say "25 73"; CHECKS.md "25 73"
+ok   an idle player's first hit and the bots' own returns: the docs say "9.1 4"; CHECKS.md "9.1 4"
+ok   the bots' own-snowball rounds per seed: the docs say "9 4 7 6.7"; CHECKS.md "9 4 7 6.7"
+ok   repeating one drag on Pebble: the docs say "20"; CHECKS.md "20"
+ok   aiming with the ring, per 10 throws: the docs say "3.0 6.7 1.3 2.1"; CHECKS.md "3.0 6.7 1.3 2.1"
 ok   jumps a halo of 8 brings down on the single moons: the docs say "44 49"; CHECKS.md "44 49"
-ok   rounds with a halo of 8+: the docs say "17"; CHECKS.md "17"
-ok   a novice's duels to round 3 with a halo drop: the docs say "40"; CHECKS.md "40"
+ok   rounds with a halo of 8+: the docs say "18"; CHECKS.md "18"
+ok   a novice's duels to round 3 with a halo drop: the docs say "45"; CHECKS.md "45"
 ok   the scripted first runs to the first GO: the docs say "13.0 19.0"; CHECKS.md "13.0 19.0"
 ok   no tracked scratch files (.scratch/, tools/_*)
 docs checks ok
