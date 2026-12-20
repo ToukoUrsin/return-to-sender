@@ -4,6 +4,10 @@ A snowball fight on an ice moon so small that every throw goes into orbit: miss,
 
 **Play:** https://toukoursin.itch.io/return-to-sender · https://hk-wintergenjam2026.fly.dev/
 
+**Trailer:** https://youtu.be/5A59BEFbdos
+
+**Repo:** https://git.hypolayer.com/ToukoUrsin/return-to-sender (issues, plans, pull requests and the agent sessions behind them)
+
 ## How to play
 
 1. Drag back and let go to throw (slingshot). Keyboard: hold F, aim with the arrows, let go.
