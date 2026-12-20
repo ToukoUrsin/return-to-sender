@@ -8,11 +8,11 @@ Newton's cannonball (A Treatise of the System of the World, published 1728): fir
 - **Drag back and let go** to throw (keyboard: hold F, aim with the arrow keys, let go). A soft lob lands. A fast, flat throw goes into orbit.
 - The dots show where your throw goes: **white** lands, **blue** orbits, **red** flies off into space. A ring lights up on whoever it will hit, and a warning shows if it is coming back for you.
 - Walk with A/D or the arrows, jump with W or Space, duck with S. On a phone: drag anywhere to throw, buttons to walk, jump and duck.
-- A flat orbit comes back round at head height. Duck, jump, or don't be there. When your own is coming for you, DUCK! flashes over your kid.
+- A flat orbit comes back round at head height. Duck, jump, or don't be there. When your own is coming for you, DUCK! flashes over your kid. The first of your own that gets you on each moon knocks you down but gives the bots nothing ("first one's free"); on Pebble none of them ever does.
 - Two of your snowballs in the air at most, and a short reload: one aimed throw beats a spray.
 
 ## Five moons, three mittens
-- **Pebble**: tiny, fast laps. Your first throw teaches you the whole game, and Mabel goes easy on you here.
+- **Pebble**: tiny, fast laps. Your first throw teaches you the whole game, Mabel goes easy on you here, and your own snowballs knock you down but never score for her.
 - **Big Slow**: long, lazy orbits you can forget about. Don't.
 - **Spinner**: the ground turns under you. Throw with the spin and it orbits; against it, it drops.
 - **Double Moon**: snowballs loop between two moons in figure-eights.
@@ -31,4 +31,5 @@ Snowballs that become little moons, and a fight that snowballs: from round 2, ev
 
 ## How it was made
 Built by AI agents (Claude) run by Touko Ursin, recorded with pylon: the agent sessions, prompts, issues, plans and pull requests are on hypolayer: https://git.hypolayer.com/ToukoUrsin/return-to-sender
+The trailer is cut from the game's own seeded replays, filmed with a film camera, sped up or slowed where labelled, with bots playing both sides.
 Plain three.js and Web Audio. The physics (point-mass gravity, fixed 240 Hz steps), the models and the music are made in code; three.js is the only library.
