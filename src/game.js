@@ -116,6 +116,23 @@ const KNOCK = 1.0;
 
 let nextId = 1;
 
+/**
+ * #100: every snowball, thrown, a ghost or the bot's demo, is built here with every field
+ * any code ever sets on a ball, in one order. Balls built from different literals (and halo,
+ * carried, lapFrom, knock added later) gave stepBalls and the bots' scanThreats many shapes;
+ * TurboFan dropped their code again and again ("wrong map") and the storm's frames
+ * allocated ~128 KB (perf-check). p: makeParticle's state; prevAng: its angle round the lap centre.
+ */
+export function newBall(p, owner, prevAng, outcome, apo, id = nextId++) {
+  return {
+    id, x: p.x, y: p.y, vx: p.vx, vy: p.vy, ax: p.ax, ay: p.ay, r: BALL_R, owner, age: 0,
+    cleared: false, swept: 0, prevAng, outcome, apo,
+    banked: false, ring: false, moonSwept: null, moonAng: null, dropped: false,
+    halo: null, carried: false, lapFrom: 0, knock: null,
+    ghost: false, life: Infinity, delay: 0, title: false, demo: false, demoThrow: false,
+  };
+}
+
 /** Distance without Math.hypot (which boxes its result in hot loops). */
 const dist = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); };
 /** (x, y) from a moon's centre within rr of the point h above ground radius base along (c, s). */
@@ -546,13 +563,13 @@ export class Game {
   }
 
   /** A harmless snowball: no hits, no collisions; it shows a path and fades. */
+  /** extra: newBall's title, demo or delay (#100: only fields it declares). */
   spawnGhost(x, y, vx, vy, life, extra = {}) {
     const p = makeParticle(x, y, vx, vy, this.bodies);
     const { outcome, apo } = this.classify(x, y, vx, vy);
-    const ball = {
-      id: nextId++, ...p, r: BALL_R, owner: this.player, age: 0, cleared: true, ghost: true, life,
-      swept: 0, prevAng: Math.atan2(y - this.lapCenter.y, x - this.lapCenter.x), outcome, apo, ...extra,
-    };
+    const ball = newBall(p, this.player, Math.atan2(y - this.lapCenter.y, x - this.lapCenter.x), outcome, apo);
+    ball.cleared = true; ball.ghost = true; ball.life = life;
+    Object.assign(ball, extra);
     this.balls.push(ball);
     return ball;
   }
@@ -773,14 +790,7 @@ export class Game {
     const vx = rel.vx + dx * speed, vy = rel.vy + dy * speed;
     const p = makeParticle(rel.x, rel.y, vx, vy, this.bodies);
     const { outcome, apo } = this.classify(rel.x, rel.y, vx, vy);
-    const ball = {
-      id: nextId++, ...p, r: BALL_R, owner: k, age: 0, cleared: false,
-      swept: 0, prevAng: Math.atan2(rel.y - this.lapCenter.y, rel.x - this.lapCenter.x),
-      outcome, apo, banked: false,
-      // Set later (bots.js, sweepMoons), declared here: every field added to a ball later
-      // is another shape for the code that steps balls to handle (perf-check).
-      ring: false, moonSwept: null, moonAng: null, dropped: false,
-    };
+    const ball = newBall(p, k, Math.atan2(rel.y - this.lapCenter.y, rel.x - this.lapCenter.x), outcome, apo);
     this.balls.push(ball);
     if (outcome === 'orbit') this.capRing();
     const live = this.balls.filter((b) => !b.ghost);
@@ -889,11 +899,8 @@ export class Game {
     const vx = f.tx * side * v, vy = f.ty * side * v;
     const p = makeParticle(rel.x, rel.y, vx, vy, this.bodies);
     const { outcome, apo } = this.classify(rel.x, rel.y, vx, vy);
-    const ball = {
-      id: nextId++, ...p, r: BALL_R, owner: m, age: 0, cleared: false,
-      swept: 0, prevAng: Math.atan2(rel.y - this.lapCenter.y, rel.x - this.lapCenter.x),
-      outcome, apo, banked: false, ring: false, moonSwept: null, moonAng: null, dropped: false, demoThrow: true,
-    };
+    const ball = newBall(p, m, Math.atan2(rel.y - this.lapCenter.y, rel.x - this.lapCenter.x), outcome, apo);
+    ball.demoThrow = true;
     this.balls.push(ball);
     m.windup = 0; m.throwAnim = 1;
     this.emit('throw', { ball, kid: m, speed: v, power: (v - this.level.vMin) / (this.level.vMax - this.level.vMin) });

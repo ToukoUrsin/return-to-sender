@@ -43,11 +43,11 @@ globalThis.window = { innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1 };
 
 const THREE = await imp('vendor/three/three.module.js');
 const { Renderer } = await imp('src/render.js');
-const { Game, FULL_PREVIEW: FULL } = await imp('src/game.js');
+const { Game, FULL_PREVIEW: FULL, newBall } = await imp('src/game.js');
 const { Bot } = await imp('src/bots.js');
 const { LEVELS } = await imp('src/levels.js');
 const { Storm, STORM, STORM_LEVEL } = await imp('src/storm.js');
-const { makeParticle, BALL_R } = await imp('src/physics.js');
+const { makeParticle } = await imp('src/physics.js');
 
 /**
  * #79: tops a storm's halo up until `n` balls are in orbit (the storm's cap): new balls as a
@@ -60,10 +60,8 @@ function fillHalo(g, n) {
   while (g.ringCount() < n) {
     const a = (fillId * 2.399963229728653) % (Math.PI * 2), r = g.R + 3, v = Math.sqrt(b0.gm / r), i = g.haloCount();
     const x = b0.x + Math.cos(a) * r, y = b0.y + Math.sin(a) * r;
-    const ball = {
-      id: fillId++, ...makeParticle(x, y, -Math.sin(a) * v, Math.cos(a) * v, g.bodies), r: BALL_R, owner: i % 2 || !g.bots[0] ? g.player : g.bots[0],
-      age: 0, cleared: true, swept: 0, prevAng: a, outcome: 'orbit', apo: r, banked: false, ring: false, moonSwept: null, moonAng: null, dropped: false,
-    };
+    const ball = newBall(makeParticle(x, y, -Math.sin(a) * v, Math.cos(a) * v, g.bodies), i % 2 || !g.bots[0] ? g.player : g.bots[0], a, 'orbit', r, fillId++);
+    ball.cleared = true;
     g.balls.push(ball);
     g.liftBall(ball, i % 4, i);
   }
