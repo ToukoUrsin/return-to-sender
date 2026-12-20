@@ -46,6 +46,7 @@ const count = (o) => { let n = 0; o.traverse((c) => { if (c.isMesh) n++; }); ret
 for (const [name, build] of [
   ['kid', () => models.buildKid(models.KID_STYLES.player)], ['snowman', models.buildSnowman],
   ['pine', models.buildPine], ['flag', models.buildFlag], ['igloo', models.buildIgloo], ['cannon', models.buildCannon], ['planet', models.buildPlanet],
+  ['sled', models.buildSled], ['fence', models.buildFence], ['lantern', models.buildLantern],
   ['title', () => models.buildTitle(10)],
 ]) {
   try {
@@ -72,7 +73,7 @@ for (const [name, build] of [
       const props = r.bodyGroups.reduce((n, b) => n + b.children.length, 0);
       const sky = r.scene.background?.isTexture ? 'gradient' : `#${r.scene.background.getHexString()}`;
       const extras = r.skyExtras.map((o) => `${o.geometry.index.count / 3} tris`).join(', ');
-      const want = (L.look?.aurora ? 1 : 0) + (L.look?.track ? 1 : 0);
+      const want = (L.look?.aurora ? 1 : 0) + (L.look?.track ? 1 : 0) + (L.look?.moons ? 1 : 0);
       if (r.skyExtras.length !== want) { console.log(`${L.name}: ${r.skyExtras.length} sky extras, want ${want}`); bad++; }
       // #64: every snowman's body's front (as placed, before the merge) behind a kid walking past.
       const men = r.propSpots.filter((p) => p.kind === 'snowman');
