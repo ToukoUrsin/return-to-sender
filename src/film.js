@@ -249,12 +249,14 @@ function setClock(g, s) {
 
 /**
  * A lap's film clock (S2, S13): 1x, then shot.fast round the far side from fastFrom to
- * fastEnd, back to 1x, then shot.slow from slowFrom through the hit (shot.hitAt) and back
- * to 1x after it. Every frame off 1x carries its label (speedLabel).
+ * fastEnd, back to 1x; then, in a shot with shot.slow (S13 only, #69), shot.slow from
+ * slowFrom through the hit (shot.hitAt) and back to 1x after it. Every frame off 1x
+ * carries its label (speedLabel).
  */
 function lapClock(shot, fastFrom, fastEnd, slowFrom, t) {
   const H = shot.hitAt;
   const fast = 1 + (shot.fast - 1) * ramp(t, fastFrom, fastFrom + 0.4) * (1 - ramp(t, fastEnd, fastEnd + 0.4));
+  if (!shot.slow) return fast;
   const slow = lerp(1, shot.slow, ramp(t, slowFrom, slowFrom + 0.3) * (1 - ramp(t, H + 0.5, H + 1.1)));
   return fast * slow;
 }
@@ -308,17 +310,21 @@ export const SHOTS = [
     marks: {},
   },
   {
-    // The joke, end to end, in one take: the kid on top throws fast and flat, the ball
-    // laps the moon (sped up, labelled), the kid looks round for it, it comes back over
-    // the horizon behind them (slowed, labelled), bonk, pratfall, RETURN TO SENDER.
+    // The joke, end to end, in one wide take (#69): the whole moon in the picture on every
+    // frame; the kid on top throws fast and flat, the ball laps the moon (the far side sped
+    // up, labelled), the kid looks round for it, it comes back over the horizon behind them
+    // at real speed, bonk, pratfall, a small RETURN TO SENDER on the moon's face. No slow
+    // motion and no close-up: those are S13's, the film's peak.
     id: 'S2', title: 'Return to Sender', dur: 10, tune: 'pebble', stamps: true,
-    throwAt: 1.5,        // s: the throw (after a wind-up seen close)
+    throwAt: 1.5,        // s: the throw (after a wind-up)
     hitAt: 6,            // s: the ball meets the back of the head (10 s into the film: a downbeat)
     v: 1.15,             // x the circular speed at the hand: a fast flat throw, a 7 s lap
-    fast: 4,             // the lap's fast-forward
-    slow: 0.5,           // the return's slow motion (no slower: S13's 0.3x close-up is the peak, #66)
+    fast: 4,             // the lap's fast-forward (no slow: S13 is the film's only slow motion)
     lookAt: [2.6, 3.9],  // s: the kid turns round to look for it, and back
-    backDist: 16,        // the return's camera: never closer than this (medium-wide, the whole kid)
+    lap: { y: -5.6, dist: 70 },          // the camera through the lap: the whole orbit (down to y -23.6)...
+    home: { y: 1.5, dist: 46 },          // ...then in on the moon for the return: still the whole moon
+    homeAt: [3.6, 5.4],                  // s: the push in, as the ball comes back up the near side
+    stampY: 64,          // % from the top: the stamp on the moon's face, clear of the kid on top
     setup(take) {
       const build = () => {
         const g = stage('pebble', { keep: (k) => k.isPlayer });
@@ -330,8 +336,8 @@ export const SHOTS = [
       this.fastEnd = landOn(this, build, (g, t) => this.play(g, t), (ev) => ev.type === 'hit', this.throwAt + 1, this.hitAt - 1);
       return build();
     },
-    /** The film's clock: 1x for the throw, 4x round the far side, slow for the return and the bonk. */
-    scaleWith(t, fastEnd) { return lapClock(this, this.throwAt + 0.5, fastEnd, this.hitAt - 1.3, t); },
+    /** The film's clock: 1x for the throw, 4x round the far side, 1x for the return and the bonk. */
+    scaleWith(t, fastEnd) { return lapClock(this, this.throwAt + 0.5, fastEnd, 0, t); },
     scale(t) { return this.scaleWith(t, this.fastEnd); },
     /** The kid's part (the same on the dry runs): wind-up, throw, a look round. */
     play(g, t, take = null) {
@@ -351,32 +357,20 @@ export const SHOTS = [
     onEvent(take, e) {
       if (e.type !== 'hit') return;
       take.mark('hit');
-      take.shake = 0.35;
+      take.shake = 0.25;
       take.sound('sting', 'RETURN TO SENDER');
       take.sound('duck', 0.2, 2.6);
-      take.stampAt('RETURN TO SENDER', 'big', take.f + Math.round(0.35 * FPS), 99, true);
+      // The small stamp (style.css #stamp.small), low on the moon's face: S13's is the big one.
+      take.stampAt('RETURN TO SENDER', 'small', take.f + Math.round(0.35 * FPS), 99);
+      take.stamp.y = this.stampY;
     },
-    // Close on the kid for the wind-up; wide on the whole lap while the ball goes round
-    // (its trail drawing); then medium-wide on the back of the head (the whole kid) with
-    // the ball coming up over the curve of the moon behind it; after the bonk, out a little
-    // for the pratfall. (The close slow-motion picture is S13's, #66.)
+    // One wide shot (#69): the whole moon and the ball's whole orbit, the kid on top, the
+    // lap's trail drawn round it; as the ball comes back up the near side, a push in that
+    // never loses the moon's rim (or the ball), and a little drift across all through.
     camera(take, t) {
-      const g = take.game, p = g.player, feet = g.feetPos(p), head = headOf(g, p), b = take.ball('ball');
-      const T = this.throwAt, H = this.hitAt, hit = take.marks.hit;
-      const close = { x: head.x + 0.8, y: head.y - 0.6, dist: 14, yaw: 0.3 };
-      const wide = { x: 0, y: -5.6, dist: 72, yaw: 0.02 };
-      let back = { x: head.x - 1.3, y: head.y - 0.4, dist: this.backDist, yaw: -0.24 };
-      if (b && hit === undefined) {
-        const gap = Math.hypot(b.x - head.x, b.y - head.y);
-        back = { x: lerp(head.x, b.x, 0.45), y: lerp(head.y, b.y, 0.45) - 0.4, dist: Math.max(this.backDist, gap * 1.25 + 8), yaw: -0.24 };
-      }
-      const after = hit === undefined ? 0 : ramp(take.f, hit + 3, hit + 45);
-      back = { x: lerp(back.x, feet.x, after), y: lerp(back.y, feet.y + 1.4, after), dist: lerp(back.dist, 17, after), yaw: lerp(back.yaw, -0.14, after) };
-      const uw = ramp(t, T + 0.1, T + 1.1), ub = ramp(t, H - 1.7, H - 1.0);
-      const mix = (n) => lerp(lerp(close[n], wide[n], uw), back[n], ub);
-      const c = take.chase('cam', { x: mix('x'), y: mix('y'), dist: mix('dist'), yaw: mix('yaw') }, ub > 0 ? 8 : 5);
+      const a = this.lap, b = this.home, u = ramp(t, this.homeAt[0], this.homeAt[1]);
       take.shake *= Math.exp(-6 / FPS);
-      return shotView({ x: c.x, y: c.y, dist: c.dist, roll: UP, yaw: c.yaw, pitch: lerp(0.02, -0.05, ub) }, take.shake, t);
+      return shotView({ x: 0, y: lerp(a.y, b.y, u), dist: lerp(a.dist, b.dist, u), roll: UP, yaw: lerp(0.05, -0.03, smooth(t / this.dur)) }, take.shake, t);
     },
     marks: { throw: 45, hit: 180 },
   },
@@ -596,9 +590,9 @@ export const SHOTS = [
     // seeded duel on Pebble (the game's rules, Mabel's bot, the player played by a bot,
     // nothing scripted) in which the player's flat throw goes all the way round the moon and
     // takes Mabel from behind: AROUND THE WORLD. The camera rides with the ball round the
-    // moon (S2 watches from behind the thrower's head); the film only runs its clock: the
-    // throw at 1x, the far side at 4x, then 0.3x (the film's only slow motion under S2's
-    // 0.5x) as the ball comes over the horizon behind Mabel; the hit on the music hit (52 s
+    // moon (S2 watches the whole moon from far off); the film only runs its clock: the
+    // throw at 1x, the far side at 4x, then 0.3x (the film's only slow motion, #69: S2
+    // stays at 1x and up) as the ball comes over the horizon behind Mabel; the hit on the music hit (52 s
     // in), a burst of snow, and wide on the lap drawn round the moon in Mabel's green.
     // The seed is the first of 0..0x95f (with the bots of #64) whose duel has the player's
     // flat throw (1 deg, 1.08x the circular speed) hit Mabel from behind after most of a lap
@@ -1197,6 +1191,8 @@ export async function boot(id, opts = {}) {
       const back = 1 + 2.2 * (u - 1) ** 3 + 1.2 * (u - 1) ** 2;      // ease-out-back
       const scale = lerp(2.2, 1, back);
       const out = clamp01((f - s.until) / (0.5 * FPS));
+      if (s.y !== undefined) stampEl.style.setProperty('--stamp-y', `${s.y}%`);
+      else stampEl.style.removeProperty('--stamp-y');
       stampEl.style.opacity = String(0.95 * Math.min(1, u * 1.6) * (1 - out));
       stampEl.style.transform = `translate(-50%, -50%) rotate(${s.tilt}deg) scale(${(scale * (1 - 0.08 * out)).toFixed(4)})`;
     } else stampEl.style.opacity = '0';
