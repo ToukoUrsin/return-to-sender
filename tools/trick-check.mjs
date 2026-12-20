@@ -13,7 +13,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const imp = (p) => import(pathToFileURL(path.join(root, p)));
 const { Game, KNOCK_CREDIT } = await imp('src/game.js');
 const { LEVELS } = await imp('src/levels.js');
-const { trickRows, TRICKS, pointRows, theirLine } = await imp('src/ui.js');
+const { trickRows, TRICKS, scoreRows } = await imp('src/ui.js');
 
 const TAU = Math.PI * 2;
 let fails = 0;
@@ -119,10 +119,11 @@ const bi = LEVELS.findIndex((L) => L.name === 'Big Slow');
     g.onHit(ball, g.bot);
     ok(g.stats.points.own === 1, `knocked more than ${KNOCK_CREDIT} s before: their own again (${JSON.stringify(g.stats.points)})`);
   }
-  const rows = pointRows({ points: { hits: 1, own: 1, halo: 0 } });
-  ok(rows.map((r) => r[0]).join('|') === 'Your hits|Their own snowballs|The halo' && rows.reduce((n, r) => n + r[1], 0) === 2,
-    `results card points: ${rows.map((r) => `${r[0]} ${r[1]}`).join(', ')} (a won 2:1)`);
-  ok(theirLine({ bot: 1 }, { hits: 0, own: 1, halo: 0 }) === 'Their 1: 0 hits, 1 your own snowball, 0 halo', `their points line: ${theirLine({ bot: 1 }, { hits: 0, own: 1, halo: 0 })}`);
+  // #68: each side's points in plain rows, only the ways that happened.
+  const pts = scoreRows({ player: 2, bot: 1 }, { points: { hits: 1, own: 1, halo: 0 }, lost: { hits: 0, own: 1, halo: 0 } });
+  const said = (p) => `${p.head}: ${p.rows.map((r) => `${r[0]} ${r[1]}`).join(', ')}`;
+  ok(said(pts.you) === 'You scored 2: You hit them 1, Their own snowball got them 1' && said(pts.them) === 'They scored 1: Your own snowball got you 1',
+    `results card points (a won 2:1): ${said(pts.you)} / ${said(pts.them)}`);
   const h = TRICKS['HALO DROP'];
   ok(h.text === 'THE HALO!' && h.sub({ isPlayer: true }) === 'IT CAME DOWN ON YOU' && h.sub({ name: 'Mabel' }) === 'IT CAME DOWN ON MABEL',
     `a halo drop's stamp: ${h.text} / ${h.sub({ name: 'Mabel' })}`);
