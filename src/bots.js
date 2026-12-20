@@ -71,6 +71,8 @@ const OWN_CAREFUL = 0.97;   // chance to notice its own (or a teammate's) ball u
 // SPAM_FULL, and a ball of the player's is seen coming at least SPAM_NOTICE of the time.
 const SPAM_FROM = 2, SPAM_FULL = 3, SPAM_NOTICE = 0.92;   // (#64: 0.85; the spammer's free rounds went too)
 const SPAM_DIFF = 0.4;      // #78: the difficulty a spammer meets at least (Pebble's before #78)
+const SPAM_DIFF_FROM = 4, SPAM_DIFF_FULL = 6;   // #78: ...from this many repeats in a row, full at this many
+const GENTLE_RETRY = 0.2;   // #78: s until a gentle bot tries again when no throw of its misses everyone
 const KEEP_APART = 2.5;     // surface units: a bot never walks nearer another kid than this
 // #64: ...nor nearer the player than this (a tester saw Mabel walk up to point blank on
 // Newton's Mountain): a duel is thrown across the moon, not handed over.
@@ -221,8 +223,10 @@ export class Bot {
     // player and no easing off, so a better player scores more (storm-check).
     if (g.storm) return Math.max(-0.6, Math.min(1, g.difficulty + PRESS_EFFORT * pr));
     // #78: an easy moon (Pebble's -0.45) is easy for a player who plays; one who repeats one
-    // drag (spamRead) meets at least SPAM_DIFF.
-    const d = Math.max(g.difficulty, SPAM_DIFF * this.spamRead);
+    // drag over and over (SPAM_DIFF_FROM repeats on, full by SPAM_DIFF_FULL: a newcomer's
+    // two or three alike don't count) meets at least SPAM_DIFF.
+    const n = g.playerRepeats || 0, sp = Math.max(0, Math.min(1, (n - SPAM_DIFF_FROM + 1) / (SPAM_DIFF_FULL - SPAM_DIFF_FROM + 1)));
+    const d = g.difficulty + Math.max(0, SPAM_DIFF - g.difficulty) * sp;
     // Below 0 is allowed: aim noise keeps growing, so easing off still works on the easy moons.
     return Math.max(-0.6, Math.min(1, d + READ * rf - EASE_WON * g.score.bot * (1 - rf) * (1 - pr) + PUSH_LOST * g.score.player + PRESS_EFFORT * pr));
   }
@@ -500,6 +504,11 @@ export class Bot {
         // No ring throw from here (a mountain in the way): an ordinary one, from next frame.
         this.ringJob = false;
         this.aimJob = this.aim(diff, lob, warmup);
+      } else if (r.done && !r.value && this.gentleNow) {
+        // #78: no gentle throw that misses everyone from here yet: try again in a moment
+        // (not a whole gap later: a stall's throw stays due; ring-check, no 6 s without one).
+        this.aimJob = null;
+        this.throwT = GENTLE_RETRY;
       } else if (r.done) {
         this.aimJob = null;
         const ball = r.value ? g.throwBall(k, r.value.dx, r.value.dy, r.value.speed) : null;
@@ -532,7 +541,9 @@ export class Bot {
       // #74: two bots measure at the lower ground of the two (one on a summit counted its
       // own long way round), and look BOTS_AHEAD s on at how fast they close (both walking
       // in stopped short by a step, then slid on to ~3.4).
-      const rr = bots ? Math.min(r, g.groundR(o)) : r;
+      // #78: a bot keeps off the player the same way (on the Mountain, from the summit,
+      // Dex's KEEP_FAR at its own high ground came to 4.6 at yours).
+      const rr = bots || o.isPlayer ? Math.min(r, g.groundR(o)) : r;
       const d = angleDelta(a, g.kidAngle(o)) * rr;
       const closing = bots ? Math.max(0, (k.vTheta - o.vTheta) * Math.sign(d)) * rr * BOTS_AHEAD : 0;
       const near = k.isPlayer ? KEEP_APART : o.isPlayer ? KEEP_FAR : KEEP_BOTS;
