@@ -280,7 +280,9 @@ show it a second time after the surprise is spent. The glowing ring gives the
     ring grows during play. The first lap still comes back at head height (past
     1 lap so the thrower's own return comes first). **#78:** only from round
     2 (game.js `HALO_FROM`); in round 1 such a ball puffs away, so a
-    newcomer's first round has an empty sky. The balls still up when round 1
+    newcomer's first round has an empty sky (not in Snowball Storm, one long
+    round whose halo collects from the first lap; nor is Pebble's gentle
+    opening, `gentle: 0` in storm.js). The balls still up when round 1
     ends rise as before, so the halo first shows in round 2's banner
     (ring-check: the halo is empty all through round 1, on every moon; the
     medians after two rounds are now ≥ 1 on Pebble, ≥ 5 on Big Slow, ≥ 3
