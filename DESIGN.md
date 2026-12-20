@@ -231,8 +231,11 @@ show it a second time after the surprise is spent. The glowing ring gives the
 - Two balls that touch only destroy each other when they meet head-on
   (relative speed above their mean speed). Grazing balls in the same lane bump
   (an elastic swap along the line between them) and fly on.
-- Bot difficulty starts at the moon's `diff` (−0.15 Big Slow … 0.4 Pebble;
-  below 0 is looser than the old easiest) and rises 0.06 per round. The
+- Bot difficulty starts at the moon's `diff` (−0.25 Newton's Mountain, −0.15
+  Big Slow … 0.4 Pebble; below 0 is looser than the old easiest) and rises
+  0.06 per round. (#64: the Mountain's was −0.1; with the bots dodging their
+  own returns, a novice there wins its rounds by hitting, so its two bots aim
+  looser.) The
   comeback rule and the player read move it from there (see Bots).
 - A breather at the start of each round: bots never throw in the first 3 s
   after "go", and their first throws in round 1 are slow high lobs (the moon's
@@ -304,17 +307,33 @@ every run. `--seed n` checks another sample, `--moon id` one moon.
     6 s, their own balls watched, a duck instead of a jump under the halo, and
     a repeated throw is seen coming. Bots on the same moon keep 2.5 units
     apart. In bot-check an idle player loses every duel, first hit at a
-    median 8.9 s; the repeated drag wins 13% on Pebble.
+    median 8.8 s; the repeated drag wins 10% on Pebble.
 - **Dodge:** every 50 ms each ball is simulated 0.75 s ahead; if it would hit
   the bot, the bot decides once whether it noticed (more likely at higher
   effort). Then: walk away if there's time, duck if it's high, jump if it's low.
+- **The last one standing (#64, playtest 5: a tester won Pebble 2:0 without a
+  hit, and Mabel went down to her own snowball twice).** A bot whose knockout
+  would end the round always sees its own (and its teammate's) balls coming,
+  1.6 s ahead, and plans the dodge afresh every 50 ms (`Bot.ownDodge`): out
+  from under one coming down on it, a long duck under one over its ducked
+  head, else a jump timed to be high enough when it arrives, standing still
+  for its last moments. It doesn't hop or jump into one of its own side's
+  balls overhead. A first bot down on a two-bot moon still takes the funny
+  ones. bot-check asserts rounds decided by the bots' own snowballs in at
+  most 1 in 20 of the novice's duels.
+- **Keeping their distance (#64: Mabel walked up to point blank on Newton's
+  Mountain).** A bot never walks nearer the player than 6 units round the
+  moon (other kids: 2.5); bot-check asserts ≥ 5 apart in its duels where the
+  player doesn't walk (idle, novice, the repeated throw). A ball of the
+  player's repeated throw is seen coming 92% of the time (was 85%).
 - **Strong players still get a fight:** in bots-vs-bot duels (the player's
-  bot at a fixed effort of 0.6), the player wins 33–44% overall. Before #23
-  it was 29%; bot-check asserts 15–50%, with mean duels of 25–50 s per moon.
+  bot at a fixed effort of 0.6), the player wins 30% overall (#64's run; 33–44%
+  before the last bot dodged its own returns, 29% before #23); bot-check asserts 15–50%, with mean duels of 25–50 s per moon.
 - **Self-hits:** easy bots don't consider their own returns when aiming, and
   notice their own returning balls less often (they come from behind). In
-  headless bot-vs-bot rounds about one in four rounds ends in a bot
-  returning to sender. Funny, and it teaches the rule.
+  headless bot-vs-bot duels RETURN TO SENDER is still the commonest trick
+  on most moons (CHECKS.md, bot-check's bots lines). Funny, and it teaches
+  the rule; since #64 it rarely decides a round (see the last one standing).
 - **Warm-up:** each bot's first two throws in round 1 have 2.2× the aim
   noise.
 - **Before a throw** (read by the renderer as `kid.windup` 0..1): a "ready"
@@ -346,7 +365,11 @@ appear on the name card and the results card; trails are in each kid's colour.
 ("Wait, that's MINE", "WHY IS IT BACK"); otherwise sometimes when hit or
 when hitting you, almost always when you got them Around the World, and Pip
 yelps now and then. At most one on screen, 7 s between bubbles (own returns
-excepted), lines ≤ 24 characters. In headless duels: ~2 per minute.
+excepted), lines ≤ 24 characters. In headless duels: ~2 per minute. #64
+(a bubble sat on the player and Pip on Spinner): over the speaker's head if
+that is clear of every kid, else shifted along (the tail still over the
+speaker) and then lifted to the first clear place (`Renderer.bubbleSpot`;
+camera-check, every 0.5 s of its duels).
 
 ## Trick shots
 
@@ -364,7 +387,10 @@ BALL"; Double Return violet, "TWICE AROUND. TWICE."), and a sting made in
 code (a run up the scale; a ping-pong; a sad slide down; the slide twice).
 No extra pause beyond the 80 ms hit-stop. One stamp at a time: stamps have a
 priority (trick > round result > info), and a lower one waits until the
-higher one has gone, so "ROUND 2" never cuts off a trick.
+higher one has gone, so "ROUND 2" never cuts off a trick. A stamp lands at
+its usual place (30% down) if that is clear of the kids and your aim, else at
+the nearest clear spot, and holds still once it has landed (#64: SNOWED! sat
+on the player and Pip on Spinner; `Renderer.stampSpot`, camera-check).
 
 The results card counts Around the World and (on Double Moon) Moon Bank
 hits, bots returned to sender, and Double Returns you took; the finish
@@ -484,10 +510,11 @@ so none is on screen at GO (tools/levels-check.mjs).
   aiming preview or a moon's throwing band would sit over it (only Double
   Moon's pair reaches that corner). The orbit lines are the picture; nothing
   in the sky may fight them.
-- Feedback: throw whoosh + recoil kick of the camera, hit-stop + white flash
-  + snow burst + stars, splat decal and lump where a ball lands, ribbon
-  trails coloured by thrower (coral = yours, blue = bot's) so you can tell
-  your own return from theirs, and a postal-stamp style for big moments.
+- Feedback: throw whoosh + recoil kick of the camera, hit-stop + a flash
+  (a warm tint and a lit outline, #64) + snow burst + stars, splat decal
+  and lump where a ball lands, ribbon trails coloured by thrower (coral =
+  yours, blue = bot's) so you can tell your own return from theirs, and a
+  postal-stamp style for big moments.
 - Text kept to: one hint line, the score, a small timer, stamps.
 - **#54 (round-3 judges: the ROUND banner sat on your kid and your aim, the
   hint on the bottom bot):** the hint line and the ROUND / RING OF banners
@@ -506,6 +533,22 @@ so none is on screen at GO (tools/levels-check.mjs).
   the same frame. Your chevron moves beside your kid when it would touch the
   score. The title UI is display: none the frame you start. camera-check
   asserts the banner, the card, the tags' trail and the chevron.
+- **#64 (playtest 5):** a held aim that runs under the corner banner (a full
+  lob on a phone reaches the corner) tucks the banner away until it doesn't
+  (`bannerTucked`; camera-check: for at most 20% of held previews, in
+  practice 0–2 of 60). The name card keeps off your moon, or at least off
+  its middle half, shrinking to 0.85x or 0.7x if that is what it takes (on a
+  phone it covered the moon's middle over the demo throw). Stamps and speech
+  bubbles land clear of the kids (see Trick shots and the crew). The hit
+  flash no longer washes a kid to a white blob: the clothes take a warm
+  tint (at most 0.49 bright at the peak) and the outline lights up, while
+  the skin is never tinted, so the face reads (`flashLook`, motion-check).
+  On first load the first frame is the finished title shot (`Renderer.settle`;
+  it was the moon close up, the title faded out, for ~2 s). Props that are
+  turned to show their good side (snowman, igloo, cannon) turn inside a
+  holder: they used to lean out of their plane at the camera away from the
+  top of the moon, and a snowman's body now stands behind a kid walking past
+  (static-check).
 
 ## Sound (all WebAudio, no files)
 
