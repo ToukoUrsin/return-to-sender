@@ -81,6 +81,9 @@ const STRONG_RANGE = { win: [0.15, 0.5], duel: [25, 50] };
 export const NOVICE_TARGETS = {
   roundWin: 0.5,        // duels in which the novice wins at least one round
   duelWin: { pebble: 0.3, bigslow: 0.3 },
+  // #72: ...and no moon a walkover: at most this share of duels on any moon (Spinner's lone
+  // Pip dared the halo 3x as often in the decider and the novice won 63%; the others 22-47%).
+  duelWinMax: 0.55,
   medianDuel: 45,       // s, card to last knock-out
   firstHit: 12,         // s after GO, round 1, median, by a bot's ball
 };
@@ -281,6 +284,7 @@ for (let li = 0; li < LEVELS.length; li++) {
     all.throws += throws; all.hits += hits; all.lost02 += lost02; all.duels += n;
     all.ownRounds += rs.reduce((a, r) => a + r.ownRounds, 0);
     const oneRound = rs.filter((r) => r.roundsWon >= 1).length / n, duelWin = won / n;
+    all.minWin = Math.min(all.minWin ?? 1, duelWin); all.maxWin = Math.max(all.maxWin ?? 0, duelWin);
     // Round 1's first hit on the novice by a bot: "median >= FH s" means a bot hit it before FH
     // in at most half the duels. Round 1s that ended another way before FH (the novice's own
     // return, or it won) can't say when a bot would have hit, so they leave the count.
@@ -299,6 +303,7 @@ for (let li = 0; li < LEVELS.length; li++) {
     const T = NOVICE_TARGETS;
     must(oneRound >= T.roundWin, `novice on ${L.name}: wins a round in ${pct(oneRound)} of duels (need >= ${pct(T.roundWin)})`);
     if (T.duelWin[L.id]) must(duelWin >= T.duelWin[L.id], `novice on ${L.name}: wins ${pct(duelWin)} of duels (need >= ${pct(T.duelWin[L.id])})`);
+    must(duelWin <= T.duelWinMax, `novice on ${L.name}: wins ${pct(duelWin)} of duels (most ${pct(T.duelWinMax)}: no moon a walkover)`);
     must(md >= T.medianDuel, `novice on ${L.name}: median duel ${md.toFixed(0)} s (need >= ${T.medianDuel})`);
     must(early <= known / 2, `novice on ${L.name}: a bot hit it in round 1's first ${FH} s in ${early}/${known} duels (need at most half)`);
   }
@@ -323,7 +328,8 @@ if (idle.duels) {
 if (!AT) must(early3 === 0, `bots never throw at anyone in a round's first 3 s: ${early3} did`);
 if (all.duels) {
   console.log(`novice overall: ${all.hits}/${all.throws} hits (${(all.hits / Math.max(1, all.throws) * 10).toFixed(1)} per 10 throws), lost 0:2 in ${all.lost02}/${all.duels}, ` +
-    `rounds won by the bots' own snowballs ${all.ownRounds}/${all.duels} duels`);
+    `rounds won by the bots' own snowballs ${all.ownRounds}/${all.duels} duels, ` +
+    `won the duel ${pct(all.minWin)}-${pct(all.maxWin)} per moon (most ${pct(NOVICE_TARGETS.duelWinMax)})`);
   // #64: unearned wins stay rare: the last bot standing dodges its own side's balls. #68: the
   // mean over OWN_SEEDS seeds' novice duels (the others' duels count nothing else).
   if (!AT && !ONLY) {

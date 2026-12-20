@@ -60,7 +60,7 @@ export const CREW = {
     style: { parka: 0xf2b630, accent: 0x2a9df4, pants: 0x3b3355, boots: 0x4a3a35 },
     trail: 0xffd27a,
     glyph: 'jump',
-    play: { minDeg: -4, maxDeg: 76, vMin: 0.45, showOff: 0.15, gap: 1.6, aimErr: 2.6, notice: 0.7, noticeOwn: 0.5, dodge: 'panic', hop: 0.9, still: 0.2, lobs: true, windup: 0.6, ready: 0, preJump: 0.85, ringOpen: 2, ringEarly: 0.3, ring: 0.1, dare: 0.15 },
+    play: { minDeg: -4, maxDeg: 76, vMin: 0.45, showOff: 0.15, gap: 1.6, aimErr: 2.6, notice: 0.7, noticeOwn: 0.5, dodge: 'panic', hop: 0.9, still: 0.2, lobs: true, windup: 0.6, ready: 0, preJump: 0.85, ringOpen: 2, ringEarly: 0.3, ring: 0.1, dare: 0.05 },
     lines: {
       ownReturn: ['WHY IS IT BACK', 'Wait, that\'s MINE!', 'Not again!'],
       gotHit: ['AAAH!', 'Ow ow ow!', 'Hey!'],

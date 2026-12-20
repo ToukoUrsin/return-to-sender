@@ -229,6 +229,14 @@ show it a second time after the surprise is spent. The glowing ring gives the
     round 3, a halo drop in at least 40% of them. (Hanging the halo lower
     was tried too: it raised the drops less than the dares and the rounds
     the bots' own snowballs gave away more, so the lanes are as they were.)
+    **#72:** Pip dares far less (0.05 a second, was 0.15). Alone on Spinner
+    he is the last one standing from GO, and the spin carries him under the
+    halo far more often than anyone on a still moon, so he dared all round
+    long: his own drops decided most of Spinner's round 3s, and a novice won
+    63% of duels there (38% before the dares; now ~45%). (A bot alone on its
+    moon without the 3x was tried first: it took Pebble's drops too, and
+    giving them back through Mabel cut Pebble's duels under 45 s.) bot-check
+    holds every moon's novice win rate to at most 55%.
   - The "ROUND 2" banner says "RING OF n"; a faint ring count sits next to the
     score; at the end of the duel the last survivors rise too, the camera
     pulls back to show the whole halo for a beat, and the results card says
@@ -338,6 +346,20 @@ every run. `--seed n` checks another sample, `--moon id` one moon.
   balls overhead. A first bot down on a two-bot moon still takes the funny
   ones. bot-check asserts rounds decided by the bots' own snowballs in at
   most 1 in 20 of the novice's duels.
+- **Looking before it moves (#72: those rounds crept back to ~1 in 12, and
+  testers called them unearned).** About 2 in 3 of them ended with the last
+  bot in the air: a jump (its plan for one ball, a dodge of yours, one of
+  Pip's hops) straight into another ball of its own side's. Now, every frame,
+  the last bot standing (and any bot playing it straight) flies each of its
+  side's balls 1.6 s ahead against what it is about to do: stand, walk,
+  duck, jump or hop (`Bot.guard`). If that meets one, the first of the
+  others that meets none (nor a ball of yours it saw coming) is done
+  instead: a duck if the hit is under 0.6 s away, else a step aside. Its
+  aim also counts the moon's spin when it checks a throw for coming back on
+  itself (on Spinner a throw back to where it stood missed it, one to where
+  the spin would carry it counted for nothing), and the last bot never picks
+  one that does (round 1's warm-ups aside). bot-check, mean over three
+  seeds: 6.0 of 300 novice duels, was 24.
 - **Keeping their distance (#64: Mabel walked up to point blank on Newton's
   Mountain).** A bot never walks nearer the player than 6 units round the
   moon (other kids: 2.5); bot-check asserts ≥ 5 apart in its duels where the

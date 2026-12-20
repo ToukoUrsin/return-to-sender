@@ -594,11 +594,12 @@ export const SHOTS = [
     // throw at 1x, the far side at 4x, then 0.3x (the film's only slow motion, #69: S2
     // stays at 1x and up) as the ball comes over the horizon behind Mabel; the hit on the music hit (52 s
     // in), a burst of snow, and wide on the lap drawn round the moon in Mabel's green.
-    // The seed is the first of 0..0x95f (with the bots of #64) whose duel has the player's
-    // flat throw (1 deg, 1.08x the circular speed) hit Mabel from behind after most of a lap
-    // (0.88 to 1.2 laps: 0x83's went 1.51, too long for the shot's clock), in round 1.
+    // The seed is the first of 0..0x3fff (with the bots of #72) whose duel has the player's
+    // flat throw hit Mabel from behind after most of a lap (0.88 to 1.2 laps: 0x83's went
+    // 1.51, too long for the shot's clock), in round 1, and passes film-check. (In 0..0x95f,
+    // the range before #72, only 0x93's does it, and its lap leaves the frame at the end.)
     id: 'S13', title: 'Around the World', dur: 6, tune: 'pebble', stamps: true,
-    duelSeed: 0x1fa,
+    duelSeed: 0xec0,
     throwAt: 0.5,        // s: the player's throw
     hitAt: 4,            // s: the ball meets Mabel (52 s into the film: a downbeat)
     fast: 4,
