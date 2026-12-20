@@ -19,6 +19,9 @@
 //    the halo holds (a ball leaves it only when knocked down, or for the cap). #54: rounds
 //    with a halo of HALO_FULL+ still end before the clock (median < 60 s, <= 20% time-outs).
 //    --why prints what became of the orbit balls (rose, hit a kid, puffed, bumped down, ...).
+//    #68: in the novice duels that reach round 3, a halo drop (THE HALO!) in DROP_SHARE+ of
+//    them (the last bot standing dares a jump into a thick halo now and then; a dodge-jump
+//    under it can clip it too).
 import { seed, useClock } from './seeded.mjs';
 import { Game, RING_GRACE, MAX_RING, KID } from '../src/game.js';
 import { makeParticle, BALL_R } from '../src/physics.js';
@@ -249,6 +252,8 @@ function oneMoonLap() {
 
 /** Share of jumps a halo of HALO_FULL balls must bring down on the jumper (single moons). */
 export const HALO_FULL = 8, DANGER = 0.3;
+/** #68: share of novice duels reaching round 3 with at least one halo drop (none seen in ~14 live sessions). */
+export const DROP_SHARE = 0.4;
 
 function danger() {
   seed(5400);
@@ -272,7 +277,7 @@ function main() {
   danger();
   oneMoonLap();
   let earlyHits = 0, dirty = 0, over = 0, haloLost = 0, knocks = 0, mid = 0, quiet = 0, cardBad = 0, drops = 0, peaks = 0;
-  const played = [];
+  const played = [], drop3 = { n: 0, with: 0, per: [] };
   for (let li = 0; li < LEVELS.length; li++) {
     const L = LEVELS[li];
     const m = moon(li, true), b = moon(li, false);
@@ -286,6 +291,8 @@ function main() {
     played.push(...m.played, ...b.played);
     const med = median(m.at2);
     if (m.peak >= PEAK) peaks++;
+    const r3 = m.rs.filter((r) => r.rounds >= 3), w3 = r3.filter((r) => r.drops > 0).length;
+    drop3.n += r3.length; drop3.with += w3; drop3.per.push(`${L.name} ${w3}/${r3.length}`);
     ok(median(m.at1) >= ROUND2 && med >= ROUND3, `${L.name.padEnd(18)} novice: #33's targets: halo median ${median(m.at1)} at round 2's start (need >= ${ROUND2}), ${med} at round 3's (need >= ${ROUND3})`);
     ok(med >= TARGETS[L.id], `${L.name.padEnd(18)} novice: halo after two rounds ${m.at2.join(',')} (median ${med}, need >= ${TARGETS[L.id]}), ` +
       `peak ${m.peak}, player won ${m.won}/${m.rs.length}, bot throws in orbit ${m.botOrbits}/${m.botThrows}, Around the World ${m.atw}; ` +
@@ -294,6 +301,10 @@ function main() {
     if (WHY) console.log(`info ${''.padEnd(18)} orbit balls (novice duels): ${JSON.stringify(m.fate)}`);
   }
   ok(peaks >= PEAK_MOONS, `#33's targets: a ring of ${PEAK}+ at some point on ${peaks} of ${LEVELS.length} moons (need ${PEAK_MOONS})`);
+  // #68: the halo decides things you can see: in novice duels that reach round 3, at least
+  // one HALO DROP (a kid jumping into it: THE HALO! stamp) in DROP_SHARE of them.
+  ok(drop3.n > 0 && drop3.with / drop3.n >= DROP_SHARE,
+    `novice duels that reach round 3 with a halo drop: ${drop3.with}/${drop3.n} (${Math.round((100 * drop3.with) / Math.max(1, drop3.n))}%, need >= ${Math.round(DROP_SHARE * 100)}%; per moon ${drop3.per.join(', ')})`);
   ok(mid > 0, `balls that got round once rose into the halo mid-round: ${mid}`);
   // #54: a full halo makes jumping risky, and its rounds still end before the clock does.
   const full = played.filter((p) => p.halo >= HALO_FULL), rest = played.filter((p) => p.halo < HALO_FULL);

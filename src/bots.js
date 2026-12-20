@@ -81,6 +81,15 @@ const KEEP_FAR = 6;
 const LAST_OWN = 1;
 const LAST_LOOK = 1.6;      // s it looks ahead for them (others: THREAT_T)
 const HALO_LOOK = 1.2;     // s ahead a careful bot looks for a halo ball over it before a jump
+// #68: a dare (Bot.update) is under a halo of DARE_HALO+ balls, as one comes over in DARE_LOOK s
+// (about when a jump is near its top).
+export const DARE_HALO = 4;
+const DARE_LOOK = [0.25, 0.75];
+const DARE_ROUND = 2;      // no dares in round 1: its halo is what round 2 starts with (ring-check's #33 targets)
+const DARE_FROM = 3;       // s after GO (the carried-over balls' grace is long over)
+const DARE_DECIDER = 3;    // x the dare in round 3 on: the halo is at its thickest, and it decides
+const DARE_AIR = 1.4;      // s a dare's jump may take: never with the stall's throw due before it lands
+const DARE_CLEAR = DARE_AIR + 0.6;  // s no ball of our side's may come by after a dare's take-off
 
 // Reading the player (see Bot.watch): bots facing a player who keeps moving try harder.
 const READ = 0.8;           // effort added against a player on the move >= 40% of the time
@@ -311,9 +320,30 @@ export class Bot {
     if (act === 'duck') c.duck = true;
     if (act || c.move || hold) { k.windup = 0; return; }
 
+    // --- A dare (#68): under a thick halo (DARE_HALO+ balls), a bot not playing it straight
+    // now and then jumps up into it as a ball comes over (the style's `dare` per s).
+    // A little under half the time it reaches one: THE HALO! (In ~14 live sessions nobody
+    // had seen one.)
+    const pl = this.play;
+    // (Only the last bot standing: alone on its moon, or once the other is down; and never
+    // with a ball of its side's coming by in the jump's time (sideNear). A bot in the air
+    // can't dodge, and dares under them doubled the rounds won by the bots' own snowballs,
+    // which bot-check holds rare. Not while it aims or winds up, nor with the stall's throw
+    // due before it lands; not in round 1 or a round's first DARE_FROM s. Never when behind:
+    // it shows off when it can afford to, so a drop levels the duel rather than handing a
+    // leading player the win (Spinner was a walkover). Its random draw comes last.)
+    if (pl.dare > 0 && last && k.alt <= 0 && !this.careful && g.round >= DARE_ROUND && g.score.bot >= g.score.player &&
+        g.roundElapsed > DARE_FROM && !this.aimJob && !(k.windup > 0) && STALL - STALL_LEAD - g.quietT > DARE_AIR + 0.4 &&
+        g.haloCount() >= DARE_HALO && this.haloOver(...DARE_LOOK) && !this.sideNear(DARE_CLEAR) &&
+        Math.random() < pl.dare * (g.round >= 3 ? DARE_DECIDER : 1) * dt) {
+      c.jump = true; c.hop = false;
+      k.windup = 0;
+      g.emit('dare', { kid: k });
+      return;
+    }
+
     // --- Nerves (Pip): little hops around near misses (a ball close by that won't hit; one
     // that will is the dodge's business), and a yelp now and then.
-    const pl = this.play;
     if (pl.hop > 0) {
       this.hopT -= dt;
       const h = g.headPos(k);
@@ -438,14 +468,14 @@ export class Bot {
    * A halo ball passes over us within the next HALO_LOOK s, close enough for a jump to meet
    * it (its angle round our moon near ours, and in a jump's reach: Game's HALO_REACH).
    */
-  haloOver() {
+  haloOver(from = 0, to = HALO_LOOK) {
     const g = this.game, k = this.kid, body = g.bodyOf(k), a = g.kidAngle(k), top = g.groundR(k) + HALO_REACH + 0.5;
     const C = g.lapCenter;
     for (const b of g.balls) {
       if (!b.halo || b.ghost) continue;
       // It circles the lap centre (Game.stepHalo), at its lane once risen.
       const h = b.halo, r = Math.hypot(b.x - C.x, b.y - C.y), w = h.dir * Math.sqrt(h.gm / (r * r * r));
-      for (let t = 0; t <= HALO_LOOK; t += 0.1) {
+      for (let t = from; t <= to; t += 0.1) {
         const q = h.a + w * t, x = C.x + Math.cos(q) * r - body.x, y = C.y + Math.sin(q) * r - body.y;
         if (Math.hypot(x, y) < top && Math.abs(angleDelta(a + body.spin * t, Math.atan2(y, x))) < 0.35) return true;
       }
@@ -478,6 +508,27 @@ export class Bot {
     const up = (v0 - Math.sqrt(v0 * v0 - 2 * grav * need)) / grav, apex = v0 / grav;
     const down = apex + Math.sqrt((2 * (top - need)) / (KID.fallMul * grav));
     return { act: 'jump', t: hitT, lead: (up + down) / 2, hold: true, lastPlan: true, hh: hitH };
+  }
+
+  /**
+   * #68: a ball of the bots' side (not the halo, not a ghost) comes by within `ahead` s
+   * anywhere a jumping kid could be: from the snow to a jump's top, near our angle. A dare
+   * leaves us in the air for that long, unable to dodge it.
+   */
+  sideNear(ahead) {
+    const g = this.game, k = this.kid, body = g.bodyOf(k), a = g.kidAngle(k), ground = g.groundR(k);
+    const hi = ground + KID.headY + KID.headR + BALL_R + 2.1 + 0.5;
+    const p = (this.probe3 ||= new Probe());
+    for (const b of g.balls) {
+      if (b.halo || b.ghost || b.owner.isPlayer) continue;
+      p.x = b.x; p.y = b.y; p.vx = b.vx; p.vy = b.vy; p.ax = b.ax; p.ay = b.ay;
+      for (let t = 0; t < ahead; t += AIM_DT * 2) {
+        probeStep(p, g.bodies, AIM_DT * 2);
+        const x = p.x - body.x, y = p.y - body.y, d = Math.hypot(x, y);
+        if (d < hi && Math.abs(angleDelta(a + (body.spin || 0) * t, Math.atan2(y, x))) * d < 2.0) return true;
+      }
+    }
+    return false;
   }
 
   /**
