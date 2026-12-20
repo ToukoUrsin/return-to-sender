@@ -47,7 +47,7 @@ const { buildPlanet, buildKid, KID_STYLES } = await imp('src/models.js');
 const { KID } = await imp('src/game.js');
 const { MOTION } = await imp('src/motion.js');
 const { throwFor } = await imp('src/throwcurve.js');
-const { cardBox, cornerBanner, bannerTucked, stampBox } = await imp('src/render.js');
+const { cardBox, cornerBanner, bannerTucked, stampBox, EDGE_R, hintBox } = await imp('src/render.js');
 const { STAMP_SETTLE } = await imp('src/ui.js');
 /** #64: a bot's speech bubble at its longest (crew.js). */
 const BUBBLE_LINE = "That one doesn't count.";
@@ -355,6 +355,36 @@ for (const [w, h] of [[1280, 720], [390, 844]]) {
   if (ringPx > 26) { console.log(`FAIL opening ${w}x${h}: the ring's glow draws ${ringPx.toFixed(0)} px thick (most 26)`); fails++; }
   check(`opening ${w}x${h} (state ${g.state})`, r, `  ring glow at most ${ringPx.toFixed(0)} px (unfaded it would be ${closePx.toFixed(0)} px)`);
 }
+// 4a. #68: while you aim in the opening, the hint line ("Drag back and let go (or hold F)",
+//     "Watch Mabel, or throw to skip") never covers the aim preview you hold: it sits in a
+//     band under the score or over the meter (Renderer.hintSpot), on none of the kids, or it
+//     tucks away while neither is clear. Ten previews (flat in the band and lobs, both ways)
+//     at 1, 2.5 and 4 s into the opening, desktop and phone; the share tucked is reported.
+for (const [w, h] of [[1280, 720], [390, 844]]) {
+  const g = new Game({ intro: true }), r = cameraRig(w, h, g);
+  let t = 0, held = 0, tucked = 0, bands = 0, bad = null;
+  while (t < 4.1) {
+    g.update(1 / 60); r.updateCamera(g, 1 / 60); t += 1 / 60;
+    if (![1, 2.5, 4].some((s) => Math.abs(t - s) < 0.5 / 60)) continue;
+    for (const text of ['Drag back and let go (or hold F)', 'Watch Mabel, or throw to skip']) {
+      r.hintW = text.length * 0.56 * Math.min(24, Math.max(16, 0.03 * Math.min(w, h)));
+      for (const pv of bannerPreviews(g)) {
+        r.aimPoints = pv.points;
+        r.camera.updateMatrixWorld();
+        held++;
+        const s = r.hintSpot(g);
+        if (!s) { tucked++; continue; }
+        const b = hintBox(w, h, touch, r.hintW, s);
+        if (s.y < h * 0.25 || s.y > h * 0.75) bands++;
+        bad = bad || uiClear(r, g, { l: b.x - b.hw, r: b.x + b.hw, t: b.y - b.hh, b: b.y + b.hh }, `hint "${text}"`, [pv]);
+      }
+    }
+  }
+  r.aimPoints = null; r.hintW = HINT_W(w);
+  if (bad) { console.log(`FAIL opening aim ${w}x${h}: ${bad}`); fails++; }
+  console.log(`${bad ? 'FAIL' : 'ok  '} opening aim ${w}x${h}: the hint never on the preview you hold (${held} held: ${held - tucked} shown, ${bands} of them in a band clear of the moon's middle, ${tucked} tucked away)`);
+}
+
 // 4b. A missed opening throw (too hard, then too soft): from 1 s after the miss until
 //     the next throw, the whole moon and the dummy bot stay in frame.
 for (const [w, h] of [[1280, 720], [390, 844]]) {
@@ -363,7 +393,8 @@ for (const [w, h] of [[1280, 720], [390, 844]]) {
     for (let i = 0; i < 60; i++) { g.update(1 / 60); r.updateCamera(g, 1 / 60); }
     // #54: the hint line ("Drag back and let go", here a long one) on no kid, before the
     // throw and after the miss ("A bit harder, and flatter").
-    const hintAt = () => uiClear(r, g, hudRects(w, h, touch, r.uiSpot(g)).hint, 'hint line');
+    // (#68: on its own spot, Renderer.hintSpot.)
+    const hintAt = () => { const s = r.hintSpot(g); return s ? uiClear(r, g, hudRects(w, h, touch, s).hint, 'hint line') : null; };
     let hintBad = hintAt(), hintN = 1;
     const f = g.frame(g.player);
     g.throwBall(g.player, -f.tx * 0.95 + f.ux * 0.3, -f.ty * 0.95 + f.uy * 0.3, speed);
@@ -402,6 +433,9 @@ function ballsShown(r, g) {
     const m = marks.find((mk) => mk.ball === b);
     if (!on && !m) return `ball ${b.id} off screen at (${s.x.toFixed(0)}, ${s.y.toFixed(0)}) with no edge marker`;
     if (m && (m.x < 8 || m.x > r.w - 8 || m.y < 8 || m.y > r.h - 8)) return `edge marker off screen at (${m.x.toFixed(0)}, ${m.y.toFixed(0)})`;
+    // #68: never on the HUD (a bot's arrow sat on the round timer).
+    const onHud = m && r.hud().find((q) => m.x + EDGE_R > q.l && m.x - EDGE_R < q.r && m.y + EDGE_R > q.t && m.y - EDGE_R < q.b);
+    if (onHud) return `edge marker at (${m.x.toFixed(0)}, ${m.y.toFixed(0)}) on the ${onHud.what}`;
     if (m) {
       // It points at the ball.
       const a = Math.atan2(m.y - s.y, s.x - m.x), d = Math.atan2(Math.sin(a - m.ang), Math.cos(a - m.ang));
@@ -426,7 +460,9 @@ function tagsOk(r, g, stats) {
   stats.want = (stats.want || 0) + bots.length;
   if (tags.some((t) => !bots.includes(t.kid)) || new Set(tags.map((t) => t.kid)).size !== tags.length) return `name tags do not match the bots`;
   const band = r.tagBand(), chev = r.chevronRect(g);
-  const hudTop = r.padTop * r.h, hudBottom = r.h - r.padBottom * r.h, hud = hudRects(r.w, r.h, touch, r.uiSpot(g));
+  const hs = r.hintSpot(g);
+  const hudTop = r.padTop * r.h, hudBottom = r.h - r.padBottom * r.h, hud = hudRects(r.w, r.h, touch, hs || { x: -1e4, y: -1e4 });
+  const fixed = r.hud();
   const boxes = g.kids.map((k) => ({ k, ...kidBox(r, g, k) }));
   const gapTo = (t, b) => Math.max(0, b.l - (t.x + t.w / 2), (t.x - t.w / 2) - b.r, b.t - (t.y + t.h / 2), (t.y - t.h / 2) - b.b);
   const over = (t, b) => t.x + t.w / 2 > b.l && t.x - t.w / 2 < b.r && t.y + t.h / 2 > b.t && t.y - t.h / 2 < b.b;
@@ -438,6 +474,8 @@ function tagsOk(r, g, stats) {
     if (rt > hud.meter.l && l < hud.meter.r && bot > hud.meter.t && top < hud.meter.b) return `${at} overlaps the power meter (top ${hud.meter.t.toFixed(0)})`;
     if (over(t, hud.hint)) return `${at} overlaps the hint line (${hud.hint.l.toFixed(0)}..${hud.hint.r.toFixed(0)} x ${hud.hint.t.toFixed(0)}..${hud.hint.b.toFixed(0)})`;
     if (bot > hud.uiTop) return `${at} reaches below the top of the bottom UI (${hud.uiTop.toFixed(0)})`;
+    // #68: on none of the HUD (the score and the timer, the icons, the corner banner, ...).
+    for (const q of fixed) if (over(t, q)) return `${at} overlaps the ${q.what} (${q.l.toFixed(0)}..${q.r.toFixed(0)} x ${q.t.toFixed(0)}..${q.b.toFixed(0)})`;
     for (const b of boxes) if (over(t, b)) return `${at} overlaps ${b.k.isPlayer ? 'your kid' : `${b.k.name || b.k.persona}`}`;
     // Next to its own kid: within TAG_NEAR px, and no other kid nearer.
     const own = gapTo(t, boxes.find((b) => b.k === t.kid));
@@ -520,10 +558,9 @@ for (let li = 0; li < LEVELS.length; li++) {
         still.dr = Math.max(still.dr, Math.abs(Math.atan2(Math.sin(r.roll - still.roll), Math.cos(r.roll - still.roll))) * 180 / Math.PI);
         still.n = (still.n || 0) + 1;
       }
-      if (w < h && t > 1.5) {
-        unshown = unshown || ballsShown(r, g);
-        marked += r.edgeMarkers(g).length ? 1 : 0;
-      }
+      // (#68: on desktop too, where the markers must keep off the HUD as well.)
+      if (t > 1.5) unshown = unshown || ballsShown(r, g);
+      if (w < h && t > 1.5) marked += r.edgeMarkers(g).length ? 1 : 0;
       if (Math.abs(t % 0.5) < 1 / 60 && t > 1.5) {
         worst = worst || r.selfTest();
         // The camera eases (and a kid can hop off the summit), so allow a moment:
@@ -645,6 +682,37 @@ for (let li = 0; li < LEVELS.length; li++) {
     extra += ` (tucked for ${tucks} of ${tucks + held} held previews)`;
     check(`${L.name} ${w}x${h}`, r, `  max dist ${maxDist.toFixed(0)}, kids x${r.kidScale(maxDist).toFixed(2)} (${(r.kidTop(3.35, maxDist) * r.pxPerUnit(maxDist)).toFixed(0)} px), planet faded ${pw.seconds.toFixed(1)} s${extra}`);
   }
+}
+// 5a. #68: Double Moon's tags (Dex and Pip) and the edge markers on more screens: a big
+//     desktop (where the timer reaches below the top pad), a laptop and a phone held
+//     landscape. Every 0.25 s of a wide shot, the tags as tagsOk wants them (on no kid, no
+//     other tag, no part of the HUD), and every ball shown with its marker on no part of the HUD.
+{
+  const li = LEVELS.findIndex((L) => L.id === 'double');
+  for (const [w, h] of [[1920, 1080], [1440, 900], [844, 390]]) {
+    seed(6800 + w);
+    const L = LEVELS[li], g = new Game({ level: li, up: L.up ? L.up(false) : Math.PI / 2 });
+    const r = cameraRig(w, h, g);
+    touch = h < 500;     // a phone, held sideways
+    r.resize();
+    const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
+    bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
+    const stats = { n: 0, away: 0 };
+    let t = 0, bad = null, marks = null;
+    while (t < 40 && g.state !== 'done') {
+      for (const b of bots) b.update(1 / 60);
+      for (const e of g.events) if (e.type === 'round') bots.forEach((b) => b.reset());
+      g.events.length = 0;
+      g.update(1 / 60); r.updateCamera(g, 1 / 60); t += 1 / 60;
+      if (t > 1.5 && Math.abs(t % 0.25) < 1 / 60 && ['card', 'roundStart', 'play'].includes(g.state)) {
+        if (r.wideness() > 0.01) bad = bad || tagsOk(r, g, stats);
+        marks = marks || ballsShown(r, g);
+      }
+    }
+    if (bad || marks) { console.log(`FAIL Double Moon ${w}x${h}: ${bad || marks}`); fails++; }
+    console.log(`${bad || marks ? 'FAIL' : 'ok  '} Double Moon ${w}x${h}${touch ? ' touch' : ''}: tags clear of each other, the kids and the HUD ${stats.n} times (${stats.hidden || 0} left out of ${stats.want || 0}); edge markers off the HUD`);
+  }
+  touch = false;
 }
 // 5b. Aiming in Pebble round 1 (the power meter is up): while you hold a drag preview,
 //     every kid's whole body stays between the score and the meter / touch buttons, and
