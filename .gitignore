@@ -1,1 +1,4 @@
 .playtest/
+# A session's scratch work stays local (#76); docs-check fails if any of it is tracked.
+.scratch/
+tools/_*
