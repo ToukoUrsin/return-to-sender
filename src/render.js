@@ -32,6 +32,8 @@ export const TAG_H = 20;        // name tag height, screen px
 export const TAG_NEAR = 3 * TAG_H;   // a name tag sits at most this far (px) from its own kid
 /** Your chevron's half size on screen, px, over its whole bob (26 px wide, chevronRect). */
 export const CHEV = { hw: 18, hh: 21 };
+/** #68: an edge marker's half size on screen, px (syncEdgeMarkers draws it 16 px a unit, its outline 1.35x of a 1.2-unit arrow). */
+export const EDGE_R = 12;
 const TAG_CLEAR = 6;          // ...and at least this much (px) nearer it than any other kid
 /** A name tag's width in screen px (buildTag draws into the same box). */
 /**
@@ -168,7 +170,74 @@ export function scoreBox(w, h) {
   const vmin = Math.min(w, h) / 100;
   const f = Math.min(30, Math.max(18, 3.2 * vmin)), tf = Math.min(18, Math.max(13, 2.2 * vmin));
   const bottom = Math.max(12 + 1.25 * f, 12 + Math.min(42, Math.max(26, 4.6 * vmin)) + 1.2 * tf) + 4;
-  return { x: w / 2, y: bottom / 2, hw: 3.75 * f + 6, hh: bottom / 2 };
+  // #68: SCORE_EM wide since #64's "ring N" label (it was 7.5 em before).
+  return { x: w / 2, y: bottom / 2, hw: (SCORE_EM / 2) * f + 6, hh: bottom / 2 };
+}
+
+/**
+ * #68: the score row at its widest, in em of its font: "● 2:2 ●● ◯ ring 12" (dots .6 em,
+ * gaps .35 em, digits ~.65 em with .06 em spacing; the ring part at .62 em: circle .85, "ring",
+ * the count, .5 em margin). Measured generously.
+ */
+export const SCORE_EM = 9.5;
+/** #68: phone widths up to this (px) stack the pause / motion / mute icons in a column at the right (style.css). */
+export const ICONS_STACK_W = 600;
+/** #68: the icons' size and spacing (style.css #pause, #motion, #mute: 44 px, 4 px apart, 10 px in). */
+export const ICON = { size: 44, gap: 4, edge: 10 };
+
+/**
+ * #68: the HUD's fixed parts in screen px, as style.css lays them out (safe-area insets
+ * taken as 0): [{ what, l, r, t, b }]. The score and its timer; the icons (pause only on
+ * touch), in a row at the top right or, up to ICONS_STACK_W wide, a column; the ring's
+ * first-time explanation under the timer (ringHint: while it shows); the corner banner;
+ * the power meter; on touch the walk, jump and duck buttons. Name tags and edge markers
+ * keep off all of them (render.js nameTags, edgeMarkers; camera-check), ui-check fits
+ * the top row between the edges at phone widths.
+ */
+export function hudRects(w, h, touch, { ringHint = false } = {}) {
+  const out = [];
+  const s = scoreBox(w, h);
+  out.push({ what: 'score', l: s.x - s.hw, r: s.x + s.hw, t: 0, b: 2 * s.hh });
+  out.push(...iconRects(w, h, touch));
+  if (ringHint) out.push({ what: 'ring hint', ...ringHintRect(w, h) });
+  const cb = cornerBanner(w, h);
+  out.push({ what: 'corner banner', ...cb });
+  const vmin = Math.min(w, h) / 100, mb = h - 18 - (touch ? 92 : 4 * vmin), mw = Math.min(0.46 * w, 360);
+  out.push({ what: 'meter', l: w / 2 - mw / 2, r: w / 2 + mw / 2, t: mb - 14, b: mb + 4 });
+  if (touch) for (const b of touchButtons(w, h)) out.push(b);
+  return out;
+}
+
+/** #68: the pause (touch only), motion and mute buttons' boxes (style.css), in screen px. */
+export function iconRects(w, h, touch) {
+  const { size, gap, edge } = ICON, stack = w <= ICONS_STACK_W, out = [];
+  const names = touch ? ['mute', 'motion', 'pause'] : ['mute', 'motion'];
+  names.forEach((what, i) => {
+    const r = stack ? w - edge : w - edge - i * (size + gap), t = stack ? edge + i * (size + gap) : edge;
+    out.push({ what, l: r - size, r, t, b: t + size });
+  });
+  return out;
+}
+
+/** #68: the touch buttons (style.css #touch): walk left and right at the bottom left, jump and duck at the bottom right. */
+export function touchButtons(w, h) {
+  const b = h - 18;
+  return [
+    { what: 'walk left', l: 16, r: 16 + 64, t: b - 64, b },
+    { what: 'walk right', l: 16 + 76, r: 16 + 76 + 64, t: b - 64, b },
+    { what: 'jump', l: w - 16 - 76, r: w - 16, t: b - 76, b },
+    { what: 'duck', l: w - 16 - 76 - 12 - 64, r: w - 16 - 76 - 12, t: b - 64, b },
+  ];
+}
+
+/** #68: the ring's first-time line ("snowballs still in orbit: the halo"), under the timer, wrapped to fit between the icons. */
+export const RING_HINT = 'snowballs still in orbit: the halo';
+export function ringHintRect(w, h) {
+  const vmin = Math.min(w, h) / 100, f = Math.min(16, Math.max(13, 2.2 * vmin));
+  const s = scoreBox(w, h), max = w - 2 * (ICON.size + ICON.edge + 10);
+  const textW = RING_HINT.length * 0.56 * f, lines = Math.ceil(textW / (max - 1.2 * f));
+  const W = Math.min(max, textW + 1.2 * f), H = lines * 1.25 * f + 0.5 * f, t = 2 * s.hh + 2;
+  return { l: w / 2 - W / 2, r: w / 2 + W / 2, t, b: t + H };
 }
 
 /** A kid's contact shadow by height above the snow: fades in off the ground, out up high. */
@@ -775,8 +844,55 @@ export class Renderer {
     return m.beside ? { x: c.x, y: c.y, hw: CHEV.hh, hh: CHEV.hw, beside: m.beside } : { x: c.x, y: c.y, hw: CHEV.hw, hh: CHEV.hh };
   }
 
-  /** The hint line's box in screen px (hintBox, on uiSpot), or null while no hint shows. */
-  hintRect(game = null) { return hintBox(this.w, this.h, this.touch, this.hintW, game ? this.uiSpot(game) : null); }
+  /** The hint line's box in screen px (hintBox, on hintSpot), or null while no hint shows (or it is tucked away). */
+  hintRect(game = null) {
+    if (!game) return hintBox(this.w, this.h, this.touch, this.hintW, null);
+    const s = this.hintSpot(game);
+    return s ? hintBox(this.w, this.h, this.touch, this.hintW, s) : null;
+  }
+
+  /** #68: the HUD's fixed parts now (hudRects), the ring's line while it shows (this.ringHint, from main.js). */
+  hud() { return hudRects(this.w || 1, this.h || 1, this.touch, { ringHint: !!this.ringHint }); }
+
+  /**
+   * #68: where the hint line goes, { x, y } in screen px, or null (tucked away). The pill
+   * sat over the middle of the moon and across the aim dots while you aimed. Now: a band
+   * under the score (and the ring's line), else a band over the bottom UI, whichever is
+   * clear of the kids, the aim preview you hold and the HUD; with no aim held and neither
+   * clear, over the moon as before (uiSpot); with an aim held and neither clear, tucked
+   * away until one is (the hint never covers the preview). Null too while no hint shows.
+   */
+  hintSpot(game) {
+    if (!(this.hintW > 0)) return null;
+    const w = this.w || 1, h = this.h || 1, b = hintBox(w, h, this.touch, this.hintW, { x: 0, y: 0 });
+    const hud = this.hud();
+    let top = 2 * scoreBox(w, h).hh;
+    for (const r of hud) if (r.what === 'ring hint') top = Math.max(top, r.b);
+    const clear = this.boxClear(game, hud.filter((r) => r.what !== 'meter' || this.aimPoints));
+    for (const y of [top + 4 + b.hh, h - bottomUI(w, h, this.touch) - 4 - b.hh]) {
+      if (clear(w / 2, y, b.hw, b.hh)) return { x: w / 2, y };
+    }
+    return this.aimPoints ? null : this.uiSpot(game);
+  }
+
+  /**
+   * #68: a test for boxes (centre x, y, half sizes hw, hh, screen px): on screen, on none
+   * of the kids, none of the aim preview's dots (this.aimPoints) and none of `rects`
+   * ({ l, r, t, b }). Reads the camera once.
+   */
+  boxClear(game, rects = []) {
+    const w = this.w || 1, h = this.h || 1;
+    const nb = this.kidBoxes(game), box = this.spotBoxes;
+    const pts = this.aimPoints, nd = pts ? pts.length >> 1 : 0, dots = [];
+    for (let i = 0; i < nd; i++) { const s = this.toScreen(pts[i * 2], pts[i * 2 + 1]); dots.push(s.x, s.y); }
+    return (x, y, hw, hh) => {
+      if (x - hw < 0 || x + hw > w || y - hh < 0 || y + hh > h) return false;
+      for (let i = 0; i < nb; i++) if (x + hw > box[i * 4] && x - hw < box[i * 4 + 1] && y + hh > box[i * 4 + 2] && y - hh < box[i * 4 + 3]) return false;
+      for (let i = 0; i < dots.length; i += 2) if (Math.abs(dots[i] - x) < hw + 3 && Math.abs(dots[i + 1] - y) < hh + 3) return false;
+      for (const r of rects) if (x + hw > r.l && x - hw < r.r && y + hh > r.t && y - hh < r.b) return false;
+      return true;
+    };
+  }
 
   /**
    * Half size (px) of what sits on uiSpot: the hint line while it shows, else the round
@@ -997,6 +1113,9 @@ export class Renderer {
     const chev = this.chevronRect(game), hint = this.hintRect(game);
     if (chev) walls.push(chev);
     if (hint) walls.push(hint);
+    // #68: and every fixed part of the HUD (the score and timer, the icons, the ring's line,
+    // the corner banner, the meter, the touch buttons): Dex's tag sat on the round timer.
+    for (const r of this.hud()) walls.push({ x: (r.l + r.r) / 2, y: (r.t + r.b) / 2, hw: (r.r - r.l) / 2, hh: (r.b - r.t) / 2 });
     const prev = (this.tagPrev ||= new Map());
     const SLIDE = [0, -0.5, 0.5, -1, 1];
     for (const { box, top, dx, dy, tag } of bots) {
@@ -2007,6 +2126,7 @@ export class Renderer {
     this.camera.updateMatrixWorld();
     const inset = 16;
     const top = Math.max(inset, this.padTop * h + 10), bottom = h - Math.max(inset, this.padBottom * h + 10);
+    const hud = this.hud();
     const cx = w / 2, cy = (top + bottom) / 2;
     for (const b of game.balls) {
       if (b.title || b.delay > 0) continue;
@@ -2018,8 +2138,18 @@ export class Renderer {
       const kx = dx ? ((dx > 0 ? w - inset : inset) - cx) / dx : Infinity;
       const ky = dy ? ((dy > 0 ? bottom : top) - cy) / dy : Infinity;
       const k = Math.min(1, kx, ky);
+      let x = cx + dx * k, y = cy + dy * k;
+      // #68: never on the HUD (a bot's arrow sat on the round timer): slid along the edge
+      // it is on, out past whatever it touches.
+      for (let n = 0; n < 4; n++) {
+        const r = hud.find((q) => x + EDGE_R > q.l && x - EDGE_R < q.r && y + EDGE_R > q.t && y - EDGE_R < q.b);
+        if (!r) break;
+        const onSide = x <= inset + 0.5 || x >= w - inset - 0.5;
+        if (onSide) y = r.b + EDGE_R + 2 < bottom ? r.b + EDGE_R + 2 : r.t - EDGE_R - 2;
+        else x = Math.abs(x - r.l) < Math.abs(x - r.r) && r.l - EDGE_R - 2 > inset ? r.l - EDGE_R - 2 : r.r + EDGE_R + 2;
+      }
       out.push({
-        ball: b, x: cx + dx * k, y: cy + dy * k, ang: Math.atan2(-dy, dx),
+        ball: b, x, y, ang: Math.atan2(y - sy, sx - x),     // (from where it sits, at the ball)
         color: b.ghost ? GHOST_COLOR : this.trailColor(b.owner),
       });
     }

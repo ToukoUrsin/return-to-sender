@@ -169,7 +169,11 @@ const skipCard = () => game.state === 'card' && game.skipCard();
 // #58: the press itself skips the card, so the drag it starts goes on as an aim (released
 // in the banner it is held for GO, or says "Wait for GO").
 let pressSkipped = false;
-input.onPress = () => { pressSkipped = skipCard(); };
+input.onPress = () => {
+  pressSkipped = skipCard();
+  // #68: a drag in the opening's slow-motion return did nothing you could see: say it waits.
+  if (game.state === 'joke') ui.meterNo(whyNot(game, game.player).text);
+};
 
 input.onRelease = (dx, dy, len) => {
   if (run.state === 'title') { startFromTitle(); return; }
@@ -177,7 +181,7 @@ input.onRelease = (dx, dy, len) => {
   if (skipCard()) return;
   if (!playing()) {
     // The name card, between rounds: no throw, but not in silence either.
-    if (game.state === 'card' || game.state === 'roundEnd') ui.meterNo(whyNot(game, game.player).text);
+    if (game.state === 'card' || game.state === 'roundEnd' || game.state === 'joke') ui.meterNo(whyNot(game, game.player).text);
     return;
   }
   onReleaseResult(releases.release(game, game.player, { dx, dy, len }, clock));
@@ -187,6 +191,7 @@ input.onTap = (len) => {
   // The tap that skipped the card did its job; no "drag back" for it.
   if (skipCard() || pressSkipped) { pressSkipped = false; return; }
   if (playing() && !game.player.ko) ui.meterNo(len > 4 ? 'Drag further back' : 'Drag back, then let go');
+  else if (game.state === 'joke') ui.meterNo(whyNot(game, game.player).text);
 };
 
 // ------------------------------------------------------------------ events
@@ -444,10 +449,13 @@ function frame(now) {
   }
 
   renderer.hintW = ui.hintW;      // name tags keep off the hint line
+  renderer.ringHint = ui.ringHintOn;   // ...and the ring's first-time line (#68)
   renderer.frame(game, dt, clock);
+  // #68: the hint in a band clear of the kids and the aim you hold (or tucked away).
+  ui.setHintSpot(renderer.hintSpot(game));
   // #64: the corner banner steps out of the way of the aim you hold.
   ui.bannerTuck(bannerTucked(renderer.w, renderer.h, renderer.aimPoints && screenPts(renderer.aimPoints)));
-  // The hint line and the round banners sit over your moon (#54).
+  // The round banners sit over your moon (#54).
   const spot = renderer.uiSpot(game);
   ui.setSpot(spot.x, spot.y);
   // The moon's name card on a spot where no kid stands (#58).

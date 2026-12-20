@@ -76,13 +76,22 @@ export const TRICKS = {
 };
 
 /**
- * The results card's points (#64): what won you each round, as rows that add up to your
- * score (Game.stats.points: the knockout that ended each round you won). A won 2:1 with
- * "Hits 1" read as a contradiction when a bot's own ball won the other round.
+ * #68: how each side's points were scored, in short plain rows a stranger can read: one
+ * row per way a round was won, only the ways that happened, each side adding up to its
+ * score (Game.stats.points and .lost: the knockout that ended each round). Round 5's card
+ * read "Their 2: 0 hits, 2 your own snowballs, 0 halo" beside "Their own snowballs 0".
+ * { you: { head, rows }, them: { head, rows } }, rows [label, count, class].
  */
-export function pointRows(s) {
-  const p = s.points || { hits: 0, own: 0, halo: 0 };
-  return [['Your hits', p.hits, 'point-row'], ['Their own snowballs', p.own, 'point-row'], ['The halo', p.halo, 'point-row t-halo']];
+export const POINT_LABELS = {
+  you: { hits: 'You hit them', own: 'Their own snowball got them', halo: 'The halo fell on them' },
+  them: { hits: 'They hit you', own: 'Your own snowball got you', halo: 'The halo fell on you' },
+};
+export function scoreRows(score, s) {
+  const side = (who, total, p = {}) => ({
+    head: `${who === 'you' ? 'You' : 'They'} scored ${total}`,
+    rows: ['hits', 'own', 'halo'].filter((k) => p[k] > 0).map((k) => [POINT_LABELS[who][k], p[k], `point-row${k === 'halo' ? ' t-halo' : ''}`]),
+  });
+  return { you: side('you', score.player, s.points), them: side('them', score.bot, s.lost) };
 }
 
 /**
@@ -102,11 +111,6 @@ const statRow = ([k, v, cls]) => (cls?.startsWith('point-row')
   ? `<tr class="${cls}"><td>${k}</td><td>${v}</td></tr>`
   : `<tr${cls ? ` class="trick-row ${cls}"` : ''}><td>${cls ? '<span class="mini-stamp"></span>' : ''}${k}</td><td>${v}</td></tr>`);
 
-/** The other side's points in one line (#64): "Their 1: 0 hits, 1 your own snowball, 0 halo". */
-export function theirLine(score, lost = { hits: 0, own: 0, halo: 0 }) {
-  const n = (v, one) => `${v} ${one}${v === 1 ? '' : 's'}`;
-  return `Their ${score.bot}: ${n(lost.hits, 'hit')}, ${n(lost.own, 'your own snowball')}, ${lost.halo} halo`;
-}
 
 export class UI {
   constructor() {
@@ -121,6 +125,7 @@ export class UI {
     this.btnLeft = $('btn-left');
     this.btnRight = $('btn-right');
     this.btnJump = $('btn-jump');
+    this.btnDuck = $('btn-duck');
     this.splash = $('splash');
     this.titleEl = $('title-ui');
     this.startBtn = $('start');
@@ -298,9 +303,17 @@ export class UI {
     if (n > 0 && !this.ringHintUntil && !seen('rts-ring-hint')) this.ringHintUntil = now + RING_HINT_MS;
     const hint = now < (this.ringHintUntil || 0);
     el.classList.toggle('hint', hint);
+    // #68: the line is its own element under the timer (#ring-hint), not beside the ring.
+    const line = (this.ringHintEl ||= $('ring-hint'));
+    line?.classList.toggle('show', hint);
+    this.ringHintOn = hint;
     if (hint) {
       clearTimeout(this.ringHintTimer);
-      this.ringHintTimer = setTimeout(() => this.scoreEl.querySelector('.ring')?.classList.remove('hint'), this.ringHintUntil - now);
+      this.ringHintTimer = setTimeout(() => {
+        this.scoreEl.querySelector('.ring')?.classList.remove('hint');
+        line?.classList.remove('show');
+        this.ringHintOn = false;
+      }, this.ringHintUntil - now);
     }
   }
 
@@ -398,6 +411,20 @@ export class UI {
     this.hudEl.style.setProperty('--spot-y', `${y | 0}px`);
   }
 
+  /**
+   * #68: where the hint line sits (Renderer.hintSpot): a screen point, or null to tuck it
+   * away (nothing clear of the aim you hold). Touches the DOM on change.
+   */
+  setHintSpot(s) {
+    const k = s ? `${s.x | 0},${s.y | 0}` : 'tucked';
+    if (k === this.hintKey) return;
+    this.hintKey = k;
+    this.hintEl.classList.toggle('tucked', !s);
+    if (!s) return;
+    this.hintEl.style.setProperty('--hint-x', `${s.x | 0}px`);
+    this.hintEl.style.setProperty('--hint-y', `${s.y | 0}px`);
+  }
+
   /** A release that didn't throw: the meter shakes, greys and says why for a moment. */
   meterNo(text) {
     if (!this.meterMsg) {
@@ -483,19 +510,20 @@ export class UI {
 
   results(r, last, total) {
     const s = r.stats;
+    // (#68: no count of your own returns here: the points say it, in words.)
     const rows = [
       ['Ring', `${s.ring || 0} snowball${s.ring === 1 ? '' : 's'}`],
       ...trickRows(s, r.multiBody),
-      ['Own returns taken', s.ownReturns],
     ];
+    const pts = scoreRows(r.score, s);
+    const side = (p, cls) => `<div class="pts ${cls}"><div class="pts-head">${p.head}</div>${p.rows.length ? `<table class="stats points">${p.rows.map(statRow).join('')}</table>` : ''}</div>`;
     this.openCard(`
       <div class="card-num">${r.index + 1} / ${total}</div>
       <div class="card-title">${esc(r.name)}</div>
       <div class="card-vs">${vsLine(r.crew)}</div>
       <div class="card-stamp ${r.won ? 'won' : 'lost'}">${r.won ? 'WON' : 'LOST'} ${r.score.player}:${r.score.bot}</div>
       ${r.mittens == null ? '' : `<div class="card-mittens${r.won ? '' : ' lost'}">${mittenRow(r.mittens)}<span>${r.won ? '' : 'Lost a mitten. '}${mittensText(r.mittens)} left</span></div>`}
-      <table class="stats points">${pointRows(s).map(statRow).join('')}</table>
-      <div class="card-their">${theirLine(r.score, s.lost)}</div>
+      ${side(pts.you, 'you')}${side(pts.them, 'them')}
       <table class="stats">${rows.map(statRow).join('')}</table>`,
     resultsButton(r, last), () => this.onNext?.());
   }
@@ -505,7 +533,7 @@ export class UI {
     this.openCard(`
       <div class="card-title">${out}</div>
       <div class="card-stamp ${t.moons >= 3 ? 'won' : 'lost'}">${t.moons} / ${total} MOONS</div>
-      <table class="stats">${[['Mittens lost', t.mittensLost || 0], ['Hits', t.hits], ...trickRows(t, true), ['Own returns taken', t.ownReturns]].map(statRow).join('')}</table>
+      <table class="stats">${[['Mittens lost', t.mittensLost || 0], ['Hits', t.hits], ...trickRows(t, true), ['Your own snowball got you', t.ownReturns]].map(statRow).join('')}</table>
       <div class="best">${bestLine(best, isBest, total)}</div>`,
     'Play again', () => this.onAgain?.());
   }

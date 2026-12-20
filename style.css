@@ -51,14 +51,17 @@ html, body {
 #score .ring-o { width: .85em; height: .85em; border-radius: 50%; border: .16em solid #dff4ff; box-sizing: border-box; }
 /* #64: labelled ("ring 3"), and the first time it shows, a tooltip-like line says what it is. */
 #score .ring-l { font-weight: 700; letter-spacing: .04em; }
-#score .ring { position: relative; }
 #score .ring.hint { opacity: 1; }
-#score .ring.hint::after {
-  content: 'snowballs still in orbit: the halo'; position: absolute; left: calc(100% + .7em); top: 50%; transform: translateY(-50%);
-  white-space: nowrap; font-size: .85em; font-weight: 700; padding: .25em .6em; border-radius: .5em;
-  background: #0b1433d9; color: #f6faff; text-shadow: none; animation: ringHint .3s ease;
+/* #68: the explanation goes under the timer, centred and wrapped to fit between the icons
+   (beside the ring it ran under the phone's icons and off the right edge). render.js
+   ringHintRect mirrors it. */
+#ring-hint {
+  position: absolute; left: 50%; transform: translateX(-50%); text-align: center;
+  top: calc(max(12px, env(safe-area-inset-top)) + clamp(26px, 4.6vmin, 42px) + 1.2 * clamp(13px, 2.2vmin, 18px) + 6px);
+  width: max-content; max-width: calc(100vw - 128px); font-size: clamp(13px, 2.2vmin, 16px); font-weight: 700; line-height: 1.25;
+  padding: .25em .6em; border-radius: .5em; background: #0b1433d9; color: #f6faff; opacity: 0; transition: opacity .3s;
 }
-@keyframes ringHint { from { opacity: 0; transform: translate(-.4em, -50%); } }
+#ring-hint.show { opacity: 1; }
 
 #timer {
   position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + clamp(26px, 4.6vmin, 42px)); left: 50%;
@@ -70,14 +73,18 @@ html, body {
 /* The hint line, and the round banners below: over the middle of your moon (#54), where
    no kid stands and no throw flies. main.js sets --spot-x/--spot-y from Renderer.uiSpot;
    render.js hintBox/bannerBox mirror the sizes here for the checks. */
+/* #68: the hint has its own spot (Renderer.hintSpot): a band under the score or over the
+   meter, clear of the kids and the aim preview; over the moon only while no aim is held;
+   tucked away (.tucked) while nothing is clear of the preview. */
 #hint {
-  position: absolute; left: var(--spot-x, 50%); top: var(--spot-y, 70%); transform: translate(-50%, calc(-50% + 10px));
+  position: absolute; left: var(--hint-x, 50%); top: var(--hint-y, 70%); transform: translate(-50%, calc(-50% + 10px));
   font-size: clamp(16px, 3vmin, 24px); font-weight: 700; opacity: 0; white-space: nowrap; line-height: 1.2;
   padding: .25em .7em; border-radius: 999px; background: #0b1433b8;
   text-shadow: 0 2px 10px #000a; transition: opacity .35s, transform .35s;
 }
 #hint.show { opacity: 1; transform: translate(-50%, -50%); animation: nudge 2.4s ease-in-out .6s infinite; }
 @keyframes nudge { 50% { transform: translate(-50%, calc(-50% - 4px)); } }
+#hint.show.tucked { opacity: 0; transition-duration: .1s; }
 
 /* Postal stamp. */
 #stamp {
@@ -207,6 +214,8 @@ body.touch #touch { display: block; }
 #btn-left { left: max(16px, env(safe-area-inset-left)); }
 #btn-right { left: calc(max(16px, env(safe-area-inset-left)) + 76px); }
 #btn-jump { right: max(16px, env(safe-area-inset-right)); width: 76px !important; height: 76px !important; }
+/* #68: duck (hold), left of jump: the counter to a ball at head height. render.js touchButtons mirrors these. */
+#btn-duck { right: calc(max(16px, env(safe-area-inset-right)) + 88px); }
 body.touch #meter { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 92px); }
 
 /* HUD hidden on the title. */
@@ -223,9 +232,11 @@ body.on-title #touch { display: none !important; }
 }
 #title-ui.show { display: grid; opacity: 1; visibility: visible; pointer-events: auto; animation: titleIn .6s ease; }
 @keyframes titleIn { from { opacity: 0; } }
+/* #68: the Newton line and the keyboard line sit on the white moon: each on a dark plate,
+   in full white, or they don't read (ui-check). */
 #title-ui .newton {
-  margin: 0; max-width: 34em; font-size: clamp(13px, 2.2vmin, 17px); line-height: 1.4; opacity: .72;
-  font-style: italic; text-shadow: 0 2px 8px #000a;
+  margin: 0; max-width: 34em; font-size: clamp(13px, 2.2vmin, 17px); line-height: 1.4;
+  font-style: italic; color: #f6faff; padding: .35em .9em; border-radius: .7em; background: #0b1433e0;
 }
 .go {
   font-weight: 800; letter-spacing: .08em; font-size: clamp(15px, 2.6vmin, 20px); padding: .7em 1.6em;
@@ -280,7 +291,12 @@ body.on-title #touch { display: none !important; }
 #card table.stats.points td { padding: 3px 4px; }
 #card table.stats.points td:first-child { opacity: 1; font-weight: 800; }
 #card tr.point-row.t-halo td:first-child { color: #a87a12; }
-#card .card-their { font-size: 13px; font-weight: 700; opacity: .6; margin: 0 0 8px; text-align: left; padding: 0 4px; }
+/* #68: how each side scored: "You scored 2" over its rows, then "They scored 1" over theirs. */
+#card .pts { text-align: left; margin: 0 0 8px; }
+#card .pts-head { font-weight: 900; font-size: 15px; letter-spacing: .04em; padding: 0 4px 2px; }
+#card .pts.them .pts-head { color: #2a6db0; }
+#card .pts table.stats.points { margin: 0; font-size: 15px; }
+#card .pts table.stats.points td:first-child { font-weight: 700; opacity: .85; padding-left: 14px; }
 #card .best { font-weight: 800; color: #d7263d; min-height: 1.2em; margin-bottom: 12px; }
 #card .go { background: #0b1433; color: #f6faff; }
 
@@ -360,6 +376,13 @@ body.reduced-motion #motion .wave { display: none; }
 body.touch #pause { display: grid; }
 body.on-title #pause { display: none; }
 #pause:hover { opacity: .9; }
+/* #68: on a phone the three icons in a row reached under the score ("ring N" and its line ran
+   under them, off the right edge): a column at the top right instead (render.js iconRects,
+   ICONS_STACK_W). */
+@media (max-width: 600px) {
+  #motion { right: max(10px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 48px); }
+  #pause { right: max(10px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 96px); }
+}
 #pause svg { width: 24px; height: 24px; }
 #pause-ui {
   position: fixed; inset: 0; z-index: 11; display: none; place-content: center; text-align: center; gap: .6em;
@@ -386,5 +409,8 @@ body.reduced-motion #bubble.show { animation: calmInBubble .25s ease forwards; }
 @keyframes calmInBubble { from { opacity: 0; transform: translate(-50%, calc(-100% - 12px)) scale(1); } to { opacity: 1; transform: translate(-50%, calc(-100% - 12px)) scale(1); } }
 
 /* Keyboard controls on the title: quiet, and only where there's a keyboard. */
-#title-ui .keys { margin: .2em 0 0; font-size: clamp(11px, 1.6vmin, 14px); opacity: .55; letter-spacing: .02em; }
+#title-ui .keys {
+  margin: .2em 0 0; max-width: 46em; font-size: clamp(12px, 1.8vmin, 15px); line-height: 1.4; letter-spacing: .02em;
+  color: #f6faff; padding: .3em .9em; border-radius: .7em; background: #0b1433e0;
+}
 body.touch #title-ui .keys { display: none; }

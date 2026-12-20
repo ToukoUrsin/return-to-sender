@@ -21,6 +21,7 @@
   <div id="hud">
     <div id="score"></div>
     <div id="timer"></div>
+    <div id="ring-hint">snowballs still in orbit: the halo</div>
     <div id="hint"></div>
     <div id="stamp"></div>
     <div id="banner"><div class="b-main"></div><div class="b-sub"></div></div>
@@ -32,7 +33,7 @@
 
   <div id="title-ui">
     <p class="newton">Newton's cannonball (A Treatise of the System of the World, 1728): throw it fast enough and it falls around the world forever.</p>
-    <p class="keys">Keyboard: ← → walk · ↑ jump · ↓ duck · hold F to aim, arrows to adjust, let go to throw · P pause</p>
+    <p class="keys">Keyboard: A and D (or Left and Right) walk · W or Up jumps · S or Down ducks · hold F to aim, the arrow keys adjust, let go to throw · P pauses</p>
     <button id="start" class="go">Tap to start</button>
   </div>
 
@@ -56,6 +57,7 @@
     <button id="btn-left" aria-label="Walk left">&#9664;</button>
     <button id="btn-right" aria-label="Walk right">&#9654;</button>
     <button id="btn-jump" aria-label="Jump">&#9650;</button>
+    <button id="btn-duck" aria-label="Duck (hold)">&#9660;</button>
   </div>
 
   <script type="module" src="src/main.js"></script>

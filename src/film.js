@@ -981,7 +981,7 @@ export function audioPlan(id) {
 // shot (S12). Nothing animates on the browser's clock: what moves is set every frame.
 const FILM_CSS = `
 body.film #touch, body.film #motion, body.film #mute, body.film #title-ui, body.film #splash,
-body.film #hint, body.film #namecard { display: none !important; }
+body.film #hint, body.film #ring-hint, body.film #pause, body.film #namecard { display: none !important; }
 body.film:not(.film-hud) #score, body.film:not(.film-hud) #timer, body.film:not(.film-hud) #meter { display: none !important; }
 body.film:not(.film-card) #card { display: none !important; }
 body.film #stamp, body.film #bubble, body.film #meter, body.film #card { animation: none !important; }

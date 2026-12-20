@@ -155,6 +155,8 @@ export function throwFor(game, k, dx, dy, u) {
 export function whyNot(game, k) {
   if (game.canThrow(k)) return null;
   const st = game.state;
+  // #68: the opening's slow-motion return after the bonk: input waits, and says so.
+  if (st === 'joke') return { text: 'Hold on: watch this!', wait: null };
   if (st !== 'intro' && st !== 'play' && st !== 'roundStart') {
     return { text: st === 'roundEnd' || st === 'done' ? 'Round over' : 'Wait for the round', wait: null };
   }
