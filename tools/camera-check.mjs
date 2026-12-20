@@ -10,7 +10,8 @@
 // draws thick across the opening's close-up after the bonk. Also: the title arc
 // sits fully on screen (12 px margin) and hides the moment the title ends; after a missed
 // opening throw the whole moon and the dummy bot are in frame; on a phone every ball in
-// flight is on screen or has an edge marker pointing at it; Spinner's camera holds still.
+// flight is on screen or has an edge marker pointing at it; a spinning fixed-camera moon's
+// camera holds still (#96: Spinner follows your kid upright now, section 6b).
 // #54: the hint line (before the opening throw and after a miss) on none of the kids, and
 // every round's ROUND N / RING OF N banner on none of the kids nor on the aim preview held
 // through it (ten previews: flat in the band and lobs, both ways), boxes from style.css.
@@ -596,8 +597,9 @@ for (let li = 0; li < LEVELS.length; li++) {
     let chevN = 0, chevBeside = 0, chevBad = null, cards = 0, cardBad = null;
     let stampDue = null, stamps = 0, stampBad = null, bubbles = 0, bubbleBad = null, looseStamps = 0, smallStamps = 0;
     const cardScales = [];
-    // Spinner: from 2.5 s (settled) the camera holds its position and roll.
-    const still = L.spin ? { p: null, roll: 0, dp: 0, dr: 0, from: 2.5, to: 22.5 } : null;
+    // A fixed-camera moon that spins: from 2.5 s (settled) the camera holds its position and
+    // roll. (#96: Spinner follows your kid now, as section 6b checks; none such today.)
+    const still = L.spin && L.camera === 'fixed' ? { p: null, roll: 0, dp: 0, dr: 0, from: 2.5, to: 22.5 } : null;
     const pw = planetWatch();
     while (t < 40 && g.state !== 'done') {
       for (const b of bots) b.update(1 / 60);
@@ -849,7 +851,8 @@ for (const [li, w, h] of [[0, 390, 844], [3, 390, 844], [3, 1280, 720]]) {
 
 // 6b. #78 (playtest 8, Newton's Mountain on 390x844: "the player starts lying sideways at 3
 //     o'clock and drag directions are rotated"): on every moon that doesn't hold its roll
-//     still on purpose (Spinner, Double Moon), on a phone and a desktop, from the name card to
+//     still on purpose (Double Moon; #96: Spinner too now, where the kid rode to the bottom
+//     upside down), on a phone and a desktop, from the name card to
 //     GO and through a walk round the moon, your kid stands upright on screen (feet to head
 //     within UPRIGHT deg of screen-up), so a drag to the screen's right throws to the kid's
 //     right. And on the Mountain you start on the summit's side: within SUMMIT_SIDE rad of it.
@@ -857,7 +860,7 @@ for (const [li, w, h] of [[0, 390, 844], [3, 390, 844], [3, 1280, 720]]) {
   const UPRIGHT = 12, SUMMIT_SIDE = 0.9;
   for (let li = 0; li < LEVELS.length; li++) {
     const L = LEVELS[li];
-    if (L.spin || L.bodies.length > 1) continue;
+    if (L.camera === 'fixed') continue;
     for (const [w, h] of [[390, 844], [1280, 720]]) {
       seed(7800 + li * 10 + (w < h ? 1 : 0));
       const g = new Game({ level: li, up: L.up ? L.up(w / h < 0.85) : Math.PI / 2 });

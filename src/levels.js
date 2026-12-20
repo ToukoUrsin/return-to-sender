@@ -103,7 +103,12 @@ export const LEVELS = [
     // #78: the teaching moon. For `gentle` s after GO the bots' aimed throws are flown first
     // and only thrown if they miss you where you stand (bots.js gentleThrow); no halo dares.
     gentle: 15,
-    diff: -0.45, lobs: 4,   // #78: 0.4 -> -0.45 (bot-check: a novice wins most duels here)
+    // #96 (playtest 10: "every point against me was my own snowball"): here your own returns
+    // knock you down but never score for the bots (elsewhere only a duel's first: game.js).
+    freeReturns: 'all',
+    // #78: 0.4 -> -0.45 (bot-check: a novice wins most duels here). #96: -> -0.35 with free own
+    // returns (at -0.45 a spammer won 23%, most 20%; the novice who never ducks still wins ~78%).
+    diff: -0.35, lobs: 4,
     // #97: first light. Today's white snow (the ground every other moon is measured against),
     // under a navy-to-rose dawn with a faint green aurora, two far-off moons, bluer drift
     // shadows and more sparkle. The props add a sled, a fence and a lit lantern.
@@ -144,7 +149,10 @@ export const LEVELS = [
     crew: ['pip'],
     bodies: [body(0, 0, 10, 4.0)],
     spin: 0.45,
-    camera: 'fixed', up: () => UP,
+    // #96 (playtest 10: "kid rides to the bottom, drawn upside down, drag direction flips"):
+    // the camera rolls your kid to the top as on the other plain moons (was 'fixed'); the
+    // turning shows in the sky, the other kid riding round and the throws' bent paths.
+    camera: 'follow', up: () => UP,
     spawns: [{ role: 'player', body: 0, a: UP }, { role: 'bot', body: 0, a: UP + Math.PI }],
     props: 'spinner',
     // #74: 0.15 -> 0.5. Halo balls knocked down by a lob used to fall on the novice, who

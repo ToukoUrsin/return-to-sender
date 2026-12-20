@@ -325,6 +325,20 @@ export function ringHintRect(w, h) {
   return { l: w / 2 - W / 2, r: w / 2 + W / 2, t, b: t + H };
 }
 
+/**
+ * #96: the preview dots' legend (style.css #meter-legend: 13 px bold, padding .2em .8em,
+ * line-height 1.3), 18 px under the meter's top edge, or on touch its bottom 18 px over the
+ * meter's bottom (clear of the buttons below). { l, r, t, b } in screen px, measured generously.
+ */
+export const LEGEND = { text: 'white lands · blue orbits · red flies off', font: 13, off: 18 };
+export function legendRect(w, h, touch) {
+  const vmin = Math.min(w, h) / 100, f = LEGEND.font;
+  const mb = h - 18 - (touch ? 92 : 4 * vmin), mt = mb - 10;   // the meter's bottom and top (10 px tall)
+  const W = LEGEND.text.length * 0.62 * f + 1.6 * f, H = 1.3 * f + 0.4 * f;
+  const t = touch ? mb - LEGEND.off - H : mt + LEGEND.off;
+  return { l: w / 2 - W / 2, r: w / 2 + W / 2, t, b: t + H };
+}
+
 /** A kid's contact shadow by height above the snow: fades in off the ground, out up high. */
 export function shadowOpacity(alt) {
   if (!(alt > 0.02)) return 0;
@@ -878,7 +892,7 @@ export class Renderer {
   }
 
   /**
-   * Aiming marks (#42): a ring in your colour round the kid your aimed throw would hit,
+   * Aiming marks (#42): a ring with a dot in your colour round the kid your aimed throw would hit,
    * and a small amber warning sign by your own kid when it would come back at you.
    */
   buildAimMarks() {
@@ -888,14 +902,12 @@ export class Renderer {
     const ringFill = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.1, 48), basic(TARGET_COLOR, 1));
     ringEdge.renderOrder = 22; ringFill.renderOrder = 23;
     ring.add(ringEdge, ringFill);
-    // Four short ticks pointing in: a target, not a halo.
-    const tickGeo = new THREE.PlaneGeometry(0.3, 0.12).translate(0.76, 0, 0);
-    for (let i = 0; i < 4; i++) {
-      const tk = new THREE.Mesh(tickGeo, ringFill.material);
-      tk.rotation.z = (i * Math.PI) / 2 + Math.PI / 4;
-      tk.renderOrder = 23;
-      ring.add(tk);
-    }
+    // A dot in the middle: a target, not a halo. (#96: it had four ticks at the diagonals,
+    // which read as a red circle with a slash, a "no" sign.)
+    const dotEdge = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), ringEdge.material);
+    const dotFill = new THREE.Mesh(new THREE.CircleGeometry(0.14, 24), ringFill.material);
+    dotEdge.renderOrder = 22; dotFill.renderOrder = 23;
+    ring.add(dotEdge, dotFill);
     ring.visible = false;
     this.targetRing = ring;
     this.scene.add(ring);
@@ -947,7 +959,6 @@ export class Renderer {
     if (m.ring) {
       ring.position.set(m.ring.x, m.ring.y, 3);
       ring.scale.setScalar(m.ring.r * (1 + 0.06 * Math.sin(t * 9) * bob));
-      ring.rotation.z = t * 0.8 * bob;
     }
     warn.visible = !!m.warn;
     if (m.warn) {
@@ -2607,10 +2618,14 @@ export class Renderer {
     dt = Number.isFinite(dt) ? Math.min(0.1, Math.max(0, dt)) : 0;
     const p = game.player;
     const L = game.level;
-    // Roll: follow your kid (left stays left), or hold still where seeing the world
-    // turn is the point (Spinner) or the layout matters (Double Moon, the Mountain).
+    // Roll: follow your kid (left stays left), or hold still where the layout matters
+    // (Double Moon). (#78 the Mountain and #96 Spinner follow you now.)
     // #80: a duel holds still too: following one player would turn the other upside down.
-    const rollTarget = L.camera === 'fixed' || game.state === 'title' || game.versus ? game.up : game.kidAngle(p);
+    const still = L.camera === 'fixed' || game.state === 'title' || game.versus;
+    const rollTarget = still ? game.up : game.kidAngle(p);
+    // #96: following you on a spinning moon (Spinner), turn with the ground first: the ease
+    // is left only your walking to catch up with (it trailed the spin by ~17 deg).
+    if (!still && game.bodyOf(p).spin) this.roll += game.bodyOf(p).spin * dt * (game.timeScale ?? 1);
     let d = rollTarget - this.roll;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.roll += d * (1 - Math.exp(-dt * this.motion.rollRate));
