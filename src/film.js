@@ -258,8 +258,8 @@ function setClock(g, s) {
  * carries its label (speedLabel).
  */
 function lapClock(shot, fastFrom, fastEnd, slowFrom, t) {
-  const H = shot.hitAt;
-  const fast = 1 + (shot.fast - 1) * ramp(t, fastFrom, fastFrom + 0.4) * (1 - ramp(t, fastEnd, fastEnd + 0.4));
+  const H = shot.hitAt, R = shot.fastRamp ?? 0.4;
+  const fast = 1 + (shot.fast - 1) * ramp(t, fastFrom, fastFrom + R) * (1 - ramp(t, fastEnd, fastEnd + R));
   if (!shot.slow) return fast;
   const slow = lerp(1, shot.slow, ramp(t, slowFrom, slowFrom + 0.3) * (1 - ramp(t, H + 0.5, H + 1.1)));
   return fast * slow;
@@ -386,7 +386,9 @@ export const SHOTS = [
     // that skims the moon at head height and meets Mabel from behind half way round.
     // 1:0, the round ends, GO for round 2.
     id: 'S11', title: 'A real duel', dur: 10, tune: 'pebble', hud: true, stamps: true,
-    duelSeed: 3,
+    // #78: seed 62 (was 3): on Pebble's gentle opening, seed 3's Mabel never threw in the
+    // take; 62's lobs once (wide, as she must for 15 s) and her walk keeps the marks.
+    duelSeed: 62,
     goLead: 12,          // frames of round 1 played before the take starts (it opens just after GO)
     aimFrom: 0.6,        // s: the drag starts...
     releaseAt: 2.2,      // ...and lets go (frame 66)
@@ -555,11 +557,11 @@ export const SHOTS = [
     peakAt: 4,           // s: round 3 starts (or the duel ends) on the music hit, and the ring rises
     // A real duel, filmed: Pebble with the game's own rules (nobody immune, the normal ring
     // cap, its own rounds), Mabel against the player played by a bot, seeded. Whatever halo
-    // that duel has built by round 3 is the halo on screen. The seed is the one of 0..0x3fff
+    // that duel has built by round 3 is the halo on screen. The seed is the one of 0..0x1fff
     // (#78's rules: round 1 builds no halo, Pebble is gentle) whose duel the player wins with
-    // the fullest halo as round 3 starts (5 balls; won 2:1, the ring ends at 5): S10 ends on it.
+    // the fullest halo as round 3 starts (7 balls; won 2:1, the ring ends at 7): S10 ends on it.
     // (Before #78: 0x359, 8 balls.)
-    duelSeed: 0x2b39,
+    duelSeed: 0xcf5,
     /** The duel: a Game and its bots, all drawing on their own seeded random numbers. */
     duel() { return realDuel('pebble', this.duelSeed, { playerBot: true }); },
     setup(take) {
@@ -603,12 +605,14 @@ export const SHOTS = [
     // flat throw hit Mabel from behind after most of a lap (0.88 to 1.2 laps: 0x83's went
     // 1.51, too long for the shot's clock), in round 1, and passes film-check. (In 0..0x95f,
     // the range before #72, only 0x93's does it, and its lap leaves the frame at the end.)
-    // #78: re-found on #78's rules (was 0xec0); S12 shows this duel's own results card.
+    // #78: re-found on #78's rules (was 0xec0), of 0..0x1fff: the first ones end with no ring
+    // for S12's card, or 0x649's lap is too short for its 4x label; S12 shows this duel's card.
     id: 'S13', title: 'Around the World', dur: 6, tune: 'pebble', stamps: true,
-    duelSeed: 0x39a,
+    duelSeed: 0x18c6,
     throwAt: 0.5,        // s: the player's throw
     hitAt: 4,            // s: the ball meets Mabel (52 s into the film: a downbeat)
     fast: 4,
+    fastRamp: 0.2,       // s into and out of 4x (#78: at 0.4 most sped-up frames read less than 4x)
     slow: 0.3,
     duel() { return realDuel('pebble', this.duelSeed, { playerBot: true }); },
     isHit: (e) => e.type === 'hit' && e.kid.persona === 'mabel' && e.ball.owner.isPlayer && e.trick === 'AROUND THE WORLD',
