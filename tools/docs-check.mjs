@@ -8,11 +8,14 @@
 //    few numbers that no check measures, each named in NOT_MEASURED with what it is.
 // 3. #74: each measured claim (CLAIMS: the 0:2 losses, the strong player, ...) says exactly
 //    what its own line in CHECKS.md says, every time the docs state it.
+// 4. #76: no scratch work is tracked: nothing under .scratch/, no tools/_* file (both are in
+//    .gitignore, and codePrint leaves tools/_* out, so a local scratch file changes nothing).
 // check-all.sh --write runs this on the CHECKS.md it has just written, and puts its verdict
 // in it: a docs number that isn't there fails the whole run.
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { execFileSync } from 'child_process';
 import { fileURLToPath, pathToFileURL } from 'url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -104,12 +107,19 @@ export function claimResults(docs, checks) {
   });
 }
 
-/** A fingerprint of the code the checks run: every file under src/ and tools/, index.html, style.css. */
+/** #76: tracked files that are scratch work (anything under .scratch/, tools/_*), from `git ls-files`. */
+export function trackedScratch(dir = root) {
+  const files = execFileSync('git', ['ls-files', '-z'], { cwd: dir, encoding: 'utf8' }).split('\0').filter(Boolean);
+  return files.filter((f) => f.startsWith('.scratch/') || f.startsWith('tools/_'));
+}
+
+/** A fingerprint of the code the checks run: every file under src/ and tools/ (not tools/_*, #76), index.html, style.css. */
 export function codePrint(dir = root) {
   const files = [];
   const walk = (d) => {
     for (const e of fs.readdirSync(path.join(dir, d), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       const p = path.join(d, e.name);
+      if (d === 'tools' && e.name.startsWith('_')) continue;    // scratch, never tracked (#76)
       if (e.isDirectory()) walk(p);
       else files.push(p);
     }
@@ -175,6 +185,9 @@ if (main && process.argv[2] === '--print') {
   for (const r of claimResults(docs, checks)) {
     ok(r.ok, `${r.what}: the docs say ${r.said.length ? r.said.map((s) => `"${s}"`).join(', ') : 'nothing (say it, or drop the claim)'}; CHECKS.md ${r.measured === null ? 'has no such line' : `"${r.measured}"`}`);
   }
+  // #76: scratch work stays out of the repo.
+  const scratch = trackedScratch();
+  ok(!scratch.length, `no tracked scratch files (.scratch/, tools/_*)${scratch.length ? `; tracked: ${scratch.join(', ')}` : ''}`);
   console.log(bad ? `FAIL: ${bad} docs checks` : 'docs checks ok');
   process.exit(bad ? 1 : 0);
 }
