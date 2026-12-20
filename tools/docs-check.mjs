@@ -89,7 +89,8 @@ export const CLAIMS = [
   {
     what: "a novice's duels to round 3 with a halo drop",
     doc: /(?<!at least |\d)(\d+)% of a novice's duels that reach round 3/g,     // (not the check's own floor)
-    checks: (c) => c.match(/reach round 3 with a halo drop: \d+\/\d+ \((\d+)%/)?.[1],
+    // (#78: "..., on the moons with dares: n/m": Pebble, with none, is left out.)
+    checks: (c) => c.match(/reach round 3 with a halo drop[^:\n]*: \d+\/\d+ \((\d+)%/)?.[1],
   },
   {
     what: 'the scripted first runs to the first GO',

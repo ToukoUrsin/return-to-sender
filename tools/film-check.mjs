@@ -22,12 +22,14 @@
 //    __film.frame(i) for every frame, and __film.audio(shot) gives a WAV of the same
 //    length (rendered through audio.js against a stand-in OfflineAudioContext). S11's
 //    HUD is the game's own (ui.js's UI and render.js's preview, target ring, tags and
-//    chevron, nothing drawn by film.js); S12's card is ui.js's results card of a duel
-//    the player WON, with the Ring count of the halo S8's duel built, drawn at about
+//    chevron, nothing drawn by film.js); S12's card is ui.js's results card of S13's duel
+//    (#78: README.md's S12 row says its result, and its Around the World counts S13's hit;
+//    S13's label reads README.md's speed), with the Ring count of the halo it built, drawn at about
 //    half the frame height (as it is on a phone); the speed label is on the page on
-//    exactly the frames whose clock is off 1x, reading the clock; and S10 ends on that same halo under the name: RETURN TO SENDER
+//    exactly the frames whose clock is off 1x, reading the clock; and S10 ends on S8's duel's halo under the name: RETURN TO SENDER
 //    with its letters at least 9% of the frame height for the last 2.5 s, and "free in
 //    your browser" under it, all of it in the picture.
+import fs from 'fs';
 import * as THREE from '../vendor/three/three.module.js';
 import { SHOTS, Take, FPS, BPM, SUN_AT, MUSIC_LEVEL, audioPlan, FILM_SECONDS, speedLabel } from '../src/film.js';
 import { KID, MAX_RING, Game } from '../src/game.js';
@@ -357,21 +359,52 @@ for (const s of SHOTS) {
   const s9 = takes.S9;
   ok(s9.marks.pip !== undefined && s9.marks.summit !== undefined && s9.marks.summit > s9.marks.pip,
     `S9: from the summit, past Pip (frame ${s9.marks.pip}) and back over the summit (frame ${s9.marks.summit})`);
-  // S12: the results card of S8's duel (the same seeded duel, played on to its end).
+  // S12: the results card of S13's duel (the same seeded duel, played on to its end). #78
+  // (playtest 8: it showed S8's duel, "Around the World 0" right after S13's hit, and
+  // "WON 2:0" where README.md said 2:1): its Around the World row counts S13's hit, and
+  // README.md's S12 row gives the card's own result.
   {
     const t = takes.S12, r = t.result, g = t.game;
-    const s8 = SHOTS.find((s) => s.id === 'S8'), s12 = SHOTS.find((s) => s.id === 'S12');
-    const twin = s8.duel();
-    let n = 0, end = null;
-    while (!end && n < FPS * 600) { twin.update(1 / FPS); n++; end = twin.events.find((e) => e.type === 'duelEnd'); twin.events.length = 0; }
-    ok(s12.duel !== undefined && end && t.duelEnd === n && r.score.player === end.score.player && r.score.bot === end.score.bot && r.won && end.won,
-      `S12: the end of S8's duel, one the player wins (seed ${s8.duelSeed.toString(16)}): ${r.won ? 'WON' : 'LOST'} ${r.score.player}:${r.score.bot} on frame ${n} of it`);
+    const s13 = SHOTS.find((s) => s.id === 'S13'), s12 = SHOTS.find((s) => s.id === 'S12');
+    const twin = s13.duel();
+    let n = 0, end = null, atw = 0;
+    while (!end && n < FPS * 600) {
+      twin.update(1 / FPS); n++;
+      end = twin.events.find((e) => e.type === 'duelEnd');
+      atw += twin.events.filter((e) => s13.isHit(e)).length;
+      twin.events.length = 0;
+    }
+    const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+    const row = readme.match(/^\| S12 \|[^\n]*$/m)?.[0] ?? '';
+    const said = row.match(/\b(WON|LOST|a win|a loss)\b[^\d]*(\d):(\d)/i);
+    const saysWin = said && /won|win/i.test(said[1]);
+    ok(s12.duel !== undefined && end && t.duelEnd === n && r.score.player === end.score.player && r.score.bot === end.score.bot && r.won === end.won && /S13's duel/.test(row),
+      `S12: the end of S13's duel (seed ${s13.duelSeed.toString(16)}): ${r.won ? 'WON' : 'LOST'} ${r.score.player}:${r.score.bot} on frame ${n} of it; README.md's S12 row names S13's duel ${/S13's duel/.test(row)}`);
+    ok(said && saysWin === r.won && Number(said[2]) === r.score.player && Number(said[3]) === r.score.bot,
+      `S12: README.md says "${said?.[0] ?? 'no result'}", the card says ${r.won ? 'WON' : 'LOST'} ${r.score.player}:${r.score.bot}`);
+    ok(r.stats.atw >= 1 && r.stats.atw >= atw,
+      `S12: the card's Around the World is ${r.stats.atw} (S13's hit is one of them: ${atw} in its duel)`);
     ok(t.card && t.card.result === r && r.stats.ring === t.card.halo && r.stats.ring === g.haloCount() && r.stats.ring === twin.haloCount() && r.stats.ring > 0,
       `S12: the card's Ring is ${r.stats.ring}, the halo the duel ends with (on screen ${t.card?.halo} as the card comes up, ${g.haloCount()} at the cut)`);
   }
-  const s10 = takes.S10;
-  ok(s10.game.haloCount() === takes.S12.result.stats.ring && s10.game.balls.every((b) => b.halo) && s10.game.state === 'title',
-    `S10: the moon wears the halo S8's duel built (${s10.game.haloCount()}, the Ring on S12's card), nothing else in the sky, the title arc is up`);
+  // S10: the halo S8's duel built (the one that rose in S8).
+  {
+    const s8 = SHOTS.find((s) => s.id === 'S8'), twin = s8.duel();
+    let n = 0, end = null;
+    while (!end && n < FPS * 600) { twin.update(1 / FPS); n++; end = twin.events.find((e) => e.type === 'duelEnd'); twin.events.length = 0; }
+    const s10 = takes.S10;
+    ok(end && s10.game.haloCount() === end.stats.ring && end.stats.ring > 0 && s10.game.balls.every((b) => b.halo) && s10.game.state === 'title',
+      `S10: the moon wears the halo S8's duel built (${s10.game.haloCount()}, its Ring ${end?.stats.ring}), nothing else in the sky, the title arc is up`);
+  }
+  // #78: S13's speed label (README.md: "4x"): the clock reaches the shot's fast speed and
+  // holds it, so most of its sped-up frames read that, and README.md's S13 row says it.
+  {
+    const t = takes.S13, sh = t.shot, up = t.speeds.filter((x) => x > 1.05), top = up.filter((x) => speedLabel(x) === `${sh.fast}x`).length;
+    const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+    const row = readme.match(/^\| S13 \|[^\n]*$/m)?.[0] ?? '';
+    ok(top >= up.length / 2 && row.includes(`(${sh.fast}x`) && row.includes(`${sh.slow}x`),
+      `S13: the label reads ${sh.fast}x on ${top} of its ${up.length} sped-up frames (need half); README.md's S13 row says ${sh.fast}x and ${sh.slow}x: ${row.includes(`(${sh.fast}x`) && row.includes(`${sh.slow}x`)}`);
+  }
 }
 
 // ------------------------------------------------------------------ 4: the soundtrack plan

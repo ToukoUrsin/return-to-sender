@@ -200,6 +200,7 @@ function keyAimToThrow(aim, f, rightIsPlus) {
 }
 
 const keyAim = new KeyAim();
+let keyBand = null;         // the meter's orbit band for the aim held last frame (KeyAim.update)
 const touchUI = document.body.classList.contains('touch');
 
 // Releases that come a little early (cooldown, the round banner) are held and thrown as
@@ -532,7 +533,7 @@ function soloControls(dt) {
       keyAim.update(dt, {
         left: input.held('a', 'arrowleft'), right: input.held('d', 'arrowright'),
         up: input.held('w', 'arrowup'), down: input.held('s', 'arrowdown'), fine: input.held('shift'),
-      });
+      }, keyBand);      // #78: fine power steps near the orbit band (last frame's meter band)
       keyThrow = keyAimToThrow(keyAim, f, rightIsPlus);
     }
   } else input.takeEscape();
@@ -548,6 +549,7 @@ function soloControls(dt) {
     renderer.setPreview(pv.points, pv.outcome, { fadeTail: game.state !== 'intro', dir: { x: t.dx, y: t.dy }, power: t.frac });
     renderer.setAimTarget(pv.hit);
     const mb = meterBandFor(game, p, t);
+    keyBand = mb.band;
     // The reload and the balls you may still have in the air (#54), in a duel.
     const reload = game.state === 'play' ? { ready: 1 - p.cooldown / game.throwCd(p), left: Math.max(0, MAX_IN_AIR - game.inAir(p)), max: MAX_IN_AIR } : null;
     ui.meter(true, curveFrac(pv.speed, t.curve), mb.band, pv.outcome, !!whyNot(game, p), mb.ref, reload);
@@ -597,6 +599,8 @@ function frameRest(now, js0, dt, p) {
   renderer.hintW = ui.hintW;      // name tags keep off the hint line
   renderer.ringHint = ui.ringHintOn;   // ...and the ring's first-time line (#68)
   renderer.frame(game, dt, clock);
+  // #78: your own ball coming back for you: DUCK! (with the key) over your kid, CUE_LOOK s ahead.
+  ui.duckCue(run.state === 'moon' && game.ownReturn(game.player) ? renderer.duckCueSpot(game) : null);
   // #68: the hint in a band clear of the kids and the aim you hold (or tucked away).
   ui.setHintSpot(renderer.hintSpot(game));
   // #64: the corner banner steps out of the way of the aim you hold.

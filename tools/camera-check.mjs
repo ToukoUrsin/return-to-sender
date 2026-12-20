@@ -229,6 +229,13 @@ function tagGap(r, g, t) {
   if (!was) return null;
   const vx = b.x - was.x, vy = b.y - was.y, v = Math.hypot(vx, vy);
   if (v < TAG_PIN.moving) return null;
+  // #78: only a kid that moves (walks, jumps, flies, or rides a spinning moon). One standing
+  // still moves on screen only as the camera rolls, its tag rigidly with it: Mabel standing
+  // at the bottom of Pebble, her tag beside her (no room under her), read 60 px "behind" as
+  // the camera rolled back for round 2. (A walking kid's tag keeps off its back: render.js
+  // TAG_BEHIND.)
+  const k = t.kid;
+  if (k.vTheta + g.bodyOf(k).spin === 0 && k.alt <= 0 && !k.vAlt) return null;
   return -((t.x - b.x) * vx + (t.y - b.y) * vy) / v;
 }
 /** A tag with no free spot next to its kid is left out; at most this share of the time. */
@@ -838,6 +845,45 @@ for (const [li, w, h] of [[0, 390, 844], [3, 390, 844], [3, 1280, 720]]) {
   if (!still || kicked) { console.log(`FAIL reduced motion ${L.name}: kick or shake still moves the camera`); fails++; }
   if (offscreen) { console.log(`FAIL reduced motion ${L.name} ${w}x${h}: kid out of view: ${offscreen}`); fails++; }
   check(`reduced motion ${L.name} ${w}x${h}`, r);
+}
+
+// 6b. #78 (playtest 8, Newton's Mountain on 390x844: "the player starts lying sideways at 3
+//     o'clock and drag directions are rotated"): on every moon that doesn't hold its roll
+//     still on purpose (Spinner, Double Moon), on a phone and a desktop, from the name card to
+//     GO and through a walk round the moon, your kid stands upright on screen (feet to head
+//     within UPRIGHT deg of screen-up), so a drag to the screen's right throws to the kid's
+//     right. And on the Mountain you start on the summit's side: within SUMMIT_SIDE rad of it.
+{
+  const UPRIGHT = 12, SUMMIT_SIDE = 0.9;
+  for (let li = 0; li < LEVELS.length; li++) {
+    const L = LEVELS[li];
+    if (L.spin || L.bodies.length > 1) continue;
+    for (const [w, h] of [[390, 844], [1280, 720]]) {
+      seed(7800 + li * 10 + (w < h ? 1 : 0));
+      const g = new Game({ level: li, up: L.up ? L.up(w / h < 0.85) : Math.PI / 2 });
+      const r = cameraRig(w, h, g);
+      let worst = 0, at = '', t = 0, n = 0;
+      const p = g.player;
+      while (t < 12) {
+        if (g.state === 'play') p.ctrl.move = t % 6 < 3 ? 1 : -1;     // walk about, both ways
+        g.update(1 / 60); g.events.length = 0; r.updateCamera(g, 1 / 60); t += 1 / 60;
+        // From GO (the banner's end), after a beat for the roll to ease.
+        if (g.state !== 'play' && g.state !== 'roundStart') continue;
+        if (g.state === 'roundStart' && g.stateT > 0.05) continue;
+        r.camera.updateMatrixWorld();
+        const f = r.toScreen(g.feetPos(p).x, g.feetPos(p).y), hp = g.headPos(p), hs = r.toScreen(hp.x, hp.y);
+        const deg = Math.abs(Math.atan2(hs.x - f.x, f.y - hs.y)) * 180 / Math.PI;
+        n++;
+        if (deg > worst) { worst = deg; at = `${g.state} ${t.toFixed(1)} s`; }
+      }
+      const peak = L.bodies[0].peak;
+      const off = peak ? Math.abs(Math.atan2(Math.sin(LEVELS[li].spawns[0].a - peak.angle), Math.cos(LEVELS[li].spawns[0].a - peak.angle))) : 0;
+      const good = n > 100 && worst <= UPRIGHT && off <= SUMMIT_SIDE;
+      if (!good) fails++;
+      console.log(`${good ? 'ok  ' : 'FAIL'} ${L.name} ${w}x${h}: your kid upright on screen from GO and walking (worst ${worst.toFixed(1)} deg at ${at}, need <= ${UPRIGHT}, ${n} frames)` +
+        (peak ? `; starts ${off.toFixed(2)} rad from the summit (need <= ${SUMMIT_SIDE})` : ''));
+    }
+  }
 }
 
 // 7. The guard itself: force a NaN target and make sure the camera keeps its last good state.

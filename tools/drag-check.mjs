@@ -247,5 +247,48 @@ function toPlay(g, clock) {
   ok(all && whyNot(g, p) === null, 'every refusal has a reason; none when a throw is possible');
 }
 
+// 4. #78 (playtest 8, keyboard aim: "a blue preview became red in 0.5 s"): the keyboard's
+//    power steps near the orbit band. On every moon, from the spawn (and the summit), with
+//    the first aim's flat throw: holding ↑ from the middle of the band (what the meter shows
+//    for it), the preview stays in orbit for at least HOLD_ORBIT s before it stops orbiting
+//    (it was ~0.4 s at 0.55 a second); and the band takes at least BAND_TAPS taps of ↑ to cross.
+{
+  const { KeyAim, POWER } = await import('../src/aim.js');
+  const { meterBandFor } = await import('../src/throwcurve.js');
+  const HOLD_ORBIT = 1.2, BAND_TAPS = 20;
+  const none = { left: false, right: false, up: false, down: false, fine: false };
+  const rows = [];
+  let worst = Infinity, fewest = Infinity;
+  for (const [i, L] of LEVELS.entries()) {
+    for (const s of spots(i, L)) {
+      const g = new Game({ level: i, up: L.up ? L.up(false) : Math.PI / 2 });
+      while (g.state !== 'play') g.update(1 / 60);
+      for (const k of g.bots) k.ghost = true;
+      s.set(g);
+      const p = g.player, f = g.frame(p), side = -1;
+      const outcome = (u) => { const t = throwFor(g, p, f.tx * side, f.ty * side, u); return g.preview(p, t.dx, t.dy, t.speed).outcome; };
+      const mb = meterBandFor(g, p, throwFor(g, p, f.tx * side, f.ty * side, 0.6)), band = mb.band;
+      // (A dashed band is the flat throw's for reference: no orbit band here, Double Moon.)
+      if (mb.ref) { rows.push(`${L.name} ${s.label}: no band (dashed)`); continue; }
+      // Held from the middle of the band.
+      const k = new KeyAim();
+      k.start(true); k.power = (band[0] + band[1]) / 2;
+      let t = 0;
+      if (outcome(k.power) !== 'orbit') { rows.push(`${L.name} ${s.label}: the band's middle doesn't orbit`); worst = 0; continue; }
+      while (t < 10 && outcome(k.power) === 'orbit') { k.update(1 / 60, { ...none, up: true }, band); t += 1 / 60; }
+      // Taps across the band.
+      const k2 = new KeyAim();
+      k2.start(true); k2.power = band[0];
+      let taps = 0;
+      while (k2.power < band[1] && taps < 500) { k2.update(1 / 60, none, band); k2.update(1 / 60, { ...none, up: true }, band); taps++; }
+      worst = Math.min(worst, t); fewest = Math.min(fewest, taps);
+      rows.push(`${L.name} ${s.label} ${t.toFixed(1)} s, ${taps} taps`);
+    }
+  }
+  ok(worst >= HOLD_ORBIT && fewest >= BAND_TAPS,
+    `keyboard power near the orbit band: holding ↑ from its middle keeps the orbit ${worst.toFixed(1)} s at least (need >= ${HOLD_ORBIT}), ` +
+    `the band takes ${fewest}+ taps (need >= ${BAND_TAPS}; a tap ${POWER.nearStep}, held ${POWER.nearRate} a second there): ${rows.join('; ')}`);
+}
+
 console.log(bad ? `FAIL: ${bad}` : 'drag checks ok');
 process.exit(bad ? 1 : 0);

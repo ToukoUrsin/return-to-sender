@@ -31,6 +31,10 @@ export const FLIP_MIN = 0.45;   // a turning kid is never drawn narrower than th
 export const SQUASH = { sx: [0.85, 1.2], sy: [0.6, 1.15] };   // pose scale limits
 export const TAG_H = 20;        // name tag height, screen px
 export const TAG_NEAR = 3 * TAG_H;   // a name tag sits at most this far (px) from its own kid
+// #78: a kid walking (or carried by the spin) over TAG_MOVING units/s: each px its tag would
+// sit behind it costs TAG_BEHIND px of the layout's distance (more than the 0.6 that keeps a
+// tag's side).
+const TAG_MOVING = 1, TAG_BEHIND = 1.5;
 /** Your chevron's half size on screen, px, over its whole bob (26 px wide, chevronRect). */
 export const CHEV = { hw: 18, hh: 21 };
 /** #68: an edge marker's half size on screen, px (syncEdgeMarkers draws it 16 px a unit, its outline 1.35x of a 1.2-unit arrow). */
@@ -733,6 +737,19 @@ export class Renderer {
     return { ...m, x: h.x + rx * off, y: h.y + ry * off, rot: side > 0 ? this.roll + Math.PI : this.roll, beside: side };
   }
 
+  /**
+   * #78: where the DUCK! cue sits (ui.duckCue: its bottom centre, px): over your kid, on top
+   * of the chevron, kept on screen and below the score.
+   */
+  duckCueSpot(game) {
+    const m = this.markerPos(game, this.roll);
+    const ux = Math.cos(this.roll), uy = Math.sin(this.roll);
+    this.camera.updateMatrixWorld();
+    const s = this.toScreen(m.bx + ux * m.top, m.by + uy * m.top);
+    const sb = scoreBox(this.w, this.h);
+    return { x: Math.max(90, Math.min(this.w - 90, s.x)), y: Math.max(sb.y + sb.hh + 72, Math.min(this.h - 8, s.y - 4)) };
+  }
+
   /** Places the chevron over the player's kid; fades with the camera's wideness. */
   syncMarker(game, t) {
     const mk = this.marker;
@@ -1172,6 +1189,21 @@ export class Renderer {
       // Last frame's spot, as an offset from the kid (#58): a fast kid takes its tag along. (A
       // spot remembered on the screen held the tag back: it trailed fast bots by 50-100 px.)
       const last = prev.get(tag.key), lx = last ? box.x + last.x : 0, ly = last ? box.y + last.y : 0;
+      // #78: and not behind a kid on the move: with no room past it (Mabel walking along the
+      // bottom of Pebble), a tag beside her went the side she came from, 60 px behind.
+      // Its way along the ground on screen (game state, so every call in a frame agrees).
+      let mx = 0, my = 0;
+      const kb = game.bodyOf(tag.kid), w = tag.kid.vTheta + kb.spin, gr = game.groundR(tag.kid);
+      if (Math.abs(w) * gr > TAG_MOVING) {
+        // (Projected with v, no allocation: the perf budget counts them.)
+        const a1 = game.kidAngle(tag.kid), a2 = a1 + Math.sign(w) * 0.05;
+        v.set(kb.x + Math.cos(a1) * gr, kb.y + Math.sin(a1) * gr, 0).project(this.camera);
+        const x1 = v.x * this.w, y1 = -v.y * this.h;
+        v.set(kb.x + Math.cos(a2) * gr, kb.y + Math.sin(a2) * gr, 0).project(this.camera);
+        mx = v.x * this.w - x1; my = -v.y * this.h - y1;
+        const mv = Math.sqrt(mx * mx + my * my);
+        if (mv > 1e-6) { mx /= mv; my /= mv; } else { mx = 0; my = 0; }
+      }
       let found = false, bx = 0, by = 0, bestC = Infinity;
       // Candidate 0: the preferred spot; then 4 rings round the kid, each 5 slides x 4 sides.
       for (let i = 0; i < 81; i++) {
@@ -1192,7 +1224,8 @@ export class Renderer {
         for (let n = 0; n < kids.length && clear; n++) if (kids[n] !== box && gap(x, y, kids[n]) < own + TAG_CLEAR) clear = false;
         if (!clear) continue;
         const ex = x - px, ey = y - py, qx = x - lx, qy = y - ly;
-        const c = Math.sqrt(ex * ex + ey * ey) + (last ? 0.6 * Math.sqrt(qx * qx + qy * qy) : 0);
+        const behind = -((x - box.x) * mx + (y - box.y) * my);
+        const c = Math.sqrt(ex * ex + ey * ey) + (last ? 0.6 * Math.sqrt(qx * qx + qy * qy) : 0) + (behind > 0 ? TAG_BEHIND * behind : 0);
         if (c < bestC) { bestC = c; bx = x; by = y; found = true; }
       }
       if (!found) { prev.delete(tag.key); continue; }
@@ -2527,12 +2560,11 @@ export class Renderer {
         // is ever off-screen. Your chevron is framed as one extra point.
         const kidM = this.kidTop() + 0.55;
         for (const body of game.bodies) {
-          const m = body.r + kidM;
+          // #78: a mountain's moon as if its peak were all the way round: the camera rolls
+          // to your kid there now, and the peak (and a kid on its slope) turns with it to
+          // any side; framed the same at every roll, the zoom never lags the roll.
+          const m = body.r + (body.peak ? body.peak.h : 0) + kidM;
           for (let i = 0; i < 16; i++) { const q = (i / 16) * Math.PI * 2; add(body.x + Math.cos(q) * m, body.y + Math.sin(q) * m); }
-          if (body.peak) {
-            const pa2 = body.peak.angle + body.rot, pr = body.r + body.peak.h + kidM;
-            add(body.x + Math.cos(pa2) * pr, body.y + Math.sin(pa2) * pr);
-          }
         }
         // A kid flying higher than any jump (off the summit, over the slopes) stays in.
         for (const k of game.kids) {

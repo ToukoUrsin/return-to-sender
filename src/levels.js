@@ -97,7 +97,10 @@ export const LEVELS = [
     bodies: [body(0, 0, 10, 4.0)],
     spawns: [{ role: 'player', body: 0, a: UP }, { role: 'bot', body: 0, a: UP + Math.PI }],
     props: 'pebble',
-    diff: 0.4, lobs: 4,
+    // #78: the teaching moon. For `gentle` s after GO the bots' aimed throws are flown first
+    // and only thrown if they miss you where you stand (bots.js gentleThrow); no halo dares.
+    gentle: 15,
+    diff: -0.45, lobs: 4,   // #78: 0.4 -> -0.45 (bot-check: a novice wins most duels here)
     look: { sky: [0x0b1433] },             // the baseline: white snow, navy sky
   }),
   moon({
@@ -175,9 +178,12 @@ export const LEVELS = [
     id: 'mountain', name: "Newton's Mountain", lap: 4.5, color: 0xe6edf6,
     crew: ['dex', 'mabel'],                // Dex wants the summit; Mabel lobs from below
     bodies: [body(0, 0, 10, 4.5, { peak: { angle: UP, h: 5, w: 0.55 } })],
-    camera: 'fixed', up: () => UP,
+    // #78 (playtest 8, on a phone: "the player starts lying sideways at 3 o'clock and drag
+    // directions are rotated"): the camera rolls your kid to the top as on the other plain
+    // moons (was 'fixed'), and you start on the summit's side (was UP - 1.3), a short climb
+    // from the top (camera-check).
     spawns: [
-      { role: 'player', body: 0, a: UP - 1.3 },
+      { role: 'player', body: 0, a: UP - 0.75 },
       { role: 'bot', body: 0, a: UP + 1.3 },
       { role: 'bot', body: 0, a: UP + Math.PI },
     ],
