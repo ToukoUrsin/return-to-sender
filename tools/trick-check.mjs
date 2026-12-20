@@ -151,7 +151,8 @@ const bi = LEVELS.findIndex((L) => L.name === 'Big Slow');
 
 // 4. #96: your own returns. On Pebble each knocks you down (RETURN TO SENDER) but scores
 //    nothing, and you are up again after GET_UP s with the round going on; on the other moons
-//    the first in a duel is free and the next scores; never free in a storm or a duel of two.
+//    the first in a duel is free and the next scores; the storm's first too (#102); never free
+//    in a duel of two.
 {
   const { GET_UP } = await imp('src/game.js');
   const { Storm } = await imp('src/storm.js');
@@ -179,7 +180,7 @@ const bi = LEVELS.findIndex((L) => L.name === 'Big Slow');
   const v = run.game;
   for (let i = 0; i < 60 * 20 && v.state !== 'play'; i++) { v.update(1 / 60); v.events.length = 0; }
   const f = own(v);
-  ok(e.free === null && s.mittens === 2 && f.free === null && v.score.bot === 1, `never free in Snowball Storm (a mitten lost: ${s.mittens} left) or Duel a friend (${v.score.player}:${v.score.bot})`);
+  ok(e.free === 'first' && s.mittens === 3 && f.free === null && v.score.bot === 1, `the first is free in Snowball Storm too (#102: ${e.free}, ${s.mittens} mittens), never in Duel a friend (${v.score.player}:${v.score.bot})`);
 }
 
 // 3. Card rows and stamps.

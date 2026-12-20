@@ -251,6 +251,8 @@ export function duckCueBox(w, h, keyChars = 14) {
     h: 1.05 * (word + key) + DUCK_CSS.padY + edge, word, key,
   };
 }
+/** #102: px between your kid's hat and the DUCK! cue's plate (duckCueSpot). */
+export const DUCK_GAP = 6;
 
 /**
  * #68: the score row at its widest, in em of its font: "● 2:2 ●● ◯ ring 12" (dots .6 em,
@@ -856,21 +858,28 @@ export class Renderer {
   }
 
   /**
-   * #78, #90: where the DUCK! cue sits (ui.duckCue: its centre, px): centred on your kid, the
-   * middle of feet and head (#78 had it above the chevron, which on Pebble's follow camera put
-   * it up under the score and timer, 60+ px off the kid: no playtester saw it). Kept whole on
-   * screen and below the score (duckCueBox: its size).
+   * #78, #90, #102: where the DUCK! cue sits (ui.duckCue: its centre, px): just past your kid's
+   * hat, along the kid's own up, DUCK_GAP px clear (#90 centred it on the kid, which hid the kid
+   * completely; #78 had it above the chevron, which on Pebble's follow camera put it up under the
+   * score, 60+ px off the kid). Where that isn't whole on screen and below the score, just past
+   * the feet instead; then kept whole on screen and below the score (duckCueBox: its size).
    */
   duckCueSpot(game) {
     const p = game.player, f = game.feetPos(p), top = this.kidTop(KID_TOP);
     this.camera.updateMatrixWorld();
     const a = this.toScreen(f.x, f.y), b = this.toScreen(f.x + Math.cos(f.a) * top, f.y + Math.sin(f.a) * top);
     const box = duckCueBox(this.w, this.h), sb = scoreBox(this.w, this.h);
-    const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
-    return {
-      x: Math.max(box.w / 2 + 8, Math.min(this.w - box.w / 2 - 8, x)),
-      y: Math.max(2 * sb.hh + box.h / 2 + 6, Math.min(this.h - box.h / 2 - 8, y)),
-    };
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+    // From the kid's end to the box's centre: half the box along (ux, uy), and the gap.
+    const reach = (Math.abs(ux) * box.w + Math.abs(uy) * box.h) / 2 + DUCK_GAP;
+    const x0 = box.w / 2 + 8, x1 = this.w - box.w / 2 - 8, y0 = 2 * sb.hh + box.h / 2 + 6, y1 = this.h - box.h / 2 - 8;
+    const fits = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    let x = b.x + ux * reach, y = b.y + uy * reach;
+    if (!fits(x, y)) {
+      const bx = a.x - ux * reach, by = a.y - uy * reach;
+      if (fits(bx, by)) { x = bx; y = by; }
+    }
+    return { x: Math.max(x0, Math.min(x1, x)), y: Math.max(y0, Math.min(y1, y)) };
   }
 
   /** Places the chevron over the player's kid; fades with the camera's wideness. */
@@ -957,6 +966,7 @@ export class Renderer {
     const ring = this.targetRing, warn = this.warnMark;
     ring.visible = !!m.ring;
     if (m.ring) {
+      this.targetR = m.ring.r;     // (targetRect: nameTags keeps the tags off it)
       ring.position.set(m.ring.x, m.ring.y, 3);
       ring.scale.setScalar(m.ring.r * (1 + 0.06 * Math.sin(t * 9) * bob));
     }
@@ -991,6 +1001,18 @@ export class Renderer {
     const m = this.markerAt(game, 0);
     const c = this.toScreen(m.x, m.y);
     return m.beside ? { x: c.x, y: c.y, hw: CHEV.hh, hh: CHEV.hw, beside: m.beside } : { x: c.x, y: c.y, hw: CHEV.hw, hh: CHEV.hh };
+  }
+
+  /**
+   * #102: the target ring's box in screen px (syncAimMarks placed it this frame: its outer edge,
+   * 1.16 of r, at the top of its 6% pulse), or null while it isn't showing. A wall for nameTags:
+   * the ring sat on the targeted bot's own tag ("M..el").
+   */
+  targetRect() {
+    const ring = this.targetRing;
+    if (!ring || !ring.visible || !this.w) return null;
+    const c = this.toScreen(ring.position.x, ring.position.y), R = this.targetR * 1.16 * 1.06 * this.pxPerUnit();
+    return { x: c.x, y: c.y, hw: R, hh: R };
   }
 
   /** The hint line's box in screen px (hintBox, on hintSpot), or null while no hint shows (or it is tucked away). */
@@ -1286,8 +1308,8 @@ export class Renderer {
     // line, the corner banner, the meter, the touch buttons): Dex's tag sat on the round timer.
     this.hud();
     const hudWalls = this.hudCache.walls;
-    // Room for the kids, the chevron, the hint line, the HUD and one tag per kid.
-    const need = (nKids * 2 + 2 + hudWalls.length) * 4;
+    // Room for the kids, the chevron, the hint line, the target ring, the HUD and one tag per kid.
+    const need = (nKids * 2 + 3 + hudWalls.length) * 4;
     if (TAG_BOX.length < need) TAG_BOX = new Float64Array(need * 2);
     const B = TAG_BOX, sb = (this.tagSB ||= new Float64Array(4));   // sb: x0, y0, x1, y1
     for (let ki = 0; ki < nKids; ki++) {
@@ -1317,9 +1339,10 @@ export class Renderer {
     const band = this.tagBand();
     let nBoxes = nKids;
     const wall = (r) => { const o = nBoxes++ * 4; B[o] = r.x; B[o + 1] = r.y; B[o + 2] = r.hw; B[o + 3] = r.hh; };
-    const chev = this.chevronRect(game), hint = this.hintRect(game);
+    const chev = this.chevronRect(game), hint = this.hintRect(game), aim = this.targetRect();
     if (chev) wall(chev);
     if (hint) wall(hint);
+    if (aim) wall(aim);
     for (const r of hudWalls) wall(r);
     const prev = (this.tagPrev ||= new Map());
     for (const { ki, top, dx, dy, tag } of bots) {

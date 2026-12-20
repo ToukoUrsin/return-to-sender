@@ -399,8 +399,8 @@ body.on-title #touch { display: none !important; }
 @keyframes bubbleIn { to { opacity: 1; transform: translate(-50%, calc(-100% - 12px)) scale(1); } }
 
 /* #78: your own ball coming back for you: DUCK! amber on a dark plate, with the key (or the
-   button) under it. #90: big and centred on your kid (its centre sits at left/top, main.js;
-   render.js duckCueBox mirrors these sizes), the plate see-through so the kid still shows. */
+   button) under it. #90: big; #102: just past your kid's hat, never over the kid (its centre
+   sits at left/top, render.js duckCueSpot; duckCueBox mirrors these sizes). */
 #duck-cue {
   position: absolute; left: -999px; top: -999px; transform: translate(-50%, -50%); z-index: 6;
   padding: 6px 16px 7px; border-radius: 12px; background: #2a1606a8; border: 3px solid #ffc83a;

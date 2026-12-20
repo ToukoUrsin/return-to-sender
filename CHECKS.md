@@ -3,7 +3,7 @@
 The output of `sh tools/check-all.sh --write` (written by it: don't edit). Every number in
 README.md and SUBMISSION.md is in here (tools/docs-check.mjs holds them to it).
 
-code: 9061594b1dbcd705
+code: 32aa13561074bca5
 
 ## Summary
 
@@ -214,31 +214,33 @@ ok   title has its circling snowball
 --- first run
   5s RETURN TO SENDER (intro)
   8s card Pebble
-  46s Pebble: WON 2:0 hits 2 atw 0 bank 0 own 0 mittens 3
-  46s card Big Slow
-  82s Big Slow: lost 0:2 hits 1 atw 0 bank 0 own 0 mittens 2
-  82s card Big Slow
-  109s Big Slow: lost 0:2 hits 0 atw 0 bank 0 own 0 mittens 1
-  109s card Big Slow
-  185s Big Slow: lost 1:2 hits 2 atw 0 bank 0 own 1 mittens 0
-  185s FINISH {"moons":1,"mittensLost":3,"mittens":0,"hits":5,"atw":0,"bank":0,"ownReturns":1,"doubleReturns":0,"botReturns":1,"freeReturns":1,"played":4,"out":"Big Slow"} best=true
+  47s Pebble: WON 2:0 hits 2 atw 0 bank 0 own 1 mittens 3
+  47s card Big Slow
+  70s Big Slow: lost 0:2 hits 0 atw 0 bank 0 own 0 mittens 2
+  70s card Big Slow
+  151s Big Slow: WON 2:1 hits 3 atw 0 bank 0 own 1 mittens 2
+  151s card Spinner
+  196s Spinner: lost 1:2 hits 1 atw 0 bank 0 own 0 mittens 1
+  196s card Spinner
+  234s Spinner: lost 1:2 hits 1 atw 0 bank 0 own 0 mittens 0
+  234s FINISH {"moons":2,"mittensLost":3,"mittens":0,"hits":7,"atw":0,"bank":0,"ownReturns":2,"doubleReturns":0,"botReturns":0,"freeReturns":2,"played":5,"out":"Spinner"} best=true
 ok   first run plays the scripted opening
-ok   one name card per duel played (4, 4 duels)
-ok   reaches the finish card: all five moons cleared or out of mittens (1 moons, 3 mittens lost, out=Big Slow)
+ok   one name card per duel played (5, 5 duels)
+ok   reaches the finish card: all five moons cleared or out of mittens (2 moons, 3 mittens lost, out=Spinner)
 ok   best result and intro flag saved
-ok   totals add up every moon's counts, tricks included ({"moons":1,"mittensLost":3,"mittens":0,"hits":5,"atw":0,"bank":0,"ownReturns":1,"doubleReturns":0,"botReturns":1,"freeReturns":1,"played":4,"out":"Big Slow"})
+ok   totals add up every moon's counts, tricks included ({"moons":2,"mittensLost":3,"mittens":0,"hits":7,"atw":0,"bank":0,"ownReturns":2,"doubleReturns":0,"botReturns":0,"freeReturns":2,"played":5,"out":"Spinner"})
 ok   results know which duel had two moons (Moon Bank row)
-ok   every results card's points add up to its score (2:0 = {"hits":2,"own":0,"halo":0}; 0:2 = {"hits":0,"own":0,"halo":0}; 0:2 = {"hits":0,"own":0,"halo":0}; 1:2 = {"hits":1,"own":0,"halo":0})
+ok   every results card's points add up to its score (2:0 = {"hits":2,"own":0,"halo":0}; 0:2 = {"hits":0,"own":0,"halo":0}; 2:1 = {"hits":2,"own":0,"halo":0}; 1:2 = {"hits":1,"own":0,"halo":0}; 1:2 = {"hits":1,"own":0,"halo":0})
 --- play again
   0s card Pebble
-  63s Pebble: lost 0:2 hits 0 atw 0 bank 0 own 1 mittens 2
-  63s card Pebble
-  85s Pebble: WON 2:0 hits 2 atw 0 bank 0 own 0 mittens 2
-  85s card Big Slow
-  122s Big Slow: lost 0:2 hits 0 atw 0 bank 0 own 0 mittens 1
-  122s card Big Slow
-  145s Big Slow: lost 0:2 hits 0 atw 0 bank 0 own 0 mittens 0
-  145s FINISH {"moons":1,"mittensLost":3,"mittens":0,"hits":2,"atw":0,"bank":0,"ownReturns":1,"doubleReturns":0,"botReturns":0,"freeReturns":1,"played":4,"out":"Big Slow"} best=false
+  66s Pebble: lost 0:2 hits 0 atw 0 bank 0 own 1 mittens 2
+  67s card Pebble
+  154s Pebble: lost 1:2 hits 1 atw 0 bank 0 own 1 mittens 1
+  154s card Pebble
+  201s Pebble: WON 2:1 hits 2 atw 0 bank 0 own 1 mittens 1
+  201s card Big Slow
+  232s Big Slow: lost 0:2 hits 0 atw 0 bank 0 own 0 mittens 0
+  232s FINISH {"moons":1,"mittensLost":3,"mittens":0,"hits":3,"atw":0,"bank":0,"ownReturns":3,"doubleReturns":0,"botReturns":0,"freeReturns":3,"played":4,"out":"Big Slow"} best=false
 ok   play again skips the opening
 ok   ?moon=4 announces Double Moon (no opening) before any update (Double Moon)
 ok   ?moon=1&skip: first game skips the opening (state=card, Pebble)
@@ -301,7 +303,7 @@ ok   a halo drop's stamp: THE HALO! / IT CAME DOWN ON MABEL
 ok   real flight: a flat orbit hits the bot behind the thrower after 4.10 s: AROUND THE WORLD
 ok   Pebble: your own return knocks you down (RETURN TO SENDER, pebble), no point (0:0), up after 1.50 s, and the next is free too (2 free)
 ok   Big Slow: the duel's first own return is free (first), the second scores (null, 0:1)
-ok   never free in Snowball Storm (a mitten lost: 2 left) or Duel a friend (0:1)
+ok   the first is free in Snowball Storm too (#102: first, 3 mittens), never in Duel a friend (0:1)
 ok   results rows on one moon: Around the World, Bots returned to sender
 ok   Moon Bank row shown on a two-moon duel even at 0
 ok   every trick has a stamp style
@@ -319,10 +321,10 @@ ok   Double Moon: Pip & Dex (f2b630, 8a5cf6)
 ok   Newton's Mountain: Dex & Mabel (8a5cf6, 3fbf7f)
 ok   each bot has its own parka colour, none the player's red
 ok   lines are short (longest 23 chars: "That one doesn't count.")
-     15 bubbles in 6.9 min of duels (2.2/min), shortest gap 12.5 s
-ok   bubbles stay rare (2.2 per minute)
-ok   at least 7 s between bubbles, except own returns (12.5 s)
-ok   every bot hit by its own ball speaks (0/0)
+     9 bubbles in 6.7 min of duels (1.3/min), shortest gap 9.5 s
+ok   bubbles stay rare (1.3 per minute)
+ok   at least 7 s between bubbles, except own returns (9.5 s)
+ok   every bot hit by its own ball speaks (2/2)
 crew checks ok
 ```
 
@@ -488,7 +490,7 @@ ok   release just before GO is thrown on GO (throw)
 ok   release while ducking: no:Not while ducking
 ok   held throw, then a duck: no:Not while ducking
 ok   opening, ball in flight: no:Watch your snowball
-ok   791 random releases at 9 fps on every moon: 96 throws, 0 silent (0), none held past 0.4 s (0)
+ok   796 random releases at 9 fps on every moon: 95 throws, 0 silent (0), none held past 0.4 s (0)
 ok   every refusal has a reason; none when a throw is possible
 ok   keyboard power near the orbit band: holding ↑ from its middle keeps the orbit 1.7 s at least (need >= 1.2), the band takes 31+ taps (need >= 20; a tap 0.015, held 0.15 a second there): Pebble spawn 1.7 s, 31 taps; Big Slow spawn 1.7 s, 31 taps; Spinner spawn 2.0 s, 37 taps; Double Moon spawn: no band (dashed); Newton's Mountain spawn 1.7 s, 31 taps; Newton's Mountain summit 1.7 s, 31 taps
 drag checks ok
@@ -497,18 +499,18 @@ drag checks ok
 ## perf-check
 
 ```text
-desktop Pebble             cpu avg 0.35 ms, p95 0.72 ms · draws avg 48, max 53 · alloc/frame game 21.3 KB, render 55.7 KB
-desktop Big Slow           cpu avg 0.32 ms, p95 0.41 ms · draws avg 61, max 70 · alloc/frame game 17.7 KB, render 30.7 KB
-desktop Spinner            cpu avg 0.22 ms, p95 0.37 ms · draws avg 49, max 58 · alloc/frame game 26.7 KB, render 22.2 KB
-desktop Double Moon        cpu avg 0.23 ms, p95 0.50 ms · draws avg 67, max 73 · alloc/frame game 6.4 KB, render 17.6 KB
-desktop Newton's Mountain  cpu avg 0.29 ms, p95 0.50 ms · draws avg 58, max 68 · alloc/frame game 37.7 KB, render 27.3 KB
-desktop Storm, halo 40     cpu avg 0.65 ms, p95 1.81 ms · draws avg 57, max 72 · alloc/frame game 39.6 KB, render 47.4 KB · halo never under 35 balls
-phone   Pebble             cpu avg 0.22 ms, p95 0.38 ms · draws avg 50, max 56 · alloc/frame game 6.6 KB, render 18.0 KB
-phone   Big Slow           cpu avg 0.33 ms, p95 0.49 ms · draws avg 64, max 76 · alloc/frame game 15.4 KB, render 20.3 KB
-phone   Spinner            cpu avg 0.15 ms, p95 0.21 ms · draws avg 50, max 66 · alloc/frame game 19.2 KB, render 18.8 KB
-phone   Double Moon        cpu avg 0.15 ms, p95 0.23 ms · draws avg 70, max 77 · alloc/frame game 16.5 KB, render 21.0 KB
-phone   Newton's Mountain  cpu avg 0.31 ms, p95 0.63 ms · draws avg 58, max 68 · alloc/frame game 20.4 KB, render 23.1 KB
-phone   Storm, halo 40     cpu avg 0.62 ms, p95 1.83 ms · draws avg 58, max 71 · alloc/frame game 34.4 KB, render 47.4 KB · halo never under 35 balls
+desktop Pebble             cpu avg 0.36 ms, p95 0.60 ms · draws avg 48, max 53 · alloc/frame game 21.6 KB, render 55.9 KB
+desktop Big Slow           cpu avg 0.35 ms, p95 0.56 ms · draws avg 61, max 70 · alloc/frame game 17.5 KB, render 30.9 KB
+desktop Spinner            cpu avg 0.20 ms, p95 0.32 ms · draws avg 49, max 58 · alloc/frame game 21.3 KB, render 24.4 KB
+desktop Double Moon        cpu avg 0.23 ms, p95 0.49 ms · draws avg 67, max 73 · alloc/frame game 5.8 KB, render 17.7 KB
+desktop Newton's Mountain  cpu avg 0.24 ms, p95 0.42 ms · draws avg 58, max 68 · alloc/frame game 33.2 KB, render 32.3 KB
+desktop Storm, halo 40     cpu avg 0.65 ms, p95 1.78 ms · draws avg 57, max 72 · alloc/frame game 36.3 KB, render 47.2 KB · halo never under 35 balls
+phone   Pebble             cpu avg 0.22 ms, p95 0.37 ms · draws avg 50, max 56 · alloc/frame game 6.8 KB, render 17.5 KB
+phone   Big Slow           cpu avg 0.34 ms, p95 0.52 ms · draws avg 64, max 76 · alloc/frame game 9.3 KB, render 20.2 KB
+phone   Spinner            cpu avg 0.17 ms, p95 0.24 ms · draws avg 50, max 66 · alloc/frame game 15.1 KB, render 18.6 KB
+phone   Double Moon        cpu avg 0.19 ms, p95 0.35 ms · draws avg 70, max 77 · alloc/frame game 14.3 KB, render 20.8 KB
+phone   Newton's Mountain  cpu avg 0.31 ms, p95 0.53 ms · draws avg 58, max 68 · alloc/frame game 20.4 KB, render 23.5 KB
+phone   Storm, halo 40     cpu avg 0.65 ms, p95 1.88 ms · draws avg 58, max 71 · alloc/frame game 33.8 KB, render 47.1 KB · halo never under 35 balls
      [rts] perf: frame 16.7 ms (60 fps) · p95 16.7 ms · js 1.20 ms · draw calls 50 (max 50) · tris 90k · hitches 0 · pr 1.5
 ok   desktop Pebble: the ring sits on Mabel (108 px, 4 px off centre)
 ok   desktop Pebble: a throw coming back at you shows the warning by your kid (46 px from your head)
@@ -868,10 +870,12 @@ ok   it sits clear of the corner icons (none under it)
 ok   the card names every moon (true), both players and all their keys (true), the picked moon pressed (true)
 ok   DUCK! cue for your own return (1.6 s look-ahead, need >= 1 s): Pebble: DUCK! 1.60 s before the hit, ducked 0.6 s late: cleared; Big Slow: DUCK! 1.60 s before the hit, ducked 0.6 s late: cleared; Snowball Storm: DUCK! 1.60 s before the hit, ducked 0.6 s late: cleared; none in the opening (true); shows "DUCK!" with "press S or ↓" (touch "hold ▼ button"): true, hides true; wired in main.js true, on a run's moons and in the storm only true
 ok   the ring readout and its halo line wait for round 2: round 1 with 1 in orbit shows 0; round 2 shows 1 of 1; Snowball Storm 1, Duel a friend 1 from round 1
-ok   DUCK! on Pebble, big and centred on your kid: 1280x720: 1.60 s ahead, 225x86 px, its centre at most 0 px from the kid's middle, off the kid or the screen on 0 of 96 frames; 390x844: 1.60 s ahead, 158x64 px, its centre at most 0 px from the kid's middle, off the kid or the screen on 0 of 96 frames; style.css matches duckCueBox (true)
+ok   DUCK! on Pebble, big and just past your kid, never over it: 1280x720: 1.60 s ahead, 225x86 px, at most 6 px off the kid (need <= 24), on the kid, far off it or off the screen on 0 of 96 frames; 390x844: 1.60 s ahead, 158x64 px, at most 6 px off the kid (need <= 24), on the kid, far off it or off the screen on 0 of 96 frames; style.css matches duckCueBox (true)
 ok   the dots' legend "white lands · blue orbits · red flies off" under the meter until your first orbit (css true, main.js true): 1280x720 464..816 x 681..703; 390x844 touch 19..371 x 694..716; 360x780 touch 4..356 x 630..652; 844x390 touch 246..598 x 240..262
 ok   legend class true; paused hides the aim hint true; title UI under the Duel a friend card true; tagline tap starts true; storm banner off the night true; free own return stamps "FREE ON PEBBLE" / "FIRST ONE’S FREE" and the card's row "Own returns, no point to them" true
 ok   the target ring is a ring with a dot in the middle, no ticks (RingGeometry, RingGeometry, CircleGeometry, CircleGeometry)
+ok   a free own return's line: Pebble "Free on Pebble: get up!", Big Slow "First one’s free: get up!", the storm "First one’s free: get up!"; one that scores: "Round over"
+ok   the target ring keeps off the targeted bot's name tag on every moon: 1280x720: the tag over the ring on 0 of 45 frames with its tag (45 with the ring); 390x844: the tag over the ring on 0 of 45 frames with its tag (45 with the ring)
 ui checks ok
 ```
 
@@ -886,18 +890,21 @@ ok   12 bots down in 6 waves, 12 points at combo 1
 ok   second-go hats come from HATS
 ok   an Around the World knockout raises the combo first: x2, 2 points
 ok   a snowball on you costs a mitten (2 left) and the combo (x1)
-novice: survived median 91 s (41-164), score median 4 (best 12), knocked out the first bot in 26/30, wave median 4, halo peak median 9.5 (most 17), best combo x2
-strong: survived median 91 s (51-147), score median 8 (best 15), knocked out the first bot in 30/30, wave median 5, halo peak median 11 (most 16), best combo x2
-ok   a novice survives a median 91 s (need >= 60)
-ok   a novice knocks out the first bot in 87% of storms (need >= 50%)
-ok   a strong player scores more than a novice: median 8 vs 4
-ok   balls in orbit never above the storm's cap: most 21 (cap 40)
-ok   the halo grows past a duel's cap of 12 (strong player's most 16)
+ok   the storm's first own return is free (first: knocked down, 3 mittens, play), the next costs a mitten (null, 2 left)
+novice: survived median 93 s (56-144), score median 3 (best 11), knocked out the first bot in 28/30, wave median 3, halo peak median 11.5 (most 21), best combo x2
+strong: survived median 92 s (49-169), score median 7 (best 20), knocked out the first bot in 30/30, wave median 5, halo peak median 11 (most 19), best combo x2
+ok   a novice survives a median 93 s (need >= 60)
+ok   a novice knocks out the first bot in 93% of storms (need >= 50%)
+ok   a strong player scores more than a novice: median 7 vs 3
+ok   balls in orbit never above the storm's cap: most 24 (cap 40)
+ok   the halo grows past a duel's cap of 12 (strong player's most 19)
 ok   no wave or life starts with a smaller halo than the last one ended with (0 storms did)
 ok   every storm ends (or reaches the time limit)
+ok   the end card's halo is the biggest the HUD showed, and it doesn't grow after the end (0 storms off)
 ok   the music builds with the halo: 0+ balls 84 bpm, 8 bells > 4+ balls 88 bpm, 21 bells > 9+ balls 94 bpm, 21 bells, sleigh bells > 15+ balls 104 bpm, 21 bells, sleigh bells
 ok   the storm starts on the first stage, and one halo count is one tune
-ok   the storm best is saved locally and only a higher score replaces it
+ok   the storm best is saved locally and only a higher score replaces it; a 0 never is (true)
+ok   a first storm that scores 0 is no new best (0 points, isBest false)
 ok   the run starts a storm in one call (storm, roundStart)
 ok   a storm's end is saved as the best when it beats it (0 points, best 5)
 ok   night look: ball vs sky >= 15.8:1, preview >= 5.2:1
@@ -985,24 +992,24 @@ versus-check: all ok
 
 ```text
 Pebble             idle  : player won 0/20 (lost 100%), a bot's first hit median 17.3 s from GO (40 rounds, 0 with none), bots took their own returns in 0/20 duels, duel 47.1s, rounds 2.0
-Pebble             bots  : player won 20/20, hits 40/136 throws, duel 36.0s, rounds 2.1, round-1 first hit on player 12.0s, rounds 2+: a bot hit you within 10 s in 2/23 (bot first hits median 6.3 s), aim max 16.7ms, tricks {"RETURN TO SENDER":16}
+Pebble             bots  : player won 20/20, hits 40/136 throws, duel 36.0s, rounds 2.1, round-1 first hit on player 12.0s, rounds 2+: a bot hit you within 10 s in 2/23 (bot first hits median 6.3 s), aim max 12.9ms, tricks {"RETURN TO SENDER":16}
 Pebble             novice: won a round in 97%, won the duel 51/60 (85%), lost 0:2 in 2/60, hits 108/576 throws (1.9 per 10), knocked out by bots 36, by own returns 28, bots by their own 1 (rounds decided 1), duel median 59s (lost 92s, won 57s), round 1: a bot hit the novice before 12s in 0/39 (21 ended otherwise sooner; bot first hits median 27.9s)
 Pebble             spam  : one drag repeated: won 4/30 (13%), hits 14/306 throws, bots by their own 0, rounds won by hits 14, their own 0, the halo 0, duel 53.7s
 Pebble             noduck: never ducks: won the duel 47/60 (78%), knocked out by own returns 97 (free 97), rounds lost to hits 45, own 0, the halo 0, duel 71.5s (need >= 60%)
 Big Slow           idle  : player won 0/20 (lost 100%), a bot's first hit median 9.8 s from GO (40 rounds, 0 with none), bots took their own returns in 1/20 duels, duel 31.0s, rounds 2.0
-Big Slow           bots  : player won 7/20, hits 45/184 throws, duel 46.8s, rounds 2.5, round-1 first hit on player 14.9s, rounds 2+: a bot hit you within 10 s in 12/31 (bot first hits median 8.0 s), aim max 11.1ms, tricks {"RETURN TO SENDER":20,"AROUND THE WORLD":2,"HALO DROP":4}
+Big Slow           bots  : player won 7/20, hits 45/184 throws, duel 46.8s, rounds 2.5, round-1 first hit on player 14.9s, rounds 2+: a bot hit you within 10 s in 12/31 (bot first hits median 8.0 s), aim max 11.2ms, tricks {"RETURN TO SENDER":20,"AROUND THE WORLD":2,"HALO DROP":4}
 Big Slow           novice: won a round in 85%, won the duel 33/60 (55%), lost 0:2 in 9/60, hits 138/777 throws (1.8 per 10), knocked out by bots 76, by own returns 15, bots by their own 33 (rounds decided 3), duel median 80s (lost 81s, won 79s), round 1: a bot hit the novice before 12s in 3/58 (2 ended otherwise sooner; bot first hits median 21.2s)
 Big Slow           spam  : one drag repeated: won 0/30 (0%), hits 11/173 throws, bots by their own 4, rounds won by hits 1, their own 1, the halo 0, duel 36.4s
 Spinner            idle  : player won 0/20 (lost 100%), a bot's first hit median 8.0 s from GO (41 rounds, 1 with none), bots took their own returns in 0/20 duels, duel 28.0s, rounds 2.0
-Spinner            bots  : player won 4/20, hits 11/91 throws, duel 30.0s, rounds 2.3, round-1 first hit on player 9.9s, rounds 2+: a bot hit you within 10 s in 17/25 (bot first hits median 6.1 s), aim max 6.4ms, tricks {"AROUND THE WORLD":8}
+Spinner            bots  : player won 4/20, hits 11/91 throws, duel 30.0s, rounds 2.3, round-1 first hit on player 9.9s, rounds 2+: a bot hit you within 10 s in 17/25 (bot first hits median 6.1 s), aim max 6.6ms, tricks {"AROUND THE WORLD":8}
 Spinner            novice: won a round in 75%, won the duel 27/60 (45%), lost 0:2 in 15/60, hits 54/431 throws (1.3 per 10), knocked out by bots 79, by own returns 8, bots by their own 4 (rounds decided 4), duel median 48s (lost 52s, won 45s), round 1: a bot hit the novice before 12s in 6/43 (17 ended otherwise sooner; bot first hits median 17.8s)
 Spinner            spam  : one drag repeated: won 6/30 (20%), hits 10/185 throws, bots by their own 0, rounds won by hits 9, their own 0, the halo 6, duel 37.8s
 Double Moon        idle  : player won 0/20 (lost 100%), a bot's first hit median 8.3 s from GO (40 rounds, 0 with none), bots took their own returns in 2/20 duels, duel 30.1s, rounds 2.0
-Double Moon        bots  : player won 4/20, hits 41/186 throws, duel 45.3s, rounds 2.5, round-1 first hit on player 12.9s, rounds 2+: a bot hit you within 10 s in 9/31 (bot first hits median 12.9 s), aim max 7.8ms, tricks {"MOON BANK":75,"AROUND THE WORLD":1}
+Double Moon        bots  : player won 4/20, hits 41/186 throws, duel 45.3s, rounds 2.5, round-1 first hit on player 12.9s, rounds 2+: a bot hit you within 10 s in 9/31 (bot first hits median 12.9 s), aim max 10.3ms, tricks {"MOON BANK":75,"AROUND THE WORLD":1}
 Double Moon        novice: won a round in 67%, won the duel 15/60 (25%), lost 0:2 in 20/60, hits 107/809 throws (1.3 per 10), knocked out by bots 99, by own returns 4, bots by their own 9 (rounds decided 0), duel median 74s (lost 74s, won 74s), round 1: a bot hit the novice before 12s in 12/55 (5 ended otherwise sooner; bot first hits median 17.3s)
 Double Moon        spam  : one drag repeated: won 0/30 (0%), hits 17/180 throws, bots by their own 2, rounds won by hits 4, their own 0, the halo 0, duel 37.2s
 Newton's Mountain  idle  : player won 0/20 (lost 100%), a bot's first hit median 9.0 s from GO (41 rounds, 1 with none), bots took their own returns in 1/20 duels, duel 31.8s, rounds 2.0
-Newton's Mountain  bots  : player won 7/20, hits 45/165 throws, duel 43.2s, rounds 2.5, round-1 first hit on player 11.0s, rounds 2+: a bot hit you within 10 s in 15/31 (bot first hits median 7.2 s), aim max 14.0ms, tricks {"RETURN TO SENDER":10,"AROUND THE WORLD":4,"HALO DROP":1}
+Newton's Mountain  bots  : player won 7/20, hits 45/165 throws, duel 43.2s, rounds 2.5, round-1 first hit on player 11.0s, rounds 2+: a bot hit you within 10 s in 15/31 (bot first hits median 7.2 s), aim max 14.2ms, tricks {"RETURN TO SENDER":10,"AROUND THE WORLD":4,"HALO DROP":1}
 Newton's Mountain  novice: won a round in 65%, won the duel 18/60 (30%), lost 0:2 in 21/60, hits 113/688 throws (1.6 per 10), knocked out by bots 95, by own returns 3, bots by their own 20 (rounds decided 0), duel median 72s (lost 69s, won 78s), round 1: a bot hit the novice before 12s in 6/56 (4 ended otherwise sooner; bot first hits median 25.6s)
 Newton's Mountain  spam  : one drag repeated: won 0/30 (0%), hits 6/237 throws, bots by their own 4, rounds won by hits 0, their own 0, the halo 0, duel 43.2s
 strong player overall: won 42/100 (42%), mean duel 30-46.8s per moon
@@ -1021,10 +1028,10 @@ all duels finished; a novice can win; personalities show
 
 ```text
 ok   CHECKS.md is there (sh tools/check-all.sh --write)
-ok   CHECKS.md was written on this code (its fingerprint 9061594b1dbcd705, the code's 9061594b1dbcd705)
+ok   CHECKS.md was written on this code (its fingerprint 32aa13561074bca5, the code's 32aa13561074bca5)
 ok   CHECKS.md: every check passed
 ok   CHECKS.md: docs-check is running on it now
-ok   README.md: 142 numbers, every one in CHECKS.md
+ok   README.md: 143 numbers, every one in CHECKS.md
 ok   SUBMISSION.md: 7 numbers, every one in CHECKS.md
 ok   NOT_MEASURED 1728 (the year Newton's Treatise of the System of the World came out) is in the docs
 ok   NOT_MEASURED 2026 (the jam's year (Winter GenJam 2026)) is in the docs

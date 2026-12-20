@@ -30,7 +30,9 @@
 //    card before a duel fits 1280x720, clear of the icons, naming every moon and key.
 // 14. #78: DUCK! for your own return, early enough to duck.
 // 15. #90: no ring readout (nor its halo line) in round 1 of a run's moon.
-// 16. #90: DUCK! big and centred on your kid on Pebble at 1280x720 and 390x844, through the Renderer.
+// 16. #90, #102: DUCK! big and just past your kid (never over it) on Pebble at 1280x720 and 390x844, through the Renderer.
+// 17. #96: the dots' legend, the target ring's shape, pause, the Duel a friend card, free own returns.
+// 18. #102: a free own return's line over the meter; the target ring off the targeted bot's name tag.
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -732,11 +734,13 @@ function transitionEnds(t = '') {
 
 // 16. #90 (playtest 9: neither playtester ever saw DUCK!): through the real Renderer (stand-in
 //     GL) at 1280x720 and 390x844, a flat orbit thrown on Pebble by a player standing still: the
-//     cue comes up at least CUE_MIN s before the hit, centred on the kid (the kid's middle inside
-//     the cue's box), whole on screen and below the score; the box (render.js duckCueBox) is
-//     sized from style.css and holds the key line.
+//     cue comes up at least CUE_MIN s before the hit, just past the kid (#102: centred on it, it
+//     hid the kid completely: now no part of the kid's outline under the cue's box, the box at
+//     most CUE_NEAR px off it), whole on screen and below the score; the box (render.js
+//     duckCueBox) is sized from style.css and holds the key line.
 {
-  const { Game, CUE_MIN } = await import(pathToFileURL(path.join(root, 'src/game.js')));
+  const { Game, CUE_MIN, KID } = await import(pathToFileURL(path.join(root, 'src/game.js')));
+  const CUE_NEAR = 24;
   const { DUCK_CUE } = await import(pathToFileURL(path.join(root, 'src/ui.js')));
   const { Renderer, duckCueBox, DUCK_CSS, scoreBox } = await import(pathToFileURL(path.join(root, 'src/render.js')));
   const clampOf = (v) => (v.match(/clamp\((\d+)px,\s*([\d.]+)vmin,\s*(\d+)px\)/) || []).slice(1).map(Number);
@@ -774,19 +778,26 @@ function transitionEnds(t = '') {
       if (!g.ownReturn(p)) continue;
       if (cueAt === null) cueAt = s;
       frames++;
-      const at = r.duckCueSpot(g), mid = g.kidPoint(p, r.kidTop() / 2), ms = r.toScreen(mid.x, mid.y);
-      const dx = Math.abs(ms.x - at.x), dy = Math.abs(ms.y - at.y);
-      worst = Math.max(worst, dx, dy);
-      const inside = dx <= box.w / 2 && dy <= box.h / 2;
+      // #102: the kid's drawn outline (feet, hat, the sides of head and body) stays clear of
+      // the plate, and the plate's edge is at most CUE_NEAR px off the kid.
+      const at = r.duckCueSpot(g), ks = r.kidScale(), a = g.kidAngle(p), sa = Math.sin(a), ca = Math.cos(a);
+      const pts = [g.feetPos(p), g.kidPoint(p, r.kidTop())];
+      for (const [y, rad] of [[KID.bodyY, KID.bodyR], [KID.headY, KID.headR]]) {
+        const c = g.kidPoint(p, r.kidTop(y));
+        pts.push({ x: c.x - sa * rad * ks, y: c.y + ca * rad * ks }, { x: c.x + sa * rad * ks, y: c.y - ca * rad * ks });
+      }
+      const gaps = pts.map((q) => { const v = r.toScreen(q.x, q.y); return Math.hypot(Math.max(0, Math.abs(v.x - at.x) - box.w / 2), Math.max(0, Math.abs(v.y - at.y) - box.h / 2)); });
+      const clear = gaps.every((d) => d > 0), near = Math.min(...gaps);
+      worst = Math.max(worst, near);
       const whole = at.x - box.w / 2 >= 0 && at.x + box.w / 2 <= W && at.y + box.h / 2 <= H && at.y - box.h / 2 >= 2 * sb.hh;
-      if (!inside || !whole) off++;
+      if (!clear || near > CUE_NEAR || !whole) off++;
     }
     const lead = cueAt !== null && hitAt !== null ? hitAt - cueAt : -1;
     if (lead < CUE_MIN || off || !frames) bad++;
-    rows.push(`${W}x${H}: ${lead.toFixed(2)} s ahead, ${Math.round(box.w)}x${Math.round(box.h)} px, its centre at most ${worst.toFixed(0)} px from the kid's middle, off the kid or the screen on ${off} of ${frames} frames`);
+    rows.push(`${W}x${H}: ${lead.toFixed(2)} s ahead, ${Math.round(box.w)}x${Math.round(box.h)} px, at most ${worst.toFixed(0)} px off the kid (need <= ${CUE_NEAR}), on the kid, far off it or off the screen on ${off} of ${frames} frames`);
   }
   globalThis.document = savedDoc; globalThis.window = savedWin;
-  ok(cssOk && !bad, `DUCK! on Pebble, big and centred on your kid: ${rows.join('; ')}; style.css matches duckCueBox (${cssOk})`);
+  ok(cssOk && !bad, `DUCK! on Pebble, big and just past your kid, never over it: ${rows.join('; ')}; style.css matches duckCueBox (${cssOk})`);
 }
 
 // 17. #96 (playtest 10): the preview dots' legend under the meter on a run's aims until a throw
@@ -886,6 +897,66 @@ function transitionEnds(t = '') {
   globalThis.document = savedDoc; globalThis.window = savedWin;
   ok(kinds.filter((k) => k === 'RingGeometry').length === 2 && kinds.filter((k) => k === 'CircleGeometry').length === 2 && kinds.length === 4,
     `the target ring is a ring with a dot in the middle, no ticks (${kinds.join(', ')})`);
+}
+
+// 18. #102 (playtest 11): after a free own return the line over the meter says so (it said
+//     "Knocked out!" over a 0:0 score); the target ring keeps off the targeted bot's name tag
+//     (it sat on "M..el"), through the Renderer at 1280x720 and 390x844, with the ring on a
+//     standing bot of each moon's first duel frames.
+{
+  const { Game } = await import(pathToFileURL(path.join(root, 'src/game.js')));
+  const { whyNot } = await import(pathToFileURL(path.join(root, 'src/throwcurve.js')));
+  const { Storm } = await import(pathToFileURL(path.join(root, 'src/storm.js')));
+  const { LEVELS } = await import(pathToFileURL(path.join(root, 'src/levels.js')));
+  const toPlay = (g) => { for (let i = 0; i < 60 * 20 && g.state !== 'play'; i++) { g.update(1 / 60); g.events.length = 0; } return g; };
+  const ownHit = (g) => g.onHit({ owner: g.player, swept: 2 * Math.PI, banked: false, dropped: false, x: 0, y: 0, vx: 1, vy: 0, carried: false, knock: null }, g.player);
+  const lines = [];
+  for (const g of [toPlay(new Game({ level: 0 })), toPlay(new Game({ level: 1 })), toPlay(new Storm())]) { ownHit(g); lines.push(whyNot(g, g.player)?.text); }
+  const bi = toPlay(new Game({ level: 1 }));
+  bi.freeUsed = true; ownHit(bi);
+  const scored = bi.player.ko ? whyNot(bi, bi.player)?.text : null;
+  ok(lines[0] === 'Free on Pebble: get up!' && lines[1] === 'First one’s free: get up!' && lines[2] === lines[1] && scored === 'Round over',
+    `a free own return's line: Pebble "${lines[0]}", Big Slow "${lines[1]}", the storm "${lines[2]}"; one that scores: "${scored}"`);
+
+  const { Renderer } = await import(pathToFileURL(path.join(root, 'src/render.js')));
+  const ctx2d = new Proxy({}, {
+    get: (_, k) => (String(k).startsWith('create') ? () => ({ addColorStop() {} }) : k === 'measureText' ? (t) => ({ width: 10 * String(t).length }) : k === 'getImageData' ? () => ({ data: new Uint8ClampedArray(4) }) : () => {}),
+    set: () => true,
+  });
+  const savedDoc = globalThis.document, savedWin = globalThis.window;
+  const rows = [];
+  let bad = 0, shown = 0, cases = 0;
+  for (const [W, H] of [[1280, 720], [390, 844]]) {
+    globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d, style: {} }), body: { classList: { contains: (c) => c === 'touch' && W < H } } };
+    globalThis.window = { innerWidth: W, innerHeight: H, devicePixelRatio: 1 };
+    const gl = { info: { render: { calls: 0, triangles: 0 } }, domElement: {}, setPixelRatio() {}, getPixelRatio: () => 1, setSize() {}, render() {} };
+    let over = 0, n = 0, on = 0;
+    for (let li = 0; li < LEVELS.length; li++) {
+      const r = new Renderer({}, { gl });
+      const g = new Game({ level: li });
+      r.setLevel(g.level, g);
+      let t = 0;
+      for (let i = 0; i < 60 * 20 && g.state !== 'play'; i++) { g.update(1 / 60); g.events.length = 0; r.frame(g, 1 / 60, (t += 1 / 60)); }
+      for (let f = 0; f < 90; f++) {
+        g.update(1 / 60); g.events.length = 0;
+        const bot = g.bots.find((k) => !k.ko);
+        r.setAimTarget(bot ? { kid: bot, self: false } : null);
+        r.frame(g, 1 / 60, (t += 1 / 60));
+        const ring = r.targetRect();
+        if (!ring || f % 10) continue;
+        n++;
+        const tag = r.nameTags(g).find((x) => x.kid === bot);
+        if (!tag) continue;
+        on++;
+        if (Math.abs(tag.x - ring.x) < tag.w / 2 + ring.hw && Math.abs(tag.y - ring.y) < tag.h / 2 + ring.hh) over++;
+      }
+    }
+    if (over || !on) bad++;
+    shown += on; cases += n;
+    rows.push(`${W}x${H}: the tag over the ring on ${over} of ${on} frames with its tag (${n} with the ring)`);
+  }
+  globalThis.document = savedDoc; globalThis.window = savedWin;
+  ok(!bad, `the target ring keeps off the targeted bot's name tag on every moon: ${rows.join('; ')}`);
 }
 
 console.log(fails ? `FAIL: ${fails}` : 'ui checks ok');
