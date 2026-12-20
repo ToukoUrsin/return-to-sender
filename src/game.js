@@ -1043,7 +1043,7 @@ export class Game {
           (Math.abs(b.swept - (b.lapFrom || 0)) > TAU * LAP_TO_HALO || this.lappedAMoon(b))) {
         // #78: round 1 reads as a duel: no halo yet. A ball that got round puffs away instead
         // (its return, the joke, came first); the halo starts collecting in round 2.
-        if (this.round < HALO_FROM) { this.emit('puff', { x: b.x, y: b.y, size: 0.8 }); this.removeBall(b, 'lap'); continue; }
+        if (this.round < HALO_FROM && !this.storm) { this.emit('puff', { x: b.x, y: b.y, size: 0.8 }); this.removeBall(b, 'lap'); continue; }
         this.liftSurvivor(b);
       }
     }

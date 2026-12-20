@@ -44,6 +44,7 @@ export const STORM_LEVEL = {
   id: 'storm', name: 'Snowball Storm', intro: false, demo: null, crew: [],
   spawns: [{ role: 'player', body: 0, a: UP }],
   diff: STORM.diff,
+  gentle: 0,          // #78: Pebble's gentle opening is a duel's: a storm's waves play straight
   look: {
     snow: [0xe9effb], rim: 0x8fb4ff, glow: 0x2a4f9a,
     sky: [0x01030a, 0x060c22],
