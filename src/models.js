@@ -360,6 +360,55 @@ export function buildCannon() {
   return g;
 }
 
+/** #97: a wooden sled with red runners curled up at the front (+x), about 0.9 tall. */
+export function buildSled() {
+  const g = new THREE.Group();
+  const wood = mat(0xb07a4c), red = addRim(mat(0xd8413a, { roughness: 0.5 }), 0xffc9a0, 0.4);
+  for (let i = 0; i < 4; i++) g.add(mesh(new THREE.BoxGeometry(0.42, 0.08, 1.1), wood, -0.8 + i * 0.5, 0.55, 0));
+  for (const z of [-0.42, 0.42]) {
+    g.add(mesh(new THREE.BoxGeometry(2.2, 0.09, 0.09), red, 0, 0.12, z));
+    // The curl: a half torus standing up at the front.
+    const curl = mesh(new THREE.TorusGeometry(0.24, 0.045, 4, 8, Math.PI), red, 1.1, 0.36, z);
+    curl.rotation.z = -Math.PI / 2;
+    g.add(curl);
+    for (const x of [-0.7, 0.6]) g.add(mesh(new THREE.BoxGeometry(0.07, 0.42, 0.07), red, x, 0.33, z));
+  }
+  g.add(mesh(new THREE.BoxGeometry(1.4, 0.1, 0.9), mat(0xf6faff), -0.3, 0.64, 0));   // snow on the slats
+  g.rotation.y = -0.55;
+  g.userData.prop = 'sled';
+  return g;
+}
+
+/** #97: a little snowed-on picket fence, `n` posts along x, centred, about 1.3 tall. */
+export function buildFence(n = 4) {
+  const g = new THREE.Group();
+  const wood = mat(0x8a6446), snow = mat(0xf6faff), gap = 0.85, x0 = -((n - 1) * gap) / 2;
+  for (let i = 0; i < n; i++) {
+    g.add(mesh(new THREE.BoxGeometry(0.16, 1.5, 0.12), wood, x0 + i * gap, 0.55, 0));    // (sunk 0.2: the rim curves away)
+    g.add(mesh(new THREE.BoxGeometry(0.24, 0.12, 0.2), snow, x0 + i * gap, 1.34, 0));
+  }
+  for (const y of [0.55, 1.0]) g.add(mesh(new THREE.BoxGeometry((n - 1) * gap + 0.3, 0.1, 0.08), wood, 0, y, 0.07));
+  g.userData.prop = 'fence';
+  return g;
+}
+
+/**
+ * #97: a lantern on a post, its glass lit (unlit material: it merges apart from the lit ones).
+ * userData.glowAt: the height of the glass, where render.js hangs a soft warm glow.
+ */
+export function buildLantern() {
+  const g = new THREE.Group();
+  const iron = mat(0x2c3046, { roughness: 0.5, metalness: 0.3 });
+  g.add(mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.2, 6), iron, 0, 0.9, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.5, 0.08, 0.5), iron, 0, 2.02, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.4, 0.46, 0.4), new THREE.MeshBasicMaterial({ color: 0xffd27a }), 0, 2.3, 0));
+  g.add(mesh(new THREE.ConeGeometry(0.4, 0.3, 4), iron, 0, 2.68, 0).rotateY(Math.PI / 4));
+  g.add(mesh(new THREE.ConeGeometry(0.34, 0.16, 4), mat(0xf6faff), 0, 2.82, 0).rotateY(Math.PI / 4));
+  g.userData.glowAt = 2.3;
+  g.userData.prop = 'lantern';
+  return g;
+}
+
 // ------------------------------------------------------------------ background planet
 
 function bandTexture() {

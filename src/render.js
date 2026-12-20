@@ -1,7 +1,7 @@
 // three.js view of the game. Reads Game state, never writes it.
 import * as THREE from '../vendor/three/three.module.js';
 import { KID, MAX_RING } from './game.js';
-import { addRim, mat, buildKid, KID_STYLES, buildSnowman, SNOWMAN_R, buildPine, buildFlag, buildIgloo, buildPlanet, buildTitle, mergeInto, buildTag, buildCannon } from './models.js';
+import { addRim, mat, buildKid, KID_STYLES, buildSnowman, SNOWMAN_R, buildPine, buildFlag, buildIgloo, buildPlanet, buildTitle, mergeInto, buildTag, buildCannon, buildSled, buildFence, buildLantern } from './models.js';
 import { surfaceR } from './physics.js';
 import { groundColor, rimColor, glowColor, skyStops } from './levels.js';
 import { CREW } from './crew.js';
@@ -594,7 +594,41 @@ export class Renderer {
     const lc = level.lapCenter || { x: 0, y: 0 };
     if (look.aurora) this.skyExtras.push(this.buildAurora(look.aurora, lc));
     if (look.track) this.skyExtras.push(this.buildTrack(look.track, level));
+    if (look.moons) this.skyExtras.push(this.buildFarMoons(look.moons, lc));
     for (const o of this.skyExtras) this.scene.add(o);
+  }
+
+  /**
+   * #97: far-off moons (Pebble's sky): unlit spheres with their phase baked into the
+   * vertex colours (lit toward the sun, dark away), merged into one mesh, one draw call.
+   * Far behind play (z -500) and dim: levels.js skyColors() holds their colours to the
+   * ball's and the preview's contrast.
+   */
+  buildFarMoons(moons, at) {
+    const pos = [], col = [], idx = [], lit = new THREE.Color(), dark = new THREE.Color(), c = new THREE.Color();
+    const sun = new THREE.Vector3(KEY_DIR.x, KEY_DIR.y, KEY_DIR.z * 0.4).normalize();
+    for (const m of moons) {
+      const g = new THREE.SphereGeometry(m.r, 20, 14), p = g.attributes.position, base = pos.length / 3;
+      const cx = Math.cos(m.a) * m.d, cy = Math.sin(m.a) * m.d;
+      lit.set(m.lit); dark.set(m.dark);
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        pos.push(cx + x, cy + y, -500 + z);
+        const k = Math.max(0, Math.min(1, ((x * sun.x + y * sun.y + z * sun.z) / m.r) * 2.2 + 0.25));
+        c.copy(dark).lerp(lit, k * k * (3 - 2 * k));
+        col.push(c.r, c.g, c.b);
+      }
+      for (const i of g.index.array) idx.push(base + i);
+      g.dispose();
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, depthWrite: false, toneMapped: false }));
+    mesh.renderOrder = -3;
+    mesh.position.set(at.x, at.y, 0);
+    return mesh;
   }
 
   /**
@@ -1586,10 +1620,11 @@ export class Renderer {
     const geo = mergeVertices(new THREE.IcosahedronGeometry(1, detail));
     const pos = geo.attributes.position;
     const col = new Float32Array(pos.count * 3);
-    // Colours come from the moon's look (levels.js); Pebble's are today's.
+    // Colours come from the moon's look (levels.js): Pebble keeps its white snow, with its own
+    // bluer drift shadows (#97).
     const look = level.look || {};
     const snow = look.snow ? new THREE.Color(groundColor(level, index)) : new THREE.Color(level.color ?? 0xf4f8ff).lerp(new THREE.Color(0xf4f8ff), 0.6);
-    const shade = new THREE.Color(0xbfd3f0).lerp(snow, look.snow ? 0.35 : 0), warm = new THREE.Color(0xfff3e6), c = new THREE.Color();
+    const shade = new THREE.Color(look.shade ?? 0xbfd3f0).lerp(snow, look.snow ? 0.35 : 0), warm = new THREE.Color(0xfff3e6), c = new THREE.Color();
     const rock = new THREE.Color(look.peak?.rock ?? 0x7d8db0), sunlit = look.peak ? new THREE.Color(look.peak.warm) : null;
     const stripes = look.stripes, stripe = stripes ? new THREE.Color(stripes.color) : null;
     for (let i = 0; i < pos.count; i++) {
@@ -1628,7 +1663,7 @@ export class Renderer {
     group.add(halo);
 
     // Sparkles on the visible face; brightness follows the key light.
-    const sn = Math.round(5.2 * R * R);
+    const sn = Math.round(5.2 * R * R * (look.sparkle ?? 1));
     const spos = new Float32Array(sn * 3), scol = new Float32Array(sn * 3);
     const data = [];
     for (let i = 0; i < sn; i++) {
@@ -1701,6 +1736,10 @@ export class Renderer {
         flag(0, UP + Math.PI - 0.6, 0xffc93c, -1.0);
         place(0, buildPine(3.8), UP + Math.PI + 0.9, -1.5, 0.9);
         snowman(0, UP - 2.3, 0.8);
+        // #97: a tiny world's odds and ends. A lantern lit by your start, a sled, a fence.
+        this.lantern(0, place, UP + 0.38, -1.5);
+        place(0, buildSled(), UP + 1.45, -1.7);
+        place(0, buildFence(4), UP - 1.78, -1.9, 0.9);
         break;
       case 'bigslow':
         for (const [a, s] of [[0.5, 1.1], [0.8, 0.8], [1.6, 1], [2.9, 1.2], [3.3, 0.9], [4.4, 1], [5.6, 0.8]]) place(0, buildPine(4.2), UP + a, -1.6, s);
@@ -1745,6 +1784,16 @@ export class Renderer {
       for (const [b, obj] of placed) if (b === bi) obj.traverse((o) => { if (o.isMesh && !cloth.has(o)) meshes.push(o); });
       if (meshes.length) mergeInto(this.bodyGroups[bi], meshes);
     }
+  }
+
+  /** #97: a lantern prop plus its soft warm glow (a sprite: it stays out of the prop merge). */
+  lantern(bi, place, ang, z) {
+    const o = place(bi, buildLantern(), ang, z);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.soft, color: 0xffb35c, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
+    glow.position.set(0, o.userData.glowAt, 0.05);
+    glow.scale.set(2.6, 2.6, 1);
+    o.add(glow);
+    return o;
   }
 
   resize() {

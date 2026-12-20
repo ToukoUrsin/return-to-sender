@@ -526,7 +526,8 @@ opening (#74) Pebble's card is a 1.2 s banner with no demo ball: you have
 just seen the throw (intro-check).
 
 1. **Pebble** — R 10, 4 s lap, one bot. The scripted opening plays here on
-   the first run only.
+   the first run only. Dawn: a navy-to-rose sky, a faint aurora, far-off
+   moons, a lantern by your start (#97, see Look).
 2. **Big Slow** — R 13, 6.5 s lap, two bots. Demo: one long lazy lap.
 3. **Spinner** — R 10, surface turns at 0.45 rad/s, one bot. Demo: the same
    throw twice from the same spot, once with the spin (it orbits) and once
@@ -724,6 +725,17 @@ no bots, outside the run (no mittens, no best saved).
   fresnel rim glow in cold blue.
 - Props on the rim so you can tell where you are on the curve: two snowmen,
   pines with snow caps, an igloo, a waving flag. Footprints that fade.
+- **Pebble's own look (#97, playtest: "the plainest screen in the game", and
+  the one everyone sees first, title included):** the same white snow (the
+  ground every other moon is measured against), now under a navy-to-rose dawn
+  gradient with a faint green aurora loop, three dim far-off moons (one draw
+  call; placed for the opening shot so all three show on a desktop and the
+  small high one on a phone, clear of the title arc and the planet), bluer
+  drift shadows and 1.6x the sparkles. Its props add a sled, a little fence
+  and a lantern lit by your start (its glow a sprite). levels-check holds the
+  far moons to the ball's and the preview's 3:1 like the sky; static-check
+  counts the sky extras; perf-check's Pebble rows hold the draw-call budget.
+  Snowball Storm keeps its own night look but shares the props.
 - Kids: low-poly, cartoon proportions. Parka with a fur hem, scarf and
   mittens in a second colour (player red/yellow, bot blue/mint), bobble hat,
   boots, two big eyes and cheeks; turned three-quarters to the camera and
@@ -858,8 +870,8 @@ WebGL and plays bot duels on every moon at 1280×720 and 390×844):
 | | Budget | Measured |
 |---|---|---|
 | JS per frame (a desktop CPU; phones ~4–6× slower) | avg ≤ 2.5 ms, p95 ≤ 5 ms | avg 0.1–0.6 ms (the storm the most), p95 ≤ 1.6 ms |
-| Draw calls | ≤ 100 | averages 43–70, at most 81 (was 137–227) |
-| Allocation per frame | ≤ 128 KB (a 16 MB young generation fills every ~2 s, each scavenge < 1 ms) | ~30–75 KB in duels, ~115–125 KB in the storm's 40-ball halo |
+| Draw calls | ≤ 100 | averages 48–70, at most 81 (was 137–227; Pebble 51 since its dawn look, #97) |
+| Allocation per frame | ≤ 128 KB (a 16 MB young generation fills every ~2 s, each scavenge < 1 ms) | ~30–75 KB in duels, ~115–127 KB in the storm's 40-ball halo (#97: the props shift the seeded storm; see below) |
 | Pixel ratio | ≤ 1.5 on touch screens, ≤ 2 elsewhere | |
 
 How: kids merge their rigid parts into vertex-coloured meshes (28 → 14
@@ -871,6 +883,16 @@ objects. The name tags' spot search (81 candidates per tag, every frame) runs
 over one flat array of boxes: when it read objects of many shapes, V8 kept
 dropping its optimized code, and the unoptimized loop boxed every number,
 50–95 KB a frame on a phone by itself (#88).
+
+**#97: the storm's row moves with Pebble's props.** perf-check seeds Math.random
+and then builds the moon, and three.js draws a random id for every material
+and geometry, so more props on Pebble mean a different seeded storm (the halo's
+low point went 34 → 35). With Pebble's sled, fence and lantern the storm
+measures ~127 KB a frame (main: 111–120); without them, the same code measures
+main's numbers again, and none of the new code appears among the allocators.
+The props cost nothing per frame, but the storm now sits 1 KB under budget:
+cutting its allocation (updateCamera and the bots' scoring lead) is its own
+issue.
 
 At run time a frame meter (`src/perf.js`) watches 5 s windows; if a whole
 window averages over 20 ms a frame, quality steps down once: pixel ratio 1,
