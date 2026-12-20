@@ -526,7 +526,8 @@ opening (#74) Pebble's card is a 1.2 s banner with no demo ball: you have
 just seen the throw (intro-check).
 
 1. **Pebble** — R 10, 4 s lap, one bot. The scripted opening plays here on
-   the first run only.
+   the first run only. Dawn: a navy-to-rose sky, a faint aurora, far-off
+   moons, a lantern by your start (#97, see Look).
 2. **Big Slow** — R 13, 6.5 s lap, two bots. Demo: one long lazy lap.
 3. **Spinner** — R 10, surface turns at 0.45 rad/s, one bot. Demo: the same
    throw twice from the same spot, once with the spin (it orbits) and once
@@ -724,6 +725,17 @@ no bots, outside the run (no mittens, no best saved).
   fresnel rim glow in cold blue.
 - Props on the rim so you can tell where you are on the curve: two snowmen,
   pines with snow caps, an igloo, a waving flag. Footprints that fade.
+- **Pebble's own look (#97, playtest: "the plainest screen in the game", and
+  the one everyone sees first, title included):** the same white snow (the
+  ground every other moon is measured against), now under a navy-to-rose dawn
+  gradient with a faint green aurora loop, three dim far-off moons (one draw
+  call; placed for the opening shot so all three show on a desktop and the
+  small high one on a phone, clear of the title arc and the planet), bluer
+  drift shadows and 1.6x the sparkles. Its props add a sled, a little fence
+  and a lantern lit by your start (its glow a sprite). levels-check holds the
+  far moons to the ball's and the preview's 3:1 like the sky; static-check
+  counts the sky extras; perf-check's Pebble rows hold the draw-call budget.
+  Snowball Storm keeps its own night look but shares the props.
 - Kids: low-poly, cartoon proportions. Parka with a fur hem, scarf and
   mittens in a second colour (player red/yellow, bot blue/mint), bobble hat,
   boots, two big eyes and cheeks; turned three-quarters to the camera and
