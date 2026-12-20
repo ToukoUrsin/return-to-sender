@@ -7,10 +7,15 @@
 //   alloc  bytes allocated per frame, by the renderer and by game + bots, from V8's
 //          sampling heap profiler (counts short-lived garbage too)
 // and fails when a budget is broken. The GPU side is left to the ?perf playtest log.
+// #84: every scene is seeded (seeded.mjs: Math.random and the bots' aim clock, reseeded per
+// scene), so a run measures the same frames every time; CPU time is read on the real clock.
 import path from 'path';
 import inspector from 'inspector';
 import { fileURLToPath, pathToFileURL } from 'url';
 
+import { seed, useClock, realNow } from './seeded.mjs';
+
+useClock(true);   // the bots' time-sliced aim: ~60 candidates a frame, a phone's share
 const self = fileURLToPath(import.meta.url);
 const session = new inspector.Session();
 session.connect();
@@ -47,12 +52,13 @@ const { makeParticle, BALL_R } = await imp('src/physics.js');
 /**
  * #79: tops a storm's halo up until `n` balls are in orbit (the storm's cap): new balls as a
  * throw makes them (Game.throwBall's shape), lifted into the lanes as a lap would lift them.
+ * #84: spread round the moon by the golden angle, not at random.
  */
 let fillId = 1e7;
 function fillHalo(g, n) {
   const b0 = g.bodies[0];
   while (g.ringCount() < n) {
-    const a = Math.random() * Math.PI * 2, r = g.R + 3, v = Math.sqrt(b0.gm / r), i = g.haloCount();
+    const a = (fillId * 2.399963229728653) % (Math.PI * 2), r = g.R + 3, v = Math.sqrt(b0.gm / r), i = g.haloCount();
     const x = b0.x + Math.cos(a) * r, y = b0.y + Math.sin(a) * r;
     const ball = {
       id: fillId++, ...makeParticle(x, y, -Math.sin(a) * v, Math.cos(a) * v, g.bodies), r: BALL_R, owner: i % 2 || !g.bots[0] ? g.player : g.bots[0],
@@ -70,7 +76,7 @@ class FakeGL {
   getPixelRatio() { return this.pr; }
   setSize() {}
   render(scene, camera) {
-    const t0 = performance.now();
+    const t0 = realNow();
     scene.updateMatrixWorld();
     camera.updateMatrixWorld();
     const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -92,7 +98,7 @@ class FakeGL {
     };
     visit(scene);
     this.info.render.calls = calls;
-    this.overhead = performance.now() - t0;   // not the game's cost: subtracted
+    this.overhead = realNow() - t0;   // not the game's cost: subtracted
   }
 }
 
@@ -108,6 +114,7 @@ const must = (c, m) => { if (!c) { console.log(`FAIL ${m}`); bad++; } };
 for (const [w, h, label] of [[1280, 720, 'desktop'], [390, 844, 'phone']]) {
   window.innerWidth = w; window.innerHeight = h; touch = w < h;
   window.devicePixelRatio = touch ? 3 : 1;
+  seed(84);
   const gl = new FakeGL();
   const r = new Renderer({}, { gl });
   must(!touch || gl.pr <= 1.5, `${label}: pixel ratio on a phone is capped (${gl.pr})`);
@@ -134,20 +141,25 @@ for (const [w, h, label] of [[1280, 720, 'desktop'], [390, 844, 'phone']]) {
     ...LEVELS.map((L, li) => ({ L, make: () => new Game({ level: li, up: L.up ? L.up(touch) : Math.PI / 2 }) })),
     { L: { ...STORM_LEVEL, name: `Storm, halo ${STORM.ringMax}` }, make: () => new Storm(), halo: STORM.ringMax },
   ];
-  for (const { L, make, halo } of SCENES) {
+  for (const [si, { L, make, halo }] of SCENES.entries()) {
+    seed(0x840 + si);
+    fillId = 1e7;
     const duel = () => {
       const g = make();
       r.setLevel(g.level, g);
       const bots = g.bots.map((k, i) => new Bot(g, k, g.player, i));
       bots.push(new Bot(g, g.player, () => g.bots.find((b) => !b.ko)));
-      if (halo) fillHalo(g, halo);
+      if (halo) {
+        fillHalo(g, halo);
+        must(g.haloCount() === halo, `${label} ${L.name}: the halo is built full before measuring (${g.haloCount()} of ${halo})`);
+      }
       return { g, bots };
     };
     let d = duel(), t = 0, haloMin = Infinity;
     /** One frame of the duel; returns its CPU time (ms). */
     const step = () => {
       const { g, bots } = d;
-      const c0 = performance.now();
+      const c0 = realNow();
       if (halo) { fillHalo(g, halo); haloMin = Math.min(haloMin, g.haloCount()); }
       for (const b of bots) b.update(1 / 60);
       for (const e of g.events) {
@@ -163,7 +175,7 @@ for (const [w, h, label] of [[1280, 720, 'desktop'], [390, 844, 'phone']]) {
       g.update(1 / 60);
       r.frame(g, 1 / 60, t);
       t += 1 / 60;
-      return performance.now() - c0 - gl.overhead;
+      return realNow() - c0 - gl.overhead;
     };
     const live = () => d.g.state !== 'done';
     // 2 s of warm-up (first meshes, JIT), then CPU time without the profiler (it slows code

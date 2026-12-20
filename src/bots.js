@@ -789,13 +789,13 @@ export class Bot {
     const g = this.game, k = this.kid;
     if (!g.balls.length) return;
     // Standing, unducked hitbox (where the ball would meet us if we did nothing).
-    const duck = k.duck, alt = k.alt;
-    k.duck = false; k.alt = 0;
-    const circles = g.kidCircles(k);
-    k.duck = duck; k.alt = alt;
-    const body = g.bodyOf(k), ground = g.groundR(k), spin = body.spin || 0;
-    // The circles ride the moon's spin (Spinner carries us ~4.5 units a second).
-    for (const c of circles) { c.a = Math.atan2(c.y - body.y, c.x - body.x); c.d = Math.hypot(c.x - body.x, c.y - body.y); }
+    // Each circle as its angle and distance from the moon's centre, so they ride the moon's
+    // spin (Spinner carries us ~4.5 units a second): body and head at the kid's angle, the
+    // ground under it + their height (kidCircles' circles, without allocating: runs per frame).
+    const body = g.bodyOf(k), ground = g.groundR(k), spin = body.spin || 0, ka = g.kidAngle(k);
+    const circles = (this.threatCircles ||= [{ a: 0, d: 0, r: KID.bodyR }, { a: 0, d: 0, r: KID.headR }]);
+    circles[0].a = circles[1].a = ka;
+    circles[0].d = ground + KID.bodyY; circles[1].d = ground + KID.headY;
     const p = (this.probe ||= new Probe());
     // #64: the last bot standing (its knockout ends the round) watches like a careful one.
     const last = !k.isPlayer && g.bots.every((o) => o === k || o.ko);
