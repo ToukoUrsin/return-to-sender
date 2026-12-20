@@ -880,8 +880,19 @@ export class Renderer {
     return s ? hintBox(this.w, this.h, this.touch, this.hintW, s) : null;
   }
 
-  /** #68: the HUD's fixed parts now (hudRects), the ring's line while it shows (this.ringHint, from main.js). */
-  hud() { return hudRects(this.w || 1, this.h || 1, this.touch, { ringHint: !!this.ringHint }); }
+  /**
+   * #68: the HUD's fixed parts now (hudRects), the ring's line while it shows (this.ringHint, from main.js).
+   * Called several times a frame: kept until the size, touch or ring line changes (callers only read it).
+   */
+  hud() {
+    const w = this.w || 1, h = this.h || 1, touch = this.touch, ringHint = !!this.ringHint, c = this.hudCache;
+    if (c && c.w === w && c.h === h && c.touch === touch && c.ringHint === ringHint) return c.rects;
+    const rects = hudRects(w, h, touch, { ringHint });
+    // The same boxes as centre and half-size, for nameTags' walls.
+    const walls = rects.map((r) => ({ x: (r.l + r.r) / 2, y: (r.t + r.b) / 2, hw: (r.r - r.l) / 2, hh: (r.b - r.t) / 2 }));
+    this.hudCache = { w, h, touch, ringHint, rects, walls };
+    return rects;
+  }
 
   /**
    * #68: where the hint line goes, { x, y } in screen px, or null (tucked away). The pill
@@ -1149,10 +1160,10 @@ export class Renderer {
     for (const k of game.kids) {
       // The drawn body's screen box: feet, hat, the sides of body and head (+2 px).
       x0 = y0 = Infinity; x1 = y1 = -Infinity;
-      const f = this.toScreen(game.feetPos(k).x, game.feetPos(k).y);
+      const fp = game.feetPos(k), f = this.toScreen(fp.x, fp.y);
       const tp = game.kidPoint(k, this.kidTop(k.ko ? 1.6 : KID_TOP));
       const t = this.toScreen(tp.x, tp.y);
-      at(game.feetPos(k).x, game.feetPos(k).y); at(tp.x, tp.y);
+      at(fp.x, fp.y); at(tp.x, tp.y);
       const a = game.kidAngle(k), sa = Math.sin(a), ca = Math.cos(a);
       const cb = game.kidPoint(k, this.kidTop(KID.bodyY)), rb = KID.bodyR * s;
       at(cb.x - sa * rb, cb.y + ca * rb); at(cb.x + sa * rb, cb.y - ca * rb);
@@ -1176,7 +1187,8 @@ export class Renderer {
     if (hint) walls.push(hint);
     // #68: and every fixed part of the HUD (the score and timer, the icons, the ring's line,
     // the corner banner, the meter, the touch buttons): Dex's tag sat on the round timer.
-    for (const r of this.hud()) walls.push({ x: (r.l + r.r) / 2, y: (r.t + r.b) / 2, hw: (r.r - r.l) / 2, hh: (r.b - r.t) / 2 });
+    this.hud();
+    for (const r of this.hudCache.walls) walls.push(r);
     const prev = (this.tagPrev ||= new Map());
     const SLIDE = [0, -0.5, 0.5, -1, 1];
     for (const { box, top, dx, dy, tag } of bots) {
