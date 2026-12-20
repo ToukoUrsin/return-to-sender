@@ -832,9 +832,9 @@ WebGL and plays bot duels on every moon at 1280×720 and 390×844):
 
 | | Budget | Measured |
 |---|---|---|
-| JS per frame (this machine; phones ~4–6× slower) | avg ≤ 2.5 ms, p95 ≤ 5 ms | avg 0.1–0.3 ms, p95 ≤ 0.8 ms |
-| Draw calls | ≤ 100 | 41–65 (was 137–227) |
-| Allocation per frame | ≤ 128 KB (a 16 MB young generation fills every ~2 s, each scavenge < 1 ms) | ~20–75 KB |
+| JS per frame (this machine; phones ~4–6× slower) | avg ≤ 2.5 ms, p95 ≤ 5 ms | avg 0.2–0.9 ms (the storm the most), p95 ≤ 3 ms |
+| Draw calls | ≤ 100 | averages 43–70, at most 81 (was 137–227) |
+| Allocation per frame | ≤ 128 KB (a 16 MB young generation fills every ~2 s, each scavenge < 1 ms) | ~30–60 KB in duels, ~115 KB in the storm's 40-ball halo |
 | Pixel ratio | ≤ 1.5 on touch screens, ≤ 2 elsewhere | |
 
 How: kids merge their rigid parts into vertex-coloured meshes (28 → 14
@@ -842,7 +842,10 @@ meshes), props merge per moon, footprints/splats/lumps are one instanced
 mesh each per moon with a per-instance fade, ball meshes and trails are
 pooled, trails/puffs/sparkles write typed arrays directly, and the hot loops
 (bot aiming, threat scans, ball stepping) avoid `Math.hypot` and per-step
-objects.
+objects. The name tags' spot search (81 candidates per tag, every frame) runs
+over one flat array of boxes: when it read objects of many shapes, V8 kept
+dropping its optimized code, and the unoptimized loop boxed every number,
+50–95 KB a frame on a phone by itself (#88).
 
 At run time a frame meter (`src/perf.js`) watches 5 s windows; if a whole
 window averages over 20 ms a frame, quality steps down once: pixel ratio 1,
