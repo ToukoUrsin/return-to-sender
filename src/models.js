@@ -567,7 +567,7 @@ export function buildTag(name, color, glyph, w, h, res = 3) {
     // A flat, fast arrow.
     g.moveTo(gx, gy); g.lineTo(gx + 12, gy);
     g.moveTo(gx + 8, gy - 3.5); g.lineTo(gx + 12, gy); g.lineTo(gx + 8, gy + 3.5);
-  } else {
+  } else if (glyph) {
     // Jump marks: two little hops over a ground line.
     for (const dx of [0, 6.5]) { g.moveTo(gx + dx, gy + 1); g.lineTo(gx + dx + 2.75, gy - 4); g.lineTo(gx + dx + 5.5, gy + 1); }
     g.moveTo(gx + 1, gy + 5); g.lineTo(gx + 11.5, gy + 5);

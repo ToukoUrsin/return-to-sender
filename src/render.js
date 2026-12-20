@@ -738,7 +738,8 @@ export class Renderer {
     const mk = this.marker;
     if (!mk) return;
     const p = game.player;
-    const show = p && game.state !== 'title' && !(game.state === 'intro' && game.intro?.slowmo);
+    // #80: no "you" chevron in a duel: both players have name tags (nameTags).
+    const show = p && !game.versus && game.state !== 'title' && !(game.state === 'intro' && game.intro?.slowmo);
     const op = show ? this.wideness() * 0.92 : 0;
     mk.visible = op > 0.01;
     if (!mk.visible) return;
@@ -849,7 +850,7 @@ export class Renderer {
 
   /** Your chevron's box in screen px (over its whole bob), or null when it isn't showing. */
   chevronRect(game) {
-    if (!game.player || this.wideness() <= 0.01) return null;
+    if (!game.player || game.versus || this.wideness() <= 0.01) return null;
     const m = this.markerAt(game, 0);
     const c = this.toScreen(m.x, m.y);
     return m.beside ? { x: c.x, y: c.y, hw: CHEV.hh, hh: CHEV.hw, beside: m.beside } : { x: c.x, y: c.y, hw: CHEV.hw, hh: CHEV.hh };
@@ -1142,12 +1143,13 @@ export class Renderer {
       at(ch.x - sa * rh, ch.y + ca * rh); at(ch.x + sa * rh, ch.y - ca * rh);
       const box = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, hw: (x1 - x0) / 2 + 2, hh: (y1 - y0) / 2 + 2 };
       kids.push(box);
-      const crew = CREW[k.persona];
-      if (k.isPlayer || !crew) continue;
+      // #80: a duel's players have tags of their own (kid.tag), P1 too.
+      const crew = k.tag || CREW[k.persona];
+      if ((k.isPlayer && !k.tag) || !crew) continue;
       let dx = t.x - f.x, dy = t.y - f.y;
       const len = Math.hypot(dx, dy);
       if (len > 1e-6) { dx /= len; dy /= len; } else { dx = 0; dy = -1; }
-      const tag = { kid: k, name: crew.name, glyph: crew.glyph, color: crew.trail, x: 0, y: 0, w: tagWidth(crew.name), h: TAG_H };
+      const tag = { kid: k, key: k.persona || k.name, name: crew.name, glyph: crew.glyph, color: crew.trail, x: 0, y: 0, w: tagWidth(crew.name), h: TAG_H };
       bots.push({ box, top: t, dx, dy, tag });
     }
     const band = this.tagBand();
@@ -1169,7 +1171,7 @@ export class Renderer {
       const px = top.x + dx * ext, py = top.y + dy * ext;
       // Last frame's spot, as an offset from the kid (#58): a fast kid takes its tag along. (A
       // spot remembered on the screen held the tag back: it trailed fast bots by 50-100 px.)
-      const last = prev.get(tag.kid.persona), lx = last ? box.x + last.x : 0, ly = last ? box.y + last.y : 0;
+      const last = prev.get(tag.key), lx = last ? box.x + last.x : 0, ly = last ? box.y + last.y : 0;
       let found = false, bx = 0, by = 0, bestC = Infinity;
       // Candidate 0: the preferred spot; then 4 rings round the kid, each 5 slides x 4 sides.
       for (let i = 0; i < 81; i++) {
@@ -1193,9 +1195,9 @@ export class Renderer {
         const c = Math.sqrt(ex * ex + ey * ey) + (last ? 0.6 * Math.sqrt(qx * qx + qy * qy) : 0);
         if (c < bestC) { bestC = c; bx = x; by = y; found = true; }
       }
-      if (!found) { prev.delete(tag.kid.persona); continue; }
+      if (!found) { prev.delete(tag.key); continue; }
       tag.x = bx; tag.y = by;
-      if (last) { last.x = bx - box.x; last.y = by - box.y; } else prev.set(tag.kid.persona, { x: bx - box.x, y: by - box.y });
+      if (last) { last.x = bx - box.x; last.y = by - box.y; } else prev.set(tag.key, { x: bx - box.x, y: by - box.y });
       walls.push({ x: bx, y: by, hw, hh });     // later tags keep off this one
       out.push(tag);
     }
@@ -1213,10 +1215,10 @@ export class Renderer {
     const c = this.camera, px = this.pxPerUnit(c.position.z);
     const ux = Math.cos(this.roll), uy = Math.sin(this.roll), rx = uy, ry = -ux;
     for (const t of list) {
-      let m = tags.get(t.kid.persona);
+      let m = tags.get(t.key);
       if (!m) {
         m = buildTag(t.name, t.color, t.glyph, t.w, t.h);
-        tags.set(t.kid.persona, m);
+        tags.set(t.key, m);
         this.scene.add(m);
       }
       const ox = (t.x - this.w / 2) / px, oy = (this.h / 2 - t.y) / px;
@@ -1226,6 +1228,44 @@ export class Renderer {
       m.material.opacity = op;
       m.visible = true;
     }
+  }
+
+  /**
+   * Preview slot s (#80): its dot pool and arrow, built the first time it is asked for, so a
+   * game without a duel builds only slot 0, as before (three.js names every object it makes
+   * from Math.random: the seeded checks' streams stay as they were).
+   */
+  previewSlot(s) {
+    if (this.previews[s]) return this.previews[s];
+    const mat = s ? this.previewMat.clone() : this.previewMat;
+    if (s) mat.uniforms.uEdge = { value: new THREE.Color(0x0a1230) };
+    const geo = s ? this.previews[0].points.geometry.clone() : this.previewGeo;
+    const pts = new THREE.Points(geo, mat);
+    pts.geometry.setDrawRange(0, 0);
+    pts.renderOrder = 6;
+    pts.frustumCulled = false;
+    this.scene.add(pts);
+
+    // Soft arrow at the start of the throw: direction, length by power.
+    const arrow = new THREE.Group();
+    const mk = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false });
+    const headShape = new THREE.Shape([new THREE.Vector2(0, -0.42), new THREE.Vector2(0.62, 0), new THREE.Vector2(0, 0.42)]);
+    const shaftGeo = new THREE.PlaneGeometry(1, 0.26).translate(0.5, 0, 0);
+    const headGeo = new THREE.ShapeGeometry(headShape);
+    const fill = mk(0xffffff, 0.85);
+    const outline = mk(0x0a1230, 0.55);
+    const shaftO = new THREE.Mesh(shaftGeo, outline), headO = new THREE.Mesh(headGeo, outline);
+    shaftO.scale.set(1, 1.7, 1); headO.scale.setScalar(1.35); headO.position.x = -0.12;
+    const shaft = new THREE.Mesh(shaftGeo, fill), head = new THREE.Mesh(headGeo, fill);
+    const shaftGroup = new THREE.Group(); shaftGroup.add(shaftO, shaft);
+    const headGroup = new THREE.Group(); headGroup.add(headO, head);
+    arrow.add(shaftGroup, headGroup);
+    arrow.traverse((o) => { o.renderOrder = 7; });
+    arrow.userData = { shaftGroup, headGroup };
+    arrow.visible = false;
+    this.scene.add(arrow);
+    this.previews[s] = { points: pts, arrow, fill, outline, edge: mat.uniforms.uEdge.value };
+    return this.previews[s];
   }
 
   buildPools() {
@@ -1238,6 +1278,7 @@ export class Renderer {
     pg.setAttribute('size', new THREE.BufferAttribute(new Float32Array(pn), 1));
     pg.setAttribute('alpha', new THREE.BufferAttribute(new Float32Array(pn), 1));
     pg.setDrawRange(0, 0);
+    this.previewGeo = pg;
     this.previewMat = new THREE.ShaderMaterial({
       uniforms: { uScale: { value: 500 } },
       vertexShader: `
@@ -1267,30 +1308,19 @@ export class Renderer {
         }`,
       transparent: true, depthWrite: false, depthTest: false,
     });
-    this.preview = new THREE.Points(pg, this.previewMat);
-    this.preview.renderOrder = 6;
-    this.preview.frustumCulled = false;
-    this.scene.add(this.preview);
-
-    // Soft arrow at the start of the throw: direction, length by power.
-    const arrow = new THREE.Group();
-    const mk = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false });
-    const headShape = new THREE.Shape([new THREE.Vector2(0, -0.42), new THREE.Vector2(0.62, 0), new THREE.Vector2(0, 0.42)]);
-    const shaftGeo = new THREE.PlaneGeometry(1, 0.26).translate(0.5, 0, 0);
-    const headGeo = new THREE.ShapeGeometry(headShape);
-    this.arrowFill = mk(0xffffff, 0.85);
-    const outline = mk(0x0a1230, 0.55);
-    const shaftO = new THREE.Mesh(shaftGeo, outline), headO = new THREE.Mesh(headGeo, outline);
-    shaftO.scale.set(1, 1.7, 1); headO.scale.setScalar(1.35); headO.position.x = -0.12;
-    const shaft = new THREE.Mesh(shaftGeo, this.arrowFill), head = new THREE.Mesh(headGeo, this.arrowFill);
-    const shaftGroup = new THREE.Group(); shaftGroup.add(shaftO, shaft);
-    const headGroup = new THREE.Group(); headGroup.add(headO, head);
-    arrow.add(shaftGroup, headGroup);
-    arrow.traverse((o) => { o.renderOrder = 7; });
-    arrow.userData = { shaftGroup, headGroup };
-    arrow.visible = false;
-    this.arrow = arrow;
-    this.scene.add(arrow);
+    // #80: a duel has two previews at once, each with its own pool and arrow (slot 0 is P1's,
+    // the player's; slot 1 P2's). The outline ring and the arrow's outline are in the
+    // player's colour there (setPreview's edge); the dots keep the outcome colours.
+    const edgeU = { value: new THREE.Color(0x0a1230) };
+    this.previewMat.uniforms.uEdge = edgeU;
+    this.previewMat.fragmentShader = this.previewMat.fragmentShader
+      .replace('varying float vAlpha;', 'varying float vAlpha;\n        uniform vec3 uEdge;')
+      .replace('mix(vec3(0.04, 0.07, 0.18), vColor, core)', 'mix(uEdge, vColor, core)');
+    this.previews = [];
+    const s0 = this.previewSlot(0);
+    this.preview = s0.points;
+    this.arrow = s0.arrow;
+    this.arrowFill = s0.fill;
 
     // Snow puffs.
     const g = new THREE.BufferGeometry();
@@ -1618,8 +1648,8 @@ export class Renderer {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     // World-unit point sizes: pixels per unit at distance 1.
-    if (this.previewMat) {
-      this.previewMat.uniforms.uScale.value = (h * this.renderer.getPixelRatio()) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    for (const s of this.previews || []) {
+      s.points.material.uniforms.uScale.value = (h * this.renderer.getPixelRatio()) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     }
     this.w = w; this.h = h;
     const touch = document.body.classList.contains('touch');
@@ -1826,9 +1856,15 @@ export class Renderer {
   /**
    * points: [x0, y0, x1, y1, ...] along the throw. dir: unit throw direction, power 0..1.
    * fadeTail: fade towards the end (rounds); the intro's full lap stays solid.
+   * slot (#80): 0, or 1 for a duel's second player; edge: the dots' outline and the arrow's
+   * outline colour (a duel: the player's parka), else the usual dark ink.
    */
-  setPreview(points, outcome, { fadeTail = true, dir = null, power = 0.5 } = {}) {
-    const g = this.preview.geometry;
+  setPreview(points, outcome, { fadeTail = true, dir = null, power = 0.5, slot = 0, edge = null } = {}) {
+    const S = this.previewSlot(slot);
+    S.edge.setHex(edge ?? 0x0a1230);
+    S.outline.color.setHex(edge ?? 0x0a1230);
+    S.outline.opacity = edge == null ? 0.55 : 0.9;
+    const g = S.points.geometry;
     const pos = g.attributes.position, col = g.attributes.color, size = g.attributes.size, alpha = g.attributes.alpha;
     // Skip dots hidden under the arrow.
     const arrowLen = 1.3 + 2.4 * power;
@@ -1850,17 +1886,25 @@ export class Renderer {
     pos.needsUpdate = col.needsUpdate = size.needsUpdate = alpha.needsUpdate = true;
     g.setDrawRange(0, n);
     if (dir && points.length >= 2) {
-      const a = this.arrow;
+      const a = S.arrow;
       a.visible = true;
       a.position.set(points[0], points[1], 0.9);
       a.rotation.z = Math.atan2(dir.y, dir.x);
       a.userData.shaftGroup.scale.x = arrowLen;
       a.userData.headGroup.position.x = arrowLen;
-      this.arrowFill.color.copy(c);
+      S.fill.color.copy(c);
     }
   }
 
-  hidePreview() { this.preview.geometry.setDrawRange(0, 0); this.arrow.visible = false; this.aimTarget = null; }
+  /** Hides the preview in `slot` (#80), or both (and the aim marks) with none given. */
+  hidePreview(slot = null) {
+    for (let s = 0; s < this.previews.length; s++) {
+      if (slot !== null && s !== slot) continue;
+      this.previews[s].points.geometry.setDrawRange(0, 0);
+      this.previews[s].arrow.visible = false;
+    }
+    if (slot === null || slot === 0) this.aimTarget = null;
+  }
 
   // ------------------------------------------------------------------ kids
 
@@ -2410,7 +2454,8 @@ export class Renderer {
     const L = game.level;
     // Roll: follow your kid (left stays left), or hold still where seeing the world
     // turn is the point (Spinner) or the layout matters (Double Moon, the Mountain).
-    const rollTarget = L.camera === 'fixed' || game.state === 'title' ? game.up : game.kidAngle(p);
+    // #80: a duel holds still too: following one player would turn the other upside down.
+    const rollTarget = L.camera === 'fixed' || game.state === 'title' || game.versus ? game.up : game.kidAngle(p);
     let d = rollTarget - this.roll;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.roll += d * (1 - Math.exp(-dt * this.motion.rollRate));
@@ -2469,10 +2514,14 @@ export class Renderer {
       // #74: no close shot on your kid before the opening's first throw any more (playtest 7:
       // the first aim had the bot and most of the moon off screen): the whole moon, always.
       // Always: the player, with sky above them.
-      add(feet.x - pc * 2.5, feet.y - ps * 2.5);
-      add(feet.x + pc * 7.5, feet.y + ps * 7.5);
-      add(feet.x - ps * 6, feet.y + pc * 6);
-      add(feet.x + ps * 6, feet.y - pc * 6);
+      // #80: in a duel, both players.
+      for (const k of game.versus ? game.kids : [p]) {
+        const f2 = game.feetPos(k), c2 = Math.cos(f2.a), s2 = Math.sin(f2.a);
+        add(f2.x - c2 * 2.5, f2.y - s2 * 2.5);
+        add(f2.x + c2 * 7.5, f2.y + s2 * 7.5);
+        add(f2.x - s2 * 6, f2.y + c2 * 6);
+        add(f2.x + s2 * 6, f2.y - c2 * 6);
+      }
       {
         // Every moon in full, with a kid-height margin (kids grow when wide), so no kid
         // is ever off-screen. Your chevron is framed as one extra point.
@@ -2491,7 +2540,7 @@ export class Renderer {
         }
         // (Not before the screen has a size, 1x1 while a page boots: the chevron's world size
         // is from its px, and would frame the camera out to a million units.)
-        if (this.w > 50 && this.h > 50 && this.wideness() > 0) {
+        if (this.w > 50 && this.h > 50 && this.wideness() > 0 && !game.versus) {
           const m = this.markerPos(game, rollTarget, 0.12);    // at the top of its bob
           add(m.bx + ux * m.top, m.by + uy * m.top);
         }
