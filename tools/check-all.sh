@@ -3,6 +3,8 @@
 # This is what "checks pass" means for a pull request (the forge runs no CI here).
 # --write (#64): also writes CHECKS.md, this summary and every check's whole output, with the
 # code's fingerprint; docs-check then holds README.md and SUBMISSION.md to its numbers.
+# #74: with --write, docs-check runs on the CHECKS.md just written (it read the old one, or
+# said "not run"), its lines go into CHECKS.md's summary, and if it fails the whole run fails.
 cd "$(dirname "$0")/.." || exit 1
 write=0
 [ "$1" = "--write" ] && { write=1; shift; }
@@ -24,15 +26,9 @@ say "$lines"
 say "bot-check: $(echo "$out" | tail -1) (exit $rc)"
 keep "bot-check" "$out"
 [ $rc -ne 0 ] && { echo "$out" | grep FAIL; echo "$out" | grep FAIL >> "$sum"; ok=1; }
-if [ $write -eq 1 ]; then
-  say "docs-check: not run (it reads the CHECKS.md being written)"
-else
-  out=$(node tools/docs-check.mjs 2>&1); rc=$?
-  say "docs-check: $(echo "$out" | tail -1) (exit $rc)"
-  [ $rc -ne 0 ] && { echo "$out" | grep FAIL; ok=1; }
-fi
-if [ $ok -eq 0 ]; then say "all checks passed"; else say "FAIL: some checks failed"; fi
-if [ $write -eq 1 ]; then
+
+# CHECKS.md: the summary so far, a verdict line, and every check's whole output.
+writeChecks() {   # $1: the verdict line
   {
     echo "# Checks"
     echo
@@ -45,10 +41,24 @@ if [ $write -eq 1 ]; then
     echo
     echo '```text'
     cat "$sum"
+    [ -n "$1" ] && echo "$1"
     echo '```'
     echo
     cat "$full"
   } > CHECKS.md
+}
+verdict() { if [ $ok -eq 0 ]; then echo "all checks passed"; else echo "FAIL: some checks failed"; fi; }
+
+# docs-check reads CHECKS.md: with --write, the one written here from this run (its verdict as
+# it stands before docs-check), then again with docs-check's own lines in it.
+[ $write -eq 1 ] && writeChecks "$(verdict)"
+out=$(node tools/docs-check.mjs 2>&1); rc=$?
+say "docs-check: $(echo "$out" | tail -1) (exit $rc)"
+keep "docs-check" "$out"
+[ $rc -ne 0 ] && { echo "$out" | grep FAIL; echo "$out" | grep FAIL >> "$sum"; ok=1; }
+say "$(verdict)"
+if [ $write -eq 1 ]; then
+  writeChecks ""      # (the verdict is the summary's last line now)
   echo "wrote CHECKS.md"
 fi
 rm -f "$sum" "$full"

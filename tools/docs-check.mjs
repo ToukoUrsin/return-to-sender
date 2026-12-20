@@ -6,6 +6,10 @@
 //    (3.1 in "3.1-4.7 times" needs a 3.1 in CHECKS.md, not 13.1). Left out: code (fenced and
 //    `inline`), URLs, a numbered list's own numbers, the film's shot names (S1..S13), and the
 //    few numbers that no check measures, each named in NOT_MEASURED with what it is.
+// 3. #74: each measured claim (CLAIMS: the 0:2 losses, the strong player, ...) says exactly
+//    what its own line in CHECKS.md says, every time the docs state it.
+// check-all.sh --write runs this on the CHECKS.md it has just written, and puts its verdict
+// in it: a docs number that isn't there fails the whole run.
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -18,6 +22,87 @@ export const NOT_MEASURED = {
   2026: "the jam's year (Winter GenJam 2026)",
   1728: "the year Newton's Treatise of the System of the World came out",
 };
+
+const range = (xs, d = 0) => (xs.length ? `${Math.min(...xs).toFixed(d)}-${Math.max(...xs).toFixed(d)}` : null);
+const all = (text, re) => [...text.matchAll(re)];
+
+/**
+ * #74 (playtest 7: README said "lost 0:2 in 84 of 300" in one place and "97" in another, both
+ * numbers somewhere in CHECKS.md): the docs' measured claims, each read where the docs state
+ * it (doc: every match, its groups joined) and where CHECKS.md measures it (checks: the same
+ * shape, or null). Every statement of a claim must equal what CHECKS.md says, and each claim
+ * must be stated at least once (so a reworded sentence doesn't drop out of the check).
+ * Ranges are written "a-b" here; the docs may use an en dash and a % on each end.
+ */
+export const CLAIMS = [
+  {
+    what: "a novice's 0:2 losses",
+    doc: /(?:lost|loses) 0:2 in (\d+) of (\d+)/g,
+    checks: (c) => c.match(/novice overall: [^\n]*?lost 0:2 in (\d+)\/(\d+)/)?.slice(1).join(' '),
+  },
+  {
+    what: "the strong player's wins",
+    doc: /strong bot player won (\d+) of (\d+) duels/g,
+    checks: (c) => c.match(/strong player overall: won (\d+)\/(\d+)/)?.slice(1).join(' '),
+  },
+  {
+    what: "a novice's duel wins per moon",
+    doc: /won (\d+)%[–-](\d+)% of duels per moon/g,
+    checks: (c) => c.match(/novice overall: [^\n]*?won the duel (\d+)%-(\d+)% per moon/)?.slice(1).join(' '),
+  },
+  {
+    what: "an idle player's first hit and the bots' own returns",
+    doc: /first hit at a median ([\d.]+) s, bots' own returns in (\d+) duels/g,
+    checks: (c) => c.match(/idle overall: a bot's first hit median ([\d.]+) s[^\n]*?own returns in (\d+)\/\d+ duels/)?.slice(1).join(' '),
+  },
+  {
+    what: "the bots' own-snowball rounds per seed",
+    doc: /in (\d+), (\d+) and (\d+) of \d+ duels on seeds 1, 2 and 3, a mean of ([\d.]+)/g,
+    checks: (c) => c.match(/on seeds 1, 2, 3: (\d+), (\d+), (\d+) \(mean ([\d.]+)\)/)?.slice(1).join(' '),
+  },
+  {
+    what: 'repeating one drag on Pebble',
+    doc: /same drag won (\d+)% on Pebble/g,
+    checks: (c) => c.match(/Pebble +spam *: one drag repeated: won \d+\/\d+ \((\d+)%\)/)?.[1],
+  },
+  {
+    what: 'aiming with the ring, per 10 throws',
+    doc: /hits ([\d.]+)[–-]([\d.]+) times per 10 throws, against ([\d.]+)[–-]([\d.]+) without it/g,
+    checks: (c) => {
+      const w = all(c, /a novice aiming with the ring [^\n]*?; ([\d.]+) per 10 throws[^\n]*?without the ring ([\d.]+) per 10/g);
+      return w.length ? `${range(w.map((m) => +m[1]), 1).replace('-', ' ')} ${range(w.map((m) => +m[2]), 1).replace('-', ' ')}` : null;
+    },
+  },
+  {
+    what: 'jumps a halo of 8 brings down on the single moons',
+    doc: /a halo of 8 brings down (\d+)[–-](\d+)% of jumps/g,
+    checks: (c) => range(all(c, /^ok {3}(?:Pebble|Big Slow|Spinner): jumps that bring a halo ball down: [^\n]*?8 balls (\d+)%/gm).map((m) => +m[1]))?.replace('-', ' '),
+  },
+  {
+    what: "rounds with a halo of 8+",
+    doc: /halo of 8\+ end in a median (\d+) s/g,
+    checks: (c) => c.match(/rounds with a halo of 8\+: \d+, median (\d+) s/)?.[1],
+  },
+  {
+    what: "a novice's duels to round 3 with a halo drop",
+    doc: /(?<!at least |\d)(\d+)% of a novice's duels that reach round 3/g,     // (not the check's own floor)
+    checks: (c) => c.match(/reach round 3 with a halo drop: \d+\/\d+ \((\d+)%/)?.[1],
+  },
+  {
+    what: 'the scripted first runs to the first GO',
+    doc: /first GO (?:comes )?([\d.]+)[–-]([\d.]+) s after/g,
+    checks: (c) => c.match(/first GO: ([\d.]+)-([\d.]+) s from the start/)?.slice(1).join(' '),
+  },
+];
+
+/** Every claim's statements in `docs` (text) against CHECKS.md: [{ what, said, measured, ok }]. */
+export function claimResults(docs, checks) {
+  return CLAIMS.map((c) => {
+    const said = all(docs, c.doc).map((m) => m.slice(1).join(' '));
+    const measured = c.checks(checks) ?? null;
+    return { what: c.what, said, measured, ok: said.length > 0 && measured !== null && said.every((s) => s === measured) };
+  });
+}
 
 /** A fingerprint of the code the checks run: every file under src/ and tools/, index.html, style.css. */
 export function codePrint(dir = root) {
@@ -73,6 +158,10 @@ if (main && process.argv[2] === '--print') {
   const now = codePrint();
   ok(print === now, `CHECKS.md was written on this code (its fingerprint ${print || 'none'}, the code's ${now})`);
   ok(/^all checks passed$/m.test(checks) && !/^FAIL /m.test(checks), 'CHECKS.md: every check passed');
+  // #74: docs-check ran on it (check-all.sh --write: its line is in the summary, and ok), or
+  // this is that run (no line yet). Never "not run".
+  const dl = checks.match(/^docs-check: .*$/m)?.[0];
+  ok(!dl || /docs checks ok \(exit 0\)$/.test(dl), `CHECKS.md: docs-check ${dl ? `says "${dl.slice(12)}"` : 'is running on it now'}`);
   const have = numbersIn(checks);
   for (const doc of ['README.md', 'SUBMISSION.md']) {
     const nums = docNumbers(fs.readFileSync(path.join(root, doc), 'utf8'));
@@ -80,8 +169,12 @@ if (main && process.argv[2] === '--print') {
     ok(!missing.length, `${doc}: ${nums.length} numbers, every one in CHECKS.md${missing.length ? `; not there: ${missing.join(', ')}` : ''}`);
   }
   // The allowlist stays small and true: each entry is in a doc.
-  const all = ['README.md', 'SUBMISSION.md'].map((d) => fs.readFileSync(path.join(root, d), 'utf8')).join('\n');
-  for (const n of Object.keys(NOT_MEASURED)) ok(docNumbers(all).includes(n), `NOT_MEASURED ${n} (${NOT_MEASURED[n]}) is in the docs`);
+  const docs = ['README.md', 'SUBMISSION.md'].map((d) => fs.readFileSync(path.join(root, d), 'utf8')).join('\n');
+  for (const n of Object.keys(NOT_MEASURED)) ok(docNumbers(docs).includes(n), `NOT_MEASURED ${n} (${NOT_MEASURED[n]}) is in the docs`);
+  // #74: each measured claim says what CHECKS.md measured, everywhere it is said.
+  for (const r of claimResults(docs, checks)) {
+    ok(r.ok, `${r.what}: the docs say ${r.said.length ? r.said.map((s) => `"${s}"`).join(', ') : 'nothing (say it, or drop the claim)'}; CHECKS.md ${r.measured === null ? 'has no such line' : `"${r.measured}"`}`);
+  }
   console.log(bad ? `FAIL: ${bad} docs checks` : 'docs checks ok');
   process.exit(bad ? 1 : 0);
 }
