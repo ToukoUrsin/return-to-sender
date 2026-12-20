@@ -229,6 +229,13 @@ function tagGap(r, g, t) {
   if (!was) return null;
   const vx = b.x - was.x, vy = b.y - was.y, v = Math.hypot(vx, vy);
   if (v < TAG_PIN.moving) return null;
+  // #78: only a kid that moves (walks, jumps, flies, or rides a spinning moon). One standing
+  // still moves on screen only as the camera rolls, its tag rigidly with it: Mabel standing
+  // at the bottom of Pebble, her tag beside her (no room under her), read 60 px "behind" as
+  // the camera rolled back for round 2. (A walking kid's tag keeps off its back: render.js
+  // TAG_BEHIND.)
+  const k = t.kid;
+  if (k.vTheta + g.bodyOf(k).spin === 0 && k.alt <= 0 && !k.vAlt) return null;
   return -((t.x - b.x) * vx + (t.y - b.y) * vy) / v;
 }
 /** A tag with no free spot next to its kid is left out; at most this share of the time. */

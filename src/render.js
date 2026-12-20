@@ -31,6 +31,10 @@ export const FLIP_MIN = 0.45;   // a turning kid is never drawn narrower than th
 export const SQUASH = { sx: [0.85, 1.2], sy: [0.6, 1.15] };   // pose scale limits
 export const TAG_H = 20;        // name tag height, screen px
 export const TAG_NEAR = 3 * TAG_H;   // a name tag sits at most this far (px) from its own kid
+// #78: a kid walking (or carried by the spin) over TAG_MOVING units/s: each px its tag would
+// sit behind it costs TAG_BEHIND px of the layout's distance (more than the 0.6 that keeps a
+// tag's side).
+const TAG_MOVING = 1, TAG_BEHIND = 1.5;
 /** Your chevron's half size on screen, px, over its whole bob (26 px wide, chevronRect). */
 export const CHEV = { hw: 18, hh: 21 };
 /** #68: an edge marker's half size on screen, px (syncEdgeMarkers draws it 16 px a unit, its outline 1.35x of a 1.2-unit arrow). */
@@ -1185,6 +1189,18 @@ export class Renderer {
       // Last frame's spot, as an offset from the kid (#58): a fast kid takes its tag along. (A
       // spot remembered on the screen held the tag back: it trailed fast bots by 50-100 px.)
       const last = prev.get(tag.key), lx = last ? box.x + last.x : 0, ly = last ? box.y + last.y : 0;
+      // #78: and not behind a kid on the move: with no room past it (Mabel walking along the
+      // bottom of Pebble), a tag beside her went the side she came from, 60 px behind.
+      // Its way along the ground on screen (game state, so every call in a frame agrees).
+      let mx = 0, my = 0;
+      const kb = game.bodyOf(tag.kid), w = tag.kid.vTheta + kb.spin, gr = game.groundR(tag.kid);
+      if (Math.abs(w) * gr > TAG_MOVING) {
+        const a2 = game.kidAngle(tag.kid) + Math.sign(w) * 0.05, f0 = this.toScreen(game.feetPos(tag.kid).x, game.feetPos(tag.kid).y);
+        const f1 = this.toScreen(kb.x + Math.cos(a2) * gr, kb.y + Math.sin(a2) * gr);
+        mx = f1.x - f0.x; my = f1.y - f0.y;
+        const mv = Math.sqrt(mx * mx + my * my);
+        if (mv > 1e-6) { mx /= mv; my /= mv; } else { mx = 0; my = 0; }
+      }
       let found = false, bx = 0, by = 0, bestC = Infinity;
       // Candidate 0: the preferred spot; then 4 rings round the kid, each 5 slides x 4 sides.
       for (let i = 0; i < 81; i++) {
@@ -1205,7 +1221,8 @@ export class Renderer {
         for (let n = 0; n < kids.length && clear; n++) if (kids[n] !== box && gap(x, y, kids[n]) < own + TAG_CLEAR) clear = false;
         if (!clear) continue;
         const ex = x - px, ey = y - py, qx = x - lx, qy = y - ly;
-        const c = Math.sqrt(ex * ex + ey * ey) + (last ? 0.6 * Math.sqrt(qx * qx + qy * qy) : 0);
+        const behind = -((x - box.x) * mx + (y - box.y) * my);
+        const c = Math.sqrt(ex * ex + ey * ey) + (last ? 0.6 * Math.sqrt(qx * qx + qy * qy) : 0) + (behind > 0 ? TAG_BEHIND * behind : 0);
         if (c < bestC) { bestC = c; bx = x; by = y; found = true; }
       }
       if (!found) { prev.delete(tag.key); continue; }
