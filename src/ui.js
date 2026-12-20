@@ -71,6 +71,13 @@ export function bestLine(best, isBest, total) {
   return `Best: ${best.moons} / ${total} moons, ${mittensText(best.mittensLost || 0)} lost, ${best.hits} hits`;
 }
 
+/** #79: the storm's score row: "● 12 ×2" and its mittens (style.css #score .st-*). */
+export const stormRow = (s) => `<span class="dot red"></span><span class="st-pts">${s.points}</span>` +
+  `<span class="st-combo${s.combo > 1 ? ' on' : ''}">×${s.combo}</span>${mittenRow(s.mittens)}`;
+
+/** #79: the storm best, as the title and the end card say it. */
+export const stormBestLine = (b) => `Storm best: ${b.points} point${b.points === 1 ? '' : 's'}, wave ${b.wave}`;
+
 /** Trick shots: stamp colour class and the line under the stamp. */
 export const TRICKS = {
   'AROUND THE WORLD': { cls: 't-atw', sub: (i) => (i.laps >= 1.85 ? `${Math.floor(i.laps + 0.15)} LAPS` : 'ONE FULL LAP') },
@@ -147,6 +154,10 @@ export class UI {
     this.onNext = null;
     this.onAgain = null;
     this.startBtn.addEventListener('click', (e) => { e.stopPropagation(); this.onStart?.(); });
+    // #79: Snowball Storm, one click from the title.
+    this.onStorm = null;
+    this.stormBtn = $('storm');
+    this.stormBtn?.addEventListener('click', (e) => { e.stopPropagation(); this.onStorm?.(); });
     const coarse = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     document.body.classList.toggle('touch', coarse);
     this.startBtn.textContent = coarse ? 'Tap to start' : 'Click to start';
@@ -335,6 +346,63 @@ export class UI {
         this.ringHintOn = false;
       }, this.ringHintUntil - now);
     }
+  }
+
+  /**
+   * #79: Snowball Storm's HUD, s = { points, combo, mittens, halo }: "● 12 ×2" and the
+   * mittens left in the score's place, "◯ halo 14" in the timer's (a wave has no clock).
+   * Touches the DOM only on change.
+   */
+  storm(s) {
+    const key = `${s.points}|${s.combo}|${s.mittens}`;
+    if (key !== this.stormKey) {
+      this.stormKey = key;
+      this.scoreEl.innerHTML = stormRow(s);
+      this.scoreEl.classList.add('show');
+      this.ringN = -1;
+    }
+    if (s.halo !== this.stormHalo) {
+      this.stormHalo = s.halo;
+      this.timerEl.innerHTML = `<span class="st-halo" title="Snowballs still in orbit: the halo"><span class="ring-o"></span>halo ${s.halo}</span>`;
+    }
+    this.timerEl.classList.add('show', 'storm');
+    this.timerEl.classList.remove('low');
+  }
+
+  /** Leaving a storm: the score and the timer are the duel's again. */
+  stormOff() {
+    if (this.stormKey === undefined && this.stormHalo === undefined) return;
+    this.stormKey = this.stormHalo = undefined;
+    this.timerEl.classList.remove('storm');
+    this.timerEl.textContent = '';
+  }
+
+  /** #79: the storm best under the title's buttons ('' when there is none yet). */
+  stormBest(best) {
+    const el = (this.stormBestEl ||= $('storm-best'));
+    if (el) el.textContent = best ? stormBestLine(best) : '';
+  }
+
+  /** #79: the storm's end: its score, what it took, the best; the button goes again. */
+  stormOver(r, best, isBest) {
+    const rows = [
+      ['Bots knocked out', r.knocked], ['Waves reached', r.wave], ['Best combo', `×${r.combo}`],
+      ['Halo at its biggest', `${r.halo} snowball${r.halo === 1 ? '' : 's'}`], ['Around the World', r.atw || 0, 't-atw'],
+    ];
+    if (r.haloDrops) rows.push(['Halo drops', r.haloDrops, 't-halo']);
+    this.openCard(`
+      <div class="card-num">SNOWBALL STORM</div>
+      <div class="card-title">Out of mittens</div>
+      <div class="card-stamp won">${r.points} POINT${r.points === 1 ? '' : 'S'}</div>
+      <table class="stats">${rows.map(statRow).join('')}</table>
+      <div class="best">${isBest ? 'New best!' : best ? stormBestLine(best) : ''}</div>`,
+    'Storm again', () => this.onStorm?.());
+    // ...and a way back to the title (and the run).
+    const back = document.createElement('button');
+    back.className = 'go alt';
+    back.textContent = 'Title';
+    back.addEventListener('click', (e) => { e.stopPropagation(); this.onTitle?.(); });
+    this.cardEl.appendChild(back);
   }
 
   timer(t, visible) {
