@@ -14,7 +14,7 @@ keep() { [ $write -eq 1 ] && printf '## %s\n\n```text\n%s\n```\n\n' "$1" "$2" >>
 ok=0
 for f in src/*.js; do node --check "$f" || { say "FAIL node --check $f"; ok=1; }; done
 say "node --check src/*.js: done"
-for c in static-check orbit-check intro-check camera-check levels-check run-check trick-check crew-check music-check motion-check aim-check drag-check perf-check ring-check film-check ui-check; do
+for c in static-check orbit-check intro-check camera-check levels-check run-check trick-check crew-check music-check motion-check aim-check drag-check perf-check ring-check film-check ui-check storm-check; do
   out=$(node tools/$c.mjs 2>&1); rc=$?
   say "$c: $(echo "$out" | tail -1) (exit $rc)"
   keep "$c" "$out"

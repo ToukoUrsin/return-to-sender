@@ -1,6 +1,6 @@
 // three.js view of the game. Reads Game state, never writes it.
 import * as THREE from '../vendor/three/three.module.js';
-import { KID } from './game.js';
+import { KID, MAX_RING } from './game.js';
 import { addRim, mat, buildKid, KID_STYLES, buildSnowman, SNOWMAN_R, buildPine, buildFlag, buildIgloo, buildPlanet, buildTitle, mergeInto, buildTag, buildCannon } from './models.js';
 import { surfaceR } from './physics.js';
 import { groundColor, rimColor, glowColor, skyStops } from './levels.js';
@@ -16,7 +16,8 @@ const WARN_COLOR = 0xffc83a;    // amber: your own ball is coming back at you
 const TARGET_PX = 64;           // the target ring is at least this wide on screen
 const TRAIL_COLOR = { player: new THREE.Color(0xff7a6b), bot: new THREE.Color(0x5cc2ff) };
 const TRAIL_N = 30;
-const GHOST_TRAIL_N = 170;       // demo throws leave ~3 s of glowing path: the lesson
+const HALO_INST = 64;            // #79: instances per side for Snowball Storm's halo (its cap is 40)
+const GHOST_TRAIL_N = 170;      // demo throws leave ~3 s of glowing path: the lesson
 const GHOST_COLOR = new THREE.Color(0xffd98a);
 const MAX_PUFF = 500;
 const MAX_SPLATS = 40;
@@ -183,6 +184,13 @@ export function scoreBox(w, h) {
  * the count, .5 em margin). Measured generously.
  */
 export const SCORE_EM = 9.5;
+/**
+ * #79: Snowball Storm's row at its widest, in em: "● 999 ×9" and three mittens (dot .6,
+ * three digits ~2.15, the combo at .7 em ~.95, the mittens as style.css #score .mitten sizes
+ * them, ~2.45; gaps .35). Under SCORE_EM, so the score's box (scoreBox) holds it too; its
+ * halo count sits in the timer's place, which a wave doesn't use (ui-check).
+ */
+export const STORM_EM = 7.6;
 /** #68: phone widths up to this (px) stack the pause / motion / mute icons in a column at the right (style.css). */
 export const ICONS_STACK_W = 600;
 /** #68: the icons' size and spacing (style.css #pause, #motion, #mute: 44 px, 4 px apart, 10 px in). */
@@ -1867,7 +1875,8 @@ export class Renderer {
     for (const k of game.kids) {
       let m = this.kidMeshes.get(k.id);
       if (!m) {
-        m = buildKid(k.isPlayer ? KID_STYLES.player : CREW[k.persona]?.style ?? KID_STYLES.bot);
+        // #79: a Storm bot back for another go wears its own hat (k.style, storm.js).
+        m = buildKid(k.isPlayer ? KID_STYLES.player : k.style ?? CREW[k.persona]?.style ?? KID_STYLES.bot);
         m.userData.lastTheta = k.theta;
         m.userData.stepDist = 0;
         m.userData.stepSide = 1;
@@ -2097,9 +2106,39 @@ export class Renderer {
     return m;
   }
 
+  /**
+   * #79: the halo cap per mode. A duel's halo (MAX_RING) is drawn ball by ball, each with its
+   * trail (two draw calls a ball). Snowball Storm's (up to 40, Game.ringMax) would break the
+   * draw budget so: its halo balls are one instanced mesh per side, without trails (the halo
+   * band shows the lane). Two draw calls for the whole halo (perf-check's storm rows).
+   */
+  haloInstances() {
+    let h = this.haloInst;
+    if (!h) {
+      h = this.haloInst = {};
+      for (const side of ['player', 'bot']) {
+        const im = new THREE.InstancedMesh(this.ballGeo, this.ballMats[side], HALO_INST);
+        im.frustumCulled = false;
+        im.count = 0;
+        im.visible = false;
+        h[side] = im;
+      }
+    }
+    if (h.player.parent !== this.scene) this.scene.add(h.player, h.bot);
+    return h;
+  }
+
   syncBalls(game) {
     const frameNo = (this.ballFrame = (this.ballFrame || 0) + 1);
+    const inst = game.ringMax > MAX_RING ? this.haloInstances() : null;
+    if (inst) inst.player.count = inst.bot.count = 0;
+    else if (this.haloInst) this.haloInst.player.visible = this.haloInst.bot.visible = false;
     for (const b of game.balls) {
+      if (inst && b.halo && !b.ghost) {
+        const im = b.owner.isPlayer ? inst.player : inst.bot;
+        if (im.count < HALO_INST) im.setMatrixAt(im.count++, this.tmpM.makeScale(b.r, b.r, b.r).setPosition(b.x, b.y, 0.15));
+        continue;
+      }
       let m = this.ballMeshes.get(b.id);
       if (!m) { m = this.takeBallMesh(b); this.ballMeshes.set(b.id, m); }
       m.seen = frameNo;
@@ -2138,6 +2177,10 @@ export class Renderer {
         C[j] = C[j + 3] = c.r * k; C[j + 1] = C[j + 4] = c.g * k; C[j + 2] = C[j + 5] = c.b * k;
       }
       tp.needsUpdate = tc.needsUpdate = true;
+    }
+    if (inst) {
+      inst.player.visible = inst.player.count > 0; inst.player.instanceMatrix.needsUpdate = true;
+      inst.bot.visible = inst.bot.count > 0; inst.bot.instanceMatrix.needsUpdate = true;
     }
     for (const m of this.ballMeshes.values()) {
       if (m.seen === frameNo) continue;

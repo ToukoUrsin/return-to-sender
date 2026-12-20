@@ -28,7 +28,26 @@ export const TUNES = {
   mountain: { key: -2, bpm: 86, bells: 'full', jingle: true, name: 'B-flat, broad' },
 };
 
-export const tuneFor = (level, title = false) => (title ? TUNES.title : TUNES[level?.id] ?? TUNES.pebble);
+export const tuneFor = (level, title = false) => (title ? TUNES.title : level?.id === 'storm' ? STORM_TUNES[0] : TUNES[level?.id] ?? TUNES.pebble);
+
+/**
+ * #79: Snowball Storm's music builds as the halo grows: one tune per stage, in A at night,
+ * each from STORM_AT[i] balls in the halo up: sparse and slow, then the full bell figure,
+ * then the sleigh bells, then faster. (tools/storm-check.mjs: each stage busier or faster.)
+ */
+export const STORM_TUNES = [
+  { key: -3, bpm: 84, bells: 'sparse', jingle: false, name: 'A, night' },
+  { key: -3, bpm: 88, bells: 'full', jingle: false, name: 'A, stirring' },
+  { key: -3, bpm: 94, bells: 'full', jingle: true, name: 'A, storm' },
+  { key: -3, bpm: 104, bells: 'full', jingle: true, name: 'A, full storm' },
+];
+export const STORM_AT = [0, 4, 9, 15];
+/** The storm's tune for a halo of n balls (the same object for a stage: Sound.setTune). */
+export function stormTune(n) {
+  let i = 0;
+  while (i + 1 < STORM_AT.length && n >= STORM_AT[i + 1]) i++;
+  return STORM_TUNES[i];
+}
 
 /** Seconds per step (a half beat). */
 export const stepTime = (tune) => 30 / tune.bpm;

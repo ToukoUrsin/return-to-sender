@@ -4,6 +4,7 @@
 //   ?moon=N    start straight on moon N (1-5), no title; moon 1 plays the opening on a first visit
 //   ?skip      skip the title and never play the opening (also with ?moon=N)
 //   ?intro     play the scripted opening even if it has been seen; wins over ?skip
+//   ?storm     straight into Snowball Storm, the endless mode (#79)
 //   ?selftest  after 2 s log "[rts] selftest ok" or "[rts] selftest FAIL: ..."
 //   ?film=S1   film mode: one shot of the trailer, stepped by the host (see film.js)
 import { Run } from './run.js';
@@ -13,7 +14,7 @@ import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { UI, ringOf } from './ui.js';
 import { Banter, CREW, crewOfLevel } from './crew.js';
-import { tuneFor } from './music.js';
+import { tuneFor, stormTune } from './music.js';
 import { PerfMeter, perfLine } from './perf.js';
 import { MotionSetting } from './motion.js';
 import { KeyAim, AIM_KEYS, aimToWorld } from './aim.js';
@@ -70,15 +71,24 @@ function onGame(g) {
   renderer.hidePreview();
   releases?.cancel();
   ui.hint('');
-  ui.score(g.score);
+  if (g.storm) showScore(g);
+  else { ui.stormOff(); ui.score(g.score); }
   ui.title(g.state === 'title');
   ui.hud(g.state !== 'title');
+  if (g.state === 'title') ui.stormBest(run.stormBest);
   sound.setTune(tuneFor(g.level, g.state === 'title'));   // each moon in its own key and tempo
+}
+
+/** The score: a duel's ("● 1:0 ●"), or (#79) the storm's row, points, combo and mittens. */
+function showScore(g = game) {
+  if (g.storm) ui.storm({ points: g.points, combo: g.combo, mittens: g.mittens, halo: g.haloCount() });
+  else ui.score(g.score, g.bots.map((b) => b.ko));
 }
 onGame(game);
 run.events.length = 0;
 
 run.boot({ moon: Number(params.get('moon')), skip: params.has('skip') });
+if (params.has('storm')) run.startStorm();     // ?storm: straight into Snowball Storm (#79)
 // The run swapped in a new game: take it now, not on the first frame, so the
 // ready line (and anything else at boot) sees the moon we actually start on.
 for (const e of run.events) if (e.type === 'game') onGame(e.game);
@@ -88,6 +98,7 @@ run.events.length = 0;
 function readyLine() {
   const best = `best=${run.best ? `${run.best.moons}/${LEVELS.length}` : 'none'}`;
   if (run.state === 'title') return `state=title ${best}`;
+  if (run.state === 'storm') return `state=storm wave=${game.wave} storm-best=${run.stormBest ? run.stormBest.points : 'none'}`;
   return `state=${run.state} moon=${game.level.name} (${run.moonIndex + 1}/${LEVELS.length}) intro=${game.state === 'intro' ? 'yes' : 'no'} ${best}`;
 }
 
@@ -128,6 +139,17 @@ function startFromTitle() {
   run.start();
 }
 ui.onStart = startFromTitle;
+/** #79: Snowball Storm, in one click from the title (or again from its end card). */
+function startStorm() {
+  if (run.state !== 'title' && run.state !== 'stormOver') return;
+  sound.start();
+  sound.stamp(false);
+  ui.hideCards();
+  ui.title(false);
+  run.startStorm();
+}
+ui.onStorm = startStorm;
+ui.onTitle = () => { ui.hideCards(); run.showTitle(); };
 ui.onNext = () => { ui.hideCards(); run.next(); };
 ui.onAgain = () => { ui.hideCards(); run.start(); };
 
@@ -257,7 +279,7 @@ function handle(e) {
       renderer.addShake(e.kid.isPlayer ? 0.5 : 0.25);
       sound.bonk();
       // The score on the hit's own frame (#54): the point, or a knocked-out bot's dot.
-      ui.score(game.score, game.bots.map((b) => b.ko));
+      showScore();
       // Trick shots get their own stamp and sting (the opening's bonk has its own show).
       if (e.trick && game.state !== 'joke') {
         ui.trick(e.trick, { laps: e.laps, isPlayer: e.kid.isPlayer, name: e.kid.name });
@@ -271,7 +293,8 @@ function handle(e) {
       setTimeout(() => { ui.stamp('RETURN TO SENDER', 'big', 2400, '', 2); sound.stamp(true); }, 350);
       break;
     case 'roundEnd':
-      ui.score(e.score, game.bots.map((b) => b.ko));
+      if (game.storm) showScore();
+      else ui.score(e.score, game.bots.map((b) => b.ko));
       if (e.reason === 'time') ui.stamp('TIME', 'info', 1400);
       else if (!e.reason) {
         ui.stamp(e.won ? pick(STAMP_LINES.won) : pick(STAMP_LINES.lost), 'big', 1600, '', 1);
@@ -281,8 +304,19 @@ function handle(e) {
     case 'round':
       ui.hint('');
       // Small, in the corner (#58): aiming is live under it.
-      ui.banner(`ROUND ${e.round}`, game.ringCount() ? `RING OF ${game.ringCount()}` : '', 1300);
-      ui.score(game.score, game.bots.map((b) => b.ko));
+      // #79: a storm has waves (a lost mitten starts the wave again), and its halo is the count.
+      if (game.storm) ui.banner(`WAVE ${game.wave}`, game.haloCount() ? `HALO OF ${game.haloCount()}` : '', 1300);
+      else ui.banner(`ROUND ${e.round}`, game.ringCount() ? `RING OF ${game.ringCount()}` : '', 1300);
+      showScore();
+      break;
+    case 'stormKo':
+      // #79: what the knockout was worth, and the combo it is on.
+      showScore();
+      ui.banner(`+${e.gain}`, e.combo > 1 ? `COMBO ×${e.combo}` : '', 1100);
+      break;
+    case 'stormOver':
+      setTimeout(() => ui.stormOver(e.result, e.best, e.isBest), e.result.halo ? 2200 : 1200);
+      sound.stamp(true);
       break;
     case 'state':
       // The banner's end, named: a release before it says "Wait for GO".
@@ -310,7 +344,7 @@ function handle(e) {
 let paused = false;
 /** Pausing is for a moon in progress (not the title or a results card); going on, always. */
 function setPaused(on) {
-  if (on && (paused || run.state !== 'moon' || game.state === 'title')) return;
+  if (on && (paused || (run.state !== 'moon' && run.state !== 'storm') || game.state === 'title')) return;
   if (!on && !paused) return;
   paused = on;
   ui.pause(on);
@@ -373,6 +407,7 @@ function frame(now) {
     if (run.state === 'title') startFromTitle();
     else if (run.state === 'results' && ui.cardOpen) ui.onNext();
     else if (run.state === 'finish' && ui.cardOpen) ui.onAgain();
+    else if (run.state === 'stormOver' && ui.cardOpen) ui.onStorm();
   }
   p.ctrl.duck = input.duck;
 
@@ -432,8 +467,14 @@ function frame(now) {
   for (const e of run.events) handle(e);
   run.events.length = 0;
 
-  ui.timer(game.roundT, game.state === 'play' || game.state === 'roundEnd');
-  ui.ring(ringOf(game));        // #74: none in the opening (one hint at a time)
+  if (game.storm) {
+    // #79: no clock; the halo count where the timer was, and the music builds with the halo.
+    showScore();
+    sound.setTune(stormTune(game.haloCount()));
+  } else {
+    ui.timer(game.roundT, game.state === 'play' || game.state === 'roundEnd');
+    ui.ring(ringOf(game));        // #74: none in the opening (one hint at a time)
+  }
 
   // Whistle: nearest flying ball to the player's head (not one just thrown, not demos).
   if (sound.ctx) {

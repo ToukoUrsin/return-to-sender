@@ -6,6 +6,7 @@ import { Game } from './game.js';
 import { crewOfLevel } from './crew.js';
 import { Bot } from './bots.js';
 import { LEVELS } from './levels.js';
+import { Storm, STORM_LEVEL, readStormBest, saveStormBest } from './storm.js';
 
 const BEST_KEY = 'rts-best';
 const INTRO_KEY = 'rts-intro-done';
@@ -61,6 +62,7 @@ export class Run {
     this.mittens = MITTENS;
     this.best = readBest(this.load(BEST_KEY));
     this.introDone = !!this.load(INTRO_KEY);
+    this.stormBest = readStormBest(storage);     // #79: shown on the title
     this.showTitle();
   }
 
@@ -83,6 +85,12 @@ export class Run {
   showTitle() {
     this.state = 'title';
     this.setGame(new Game({ level: 0, title: true, up: this.upFor(LEVELS[0]) }));
+  }
+
+  /** #79: Snowball Storm, the endless mode (storm.js), from the title's second button. */
+  startStorm() {
+    this.state = 'storm';
+    this.setGame(new Storm({ up: this.upFor(STORM_LEVEL) }));
   }
 
   /** Start (or restart) a run from the first moon. */
@@ -172,6 +180,15 @@ export class Run {
     for (const b of this.bots) b.update(dt);
     g.update(dt);
     for (const e of g.events) {
+      // #79: in a storm, bots join and leave between waves: each one has its brain.
+      if (e.type === 'join' && !this.bots.some((b) => b.kid === e.kid)) this.bots.push(new Bot(g, e.kid, g.player, g.bots.indexOf(e.kid)));
+      if (e.type === 'leave') this.bots = this.bots.filter((b) => b.kid !== e.kid);
+      if (e.type === 'stormEnd' && this.state === 'storm') {
+        const isBest = saveStormBest(this.storage, e.result);
+        this.stormBest = readStormBest(this.storage) ?? (isBest ? e.result : this.stormBest);
+        this.state = 'stormOver';
+        this.emit('stormOver', { result: e.result, best: this.stormBest, isBest });
+      }
       if (e.type === 'round') for (const b of this.bots) b.reset();
       // The opening is done with its joke, or when it gave up waiting for one (#58).
       if ((e.type === 'returnToSender' && e.intro) || e.type === 'introDone') { this.introDone = true; this.save(INTRO_KEY, true); }

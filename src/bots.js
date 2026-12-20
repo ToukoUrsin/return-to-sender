@@ -212,6 +212,9 @@ export class Bot {
     const g = this.game, d = g.difficulty;
     if (this.kid.isPlayer) return this.skill ?? d;
     const rf = this.readFrac, pr = this.pressure;
+    // #79: in Snowball Storm the waves set the pace (storm.js difficulty): no reading the
+    // player and no easing off, so a better player scores more (storm-check).
+    if (g.storm) return Math.max(-0.6, Math.min(1, d + PRESS_EFFORT * pr));
     // Below 0 is allowed: aim noise keeps growing, so easing off still works on the easy moons.
     return Math.max(-0.6, Math.min(1, d + READ * rf - EASE_WON * g.score.bot * (1 - rf) * (1 - pr) + PUSH_LOST * g.score.player + PRESS_EFFORT * pr));
   }
@@ -276,6 +279,7 @@ export class Bot {
     if (this.kid.isPlayer) return 1;
     const rf = this.readFrac;
     const pr = this.pressure;
+    if (g.storm) return (g.bots.length > 1 ? CROWD : 1) * (1 - (1 - PRESS_PACE) * pr);   // #79: as effort
     return (1 + 0.5 * g.score.bot * (1 - rf) * (1 - pr)) * (1 - 0.1 * g.score.player) * (1 - 0.3 * rf) * (g.bots.length > 1 ? CROWD : 1) *
       (1 - (1 - PRESS_PACE) * pr);
   }
